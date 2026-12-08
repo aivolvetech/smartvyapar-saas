@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { detectRoleHierarchyCycle } from '@sv/authorization';
 import type { PermissionSetDto, ProfileDto, RoleDto } from '@sv/shared-types';
@@ -72,8 +72,8 @@ const assignPermSetSchema = z
 @Controller('v1/tenants/:id')
 export class AccessController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Get('permissions/catalog')

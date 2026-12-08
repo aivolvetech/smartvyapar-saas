@@ -6,6 +6,7 @@ import {
   Controller,
   Delete,
   Get,
+  Inject,
   Param,
   Patch,
   Post,
@@ -49,8 +50,8 @@ function hashInvitationToken(rawToken: string): string {
 @Controller('v1')
 export class IdentityController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Get('tenants/:id/users')

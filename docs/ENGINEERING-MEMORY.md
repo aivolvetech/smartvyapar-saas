@@ -1,10 +1,11 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 04.1 — Live Database Integration & Functional Verification (**BLOCKED** on DB infra)
+- **Milestone**: 04.2 — Security Review & Local Verification (**BLOCKED** on PostgreSQL 16 / Docker / Neon availability)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
+- Fixed P0 MFA assurance bug in `BetterAuthIdentityProvider`: `aal2` now requires explicit session-level MFA assurance (`session.aal`, `session.twoFactorVerified`, or `session.mfaVerifiedAt`), never `user.twoFactorEnabled`.
 - Reusable idempotent migration runner (`scripts/db-migrate.mjs`) with `sv_control.schema_migrations` checksum tracking, bootstrap runner (`scripts/db-bootstrap.mjs`), and disposable Docker PostgreSQL compose (`infrastructure/docker-compose.db.yml`).
 - Fixed `BetterAuthIdentityProvider` HTTP-only cookie forwarding and `emailVerified` enforcement.
 - Better Auth server (`better-auth` + `twoFactor` plugin) mounted at `/api/auth/*`, plus `jose`-powered `OidcJwtIdentityProvider` and optional `SupabaseIdentityProvider`.

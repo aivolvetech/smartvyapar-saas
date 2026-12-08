@@ -17,11 +17,23 @@ interface BetterAuthSessionResponse {
     banned?: unknown;
   };
   session?: {
+    id?: unknown;
     expiresAt?: unknown;
     aal?: unknown;
+    twoFactorVerified?: unknown;
+    mfaVerifiedAt?: unknown;
   };
 }
 
+/**
+ * Verifies Better Auth sessions server-side.
+ *
+ * SECURITY INVARIANT:
+ * Enrollment status (`user.twoFactorEnabled`) MUST NEVER be treated as proof that
+ * the current session completed MFA. Only explicit session-level assurance
+ * (`session.aal === 'aal2'`, `session.twoFactorVerified === true`, or a valid
+ * `session.mfaVerifiedAt` timestamp) elevates the session to `aal2`.
+ */
 export class BetterAuthIdentityProvider implements IdentityProvider {
   readonly providerName = 'better_auth' as const;
   private readonly baseUrl: URL | null;
@@ -78,14 +90,16 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
         throw new Error('Invalid Better Auth session');
       }
 
-      const aal =
-        payload?.session?.aal === 'aal2' || payload?.user?.twoFactorEnabled === true
-          ? 'aal2'
-          : 'aal1';
+      const session = payload?.session;
+      const hasSessionMfa =
+        session?.aal === 'aal2' ||
+        session?.twoFactorVerified === true ||
+        (typeof session?.mfaVerifiedAt === 'string' &&
+          Number.isFinite(Date.parse(session.mfaVerifiedAt)));
 
       return {
         id: userId,
-        aal,
+        aal: hasSessionMfa ? 'aal2' : 'aal1',
         email: typeof payload?.user?.email === 'string' ? payload.user.email : undefined
       };
     } catch {

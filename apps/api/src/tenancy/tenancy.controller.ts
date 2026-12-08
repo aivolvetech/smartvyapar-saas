@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Inject,
   Param,
   Patch,
   Req
@@ -32,8 +33,8 @@ const preferenceSchema = z
 @Controller('v1/tenants')
 export class TenancyController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Get()

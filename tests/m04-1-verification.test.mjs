@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 import { BetterAuthIdentityProvider } from '../apps/api/dist/auth/better-auth-identity.provider.js';
+import { canPlatformAdmin, canTenantAdmin } from '../packages/authorization/dist/index.js';
 
 test('listOrderedMigrations returns 000..004 in strict order with no duplicates', () => {
   const migrations = listOrderedMigrations();
@@ -23,9 +24,10 @@ test('listOrderedMigrations rejects duplicate migration numeric prefixes', () =>
   }
 });
 
-test('BetterAuthIdentityProvider rejects unverified email and banned user', async () => {
+test('BetterAuthIdentityProvider rejects unverified email, banned user, expired and revoked sessions', async () => {
   const originalFetch = globalThis.fetch;
   try {
+    // 1. Unverified email rejected
     globalThis.fetch = async (_url, init) => {
       assert.equal(init.headers.Cookie, 'better-auth.session_token=abc');
       return new Response(
@@ -37,7 +39,7 @@ test('BetterAuthIdentityProvider rejects unverified email and banned user', asyn
             twoFactorEnabled: true,
             banned: false
           },
-          session: { expiresAt: '2030-01-01T00:00:00Z' }
+          session: { expiresAt: '2030-01-01T00:00:00Z', aal: 'aal2' }
         }),
         { status: 200 }
       );
@@ -45,19 +47,41 @@ test('BetterAuthIdentityProvider rejects unverified email and banned user', asyn
 
     const provider = new BetterAuthIdentityProvider('http://127.0.0.1:3100');
     await assert.rejects(() => provider.verifyCookieHeader('better-auth.session_token=abc'));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
 
-test('BetterAuthIdentityProvider extracts aal2 when twoFactorEnabled is true', async () => {
-  const originalFetch = globalThis.fetch;
-  try {
+    // 2. Expired session rejected
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({
           user: {
             id: '11111111-1111-4111-8111-111111111111',
+            emailVerified: true,
+            banned: false
+          },
+          session: { expiresAt: '2020-01-01T00:00:00Z', aal: 'aal2' }
+        }),
+        { status: 200 }
+      );
+    await assert.rejects(() => provider.verifyCookieHeader('better-auth.session_token=expired'));
+
+    // 3. Revoked session (401 from Better Auth) rejected
+    globalThis.fetch = async () => new Response('Unauthorized', { status: 401 });
+    await assert.rejects(() => provider.verifyCookieHeader('better-auth.session_token=revoked'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('BetterAuthIdentityProvider does NOT treat user.twoFactorEnabled as session aal2 (prevents MFA bypass)', async () => {
+  const originalFetch = globalThis.fetch;
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const tenantId = '22222222-2222-4222-8222-222222222222';
+  try {
+    // Password-only / pre-MFA session where user has twoFactorEnabled=true but session has NO MFA assurance
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          user: {
+            id: userId,
             email: 'admin@example.com',
             emailVerified: true,
             twoFactorEnabled: true,
@@ -69,9 +93,41 @@ test('BetterAuthIdentityProvider extracts aal2 when twoFactorEnabled is true', a
       );
 
     const provider = new BetterAuthIdentityProvider('http://127.0.0.1:3100');
-    const identity = await provider.verifyCookieHeader('better-auth.session_token=valid');
-    assert.equal(identity.id, '11111111-1111-4111-8111-111111111111');
-    assert.equal(identity.aal, 'aal2');
+    const preMfaIdentity = await provider.verifyCookieHeader('better-auth.session_token=pre-mfa');
+    assert.equal(preMfaIdentity.aal, 'aal1');
+    assert.equal(canPlatformAdmin(preMfaIdentity, { userId, active: true }), false);
+    assert.equal(
+      canTenantAdmin(preMfaIdentity, { tenantId, userId, active: true, role: 'OWNER' }, tenantId),
+      false
+    );
+
+    // Verified session with explicit session-level MFA assurance returns aal2
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          user: {
+            id: userId,
+            email: 'admin@example.com',
+            emailVerified: true,
+            twoFactorEnabled: true,
+            banned: false
+          },
+          session: {
+            expiresAt: '2030-01-01T00:00:00Z',
+            twoFactorVerified: true,
+            mfaVerifiedAt: '2026-12-08T10:00:00Z'
+          }
+        }),
+        { status: 200 }
+      );
+
+    const verifiedIdentity = await provider.verifyCookieHeader('better-auth.session_token=verified');
+    assert.equal(verifiedIdentity.aal, 'aal2');
+    assert.equal(canPlatformAdmin(verifiedIdentity, { userId, active: true }), true);
+    assert.equal(
+      canTenantAdmin(verifiedIdentity, { tenantId, userId, active: true, role: 'OWNER' }, tenantId),
+      true
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

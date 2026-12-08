@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
 import type { Request } from 'express';
@@ -93,8 +93,8 @@ function parsePagination(query: Record<string, unknown>) {
 @Controller('v1/tenants/:id')
 export class OrganizationController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Get('organizations')

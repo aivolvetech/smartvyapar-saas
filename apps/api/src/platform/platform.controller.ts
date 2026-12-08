@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Inject,
   Param,
   Patch,
   Post,
@@ -53,8 +54,8 @@ const supportSessionSchema = z
 @Controller('v1/platform')
 export class PlatformController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Get('dashboard')

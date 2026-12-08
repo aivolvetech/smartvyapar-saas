@@ -5,6 +5,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Inject,
   Param,
   Patch,
   Post,
@@ -104,8 +105,8 @@ const updateOperatorSchema = z
 @Controller('v1/platform')
 export class PlatformGovernanceController {
   constructor(
-    private readonly authService: AuthService,
-    private readonly databaseService: DatabaseService
+    @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   @Post('tenants/onboard')
