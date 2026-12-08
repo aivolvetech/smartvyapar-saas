@@ -72,6 +72,127 @@ export async function checkDatabaseConnectivity(pool: Pool): Promise<boolean> {
   }
 }
 
+const DECIMAL_REGEX = /^-?\d+(?:\.\d{1,6})?$/;
+
+/**
+ * Enforces exact decimal string representation for monetary values (never IEEE-754 floats).
+ */
+export function assertValidMonetaryDecimal(value: unknown, fieldName = 'amount'): string {
+  if (typeof value !== 'string' || !DECIMAL_REGEX.test(value.trim())) {
+    throw new Error(`Invalid monetary decimal for ${fieldName}: expected exact decimal string`);
+  }
+  return value.trim();
+}
+
+export interface IdempotentExecutionResult<T> {
+  replayed: boolean;
+  statusCode: number;
+  body: T;
+}
+
+/**
+ * Executes a tenant-scoped operation idempotently inside an active transaction.
+ * Rejects key reuse with a different requestHash.
+ */
+export async function executeIdempotent<T>(
+  client: PoolClient,
+  params: {
+    tenantId: string;
+    idempotencyKey: string;
+    operation: string;
+    requestHash: string;
+    ttlSeconds?: number;
+  },
+  work: () => Promise<{ statusCode: number; body: T }>
+): Promise<IdempotentExecutionResult<T>> {
+  const { tenantId, idempotencyKey, operation, requestHash, ttlSeconds = 86400 } = params;
+  const existing = await client.query<{
+    request_hash: string;
+    status: string;
+    response_status: number | null;
+    response_body: T | null;
+  }>(
+    `SELECT request_hash, status, response_status, response_body
+     FROM sv_data.idempotency_record
+     WHERE tenant_id = $1 AND idempotency_key = $2
+     FOR UPDATE`,
+    [tenantId, idempotencyKey]
+  );
+
+  const row = existing.rows[0];
+  if (row) {
+    if (row.request_hash !== requestHash) {
+      throw new Error('Idempotency key reused with different request payload');
+    }
+    if (row.status === 'COMPLETED' && row.response_status !== null && row.response_body !== null) {
+      return {
+        replayed: true,
+        statusCode: row.response_status,
+        body: row.response_body
+      };
+    }
+    throw new Error('Concurrent or incomplete idempotent request in progress');
+  }
+
+  await client.query(
+    `INSERT INTO sv_data.idempotency_record
+       (tenant_id, idempotency_key, operation, request_hash, status, expires_at)
+     VALUES ($1, $2, $3, $4, 'IN_PROGRESS', now() + make_interval(secs => $5))`,
+    [tenantId, idempotencyKey, operation, requestHash, ttlSeconds]
+  );
+
+  const result = await work();
+  await client.query(
+    `UPDATE sv_data.idempotency_record
+     SET status = 'COMPLETED', response_status = $3, response_body = $4::jsonb
+     WHERE tenant_id = $1 AND idempotency_key = $2`,
+    [tenantId, idempotencyKey, result.statusCode, JSON.stringify(result.body)]
+  );
+
+  return {
+    replayed: false,
+    statusCode: result.statusCode,
+    body: result.body
+  };
+}
+
+/**
+ * Atomically allocates the next sequential document number for a branch & document type.
+ */
+export async function allocateDocumentNumber(
+  client: PoolClient,
+  params: {
+    tenantId: string;
+    organizationId: string;
+    branchId: string;
+    documentType: string;
+  }
+): Promise<string> {
+  const { tenantId, organizationId, branchId, documentType } = params;
+  const updated = await client.query<{
+    prefix: string;
+    allocated: string;
+    padding: number;
+  }>(
+    `UPDATE sv_data.number_sequence
+     SET next_value = next_value + 1,
+         version = version + 1
+     WHERE tenant_id = $1
+       AND organization_id = $2
+       AND branch_id = $3
+       AND document_type = $4
+     RETURNING prefix, (next_value - 1)::text AS allocated, padding`,
+    [tenantId, organizationId, branchId, documentType]
+  );
+
+  const row = updated.rows[0];
+  if (!row) {
+    throw new Error(`Number sequence not configured for ${documentType}`);
+  }
+
+  return `${row.prefix}${row.allocated.padStart(row.padding, '0')}`;
+}
+
 interface RoleCheckRow {
   name: string;
   rolsuper: boolean;

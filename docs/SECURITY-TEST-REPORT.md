@@ -10,12 +10,14 @@
    - Verified non-HTTPS `SUPABASE_URL` rejection, identical tenant/platform DB URL rejection, placeholder handling, standardized port `3100`, and production fail-closed startup.
 4. **Security Regression Tests (`tests/security-regression.test.mjs`)**:
    - Verified `canTenantAdmin()` `aal2` MFA & role enforcement, `withTenantScope()` UUID validation, `AllExceptionsFilter` error sanitization, `DEFAULT_BRANDING` resolution, and `GET /v1/health/ready` returning **HTTP 503** when dependencies are unconfigured.
-5. **Secret Scanning (`npm run security:secrets`)**:
+5. **M02 Database Foundation & Transaction Tests (`tests/m02-database-foundation.test.mjs`)**:
+   - Verified `assertValidMonetaryDecimal()` exact decimal enforcement, `executeIdempotent()` replay and payload-mismatch conflict rejection, `allocateDocumentNumber()` formatting, `assertDevelopmentSeedingAllowed()` production guard, `BetterAuthIdentityProvider` selection, and M02 SQL migration RLS/secret_ref invariants.
+6. **Secret Scanning (`npm run security:secrets`)**:
    - Verified 0 committed secrets and 0 non-example `.env` files.
 
 ## Blocked / Not Yet Executed (External Dependencies Unavailable)
-- **Live PostgreSQL RLS & Role Verification**: Blocked — no live Supabase/PostgreSQL instance configured in Milestone 01.
-- **Live Supabase Auth & MFA (`aal2`) Flow**: Blocked — no live Supabase project credentials configured.
+- **Live PostgreSQL RLS, Concurrency & Role Verification (`tests/db-integration.test.mjs`)**: **BLOCKED** — PostgreSQL, Docker, and Neon credentials are unavailable on this workstation.
+- **Live Auth Provider (`Better Auth` / `Supabase` / `OIDC`) & MFA (`aal2`) Flow**: **BLOCKED** — no live auth server/credentials configured.
 - **OWASP ASVS Level 2 Full Verification & Penetration Testing**: Scheduled for pre-production milestones.
 
 > **Disclaimer**: Passing starter unit and regression tests does NOT certify production readiness or full OWASP ASVS Level 2 compliance.

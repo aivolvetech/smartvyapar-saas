@@ -1,6 +1,6 @@
 import { createSupabaseAuthAdapter } from './supabase-adapter.js';
 
-export type AuthProviderKind = 'supabase' | 'oidc';
+export type AuthProviderKind = 'better_auth' | 'supabase' | 'oidc';
 
 export interface AuthUser {
   id: string;

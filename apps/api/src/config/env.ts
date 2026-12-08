@@ -15,7 +15,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   HOST: z.string().min(1).default('127.0.0.1'),
-  AUTH_PROVIDER: z.enum(['supabase', 'oidc']).default('supabase'),
+  AUTH_PROVIDER: z.enum(['better_auth', 'supabase', 'oidc']).default('supabase'),
+  BETTER_AUTH_URL: optionalNonPlaceholder,
   SUPABASE_URL: optionalNonPlaceholder,
   SUPABASE_PUBLISHABLE_KEY: optionalNonPlaceholder,
   OIDC_ISSUER: optionalNonPlaceholder,
@@ -23,6 +24,7 @@ const envSchema = z.object({
   OIDC_JWKS_URI: optionalNonPlaceholder,
   TENANT_DATABASE_URL: optionalNonPlaceholder,
   PLATFORM_DATABASE_URL: optionalNonPlaceholder,
+  AUTH_DATABASE_URL: optionalNonPlaceholder,
   CLIENT_WEB_ORIGIN: z.url().default('http://127.0.0.1:5173'),
   PLATFORM_ADMIN_ORIGIN: z.url().default('http://127.0.0.1:5174')
 });
@@ -31,7 +33,8 @@ export interface AppEnv {
   NODE_ENV: 'development' | 'test' | 'production';
   PORT: number;
   HOST: string;
-  AUTH_PROVIDER: 'supabase' | 'oidc';
+  AUTH_PROVIDER: 'better_auth' | 'supabase' | 'oidc';
+  BETTER_AUTH_URL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   OIDC_ISSUER?: string;
@@ -39,6 +42,7 @@ export interface AppEnv {
   OIDC_JWKS_URI?: string;
   TENANT_DATABASE_URL?: string;
   PLATFORM_DATABASE_URL?: string;
+  AUTH_DATABASE_URL?: string;
   CLIENT_WEB_ORIGIN: string;
   PLATFORM_ADMIN_ORIGIN: string;
   authConfigured: boolean;
@@ -47,6 +51,13 @@ export interface AppEnv {
 
 export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
   const parsed = envSchema.parse(raw);
+
+  if (parsed.BETTER_AUTH_URL) {
+    const baUrl = new URL(parsed.BETTER_AUTH_URL);
+    if (baUrl.protocol !== 'https:' && parsed.NODE_ENV === 'production') {
+      throw new Error('BETTER_AUTH_URL must use HTTPS in production');
+    }
+  }
 
   if (parsed.SUPABASE_URL) {
     const authBase = new URL(parsed.SUPABASE_URL);
@@ -71,9 +82,11 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
   }
 
   const authConfigured =
-    parsed.AUTH_PROVIDER === 'oidc'
-      ? Boolean(parsed.OIDC_ISSUER && parsed.OIDC_AUDIENCE && parsed.OIDC_JWKS_URI)
-      : Boolean(parsed.SUPABASE_URL && parsed.SUPABASE_PUBLISHABLE_KEY);
+    parsed.AUTH_PROVIDER === 'better_auth'
+      ? Boolean(parsed.BETTER_AUTH_URL)
+      : parsed.AUTH_PROVIDER === 'oidc'
+        ? Boolean(parsed.OIDC_ISSUER && parsed.OIDC_AUDIENCE && parsed.OIDC_JWKS_URI)
+        : Boolean(parsed.SUPABASE_URL && parsed.SUPABASE_PUBLISHABLE_KEY);
   const databaseConfigured = Boolean(parsed.TENANT_DATABASE_URL && parsed.PLATFORM_DATABASE_URL);
 
   if (parsed.NODE_ENV === 'production' && (!authConfigured || !databaseConfigured)) {

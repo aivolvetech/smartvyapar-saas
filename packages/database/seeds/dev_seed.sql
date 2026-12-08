@@ -1,0 +1,109 @@
+-- DEVELOPMENT-ONLY SEED DATA FOR SMART VYAPAR RDMS (M02)
+-- Guarded by scripts/seed-dev.mjs: MUST NEVER execute in production.
+-- Contains NO passwords, NO real customer PII, and NO live credentials.
+
+BEGIN;
+
+-- Fixed deterministic dev UUIDs for repeatable local/CI integration testing
+-- Tenant A: Alpha Retail Pvt Ltd
+-- Tenant B: Beta Distributors LLP
+
+INSERT INTO sv_control.subscription_plan (id, code, name, max_seats, monthly_price_minor, currency_code)
+VALUES
+  ('10000000-0000-4000-8000-000000000001', 'starter', 'Starter RDMS', 5, 299900, 'INR'),
+  ('10000000-0000-4000-8000-000000000002', 'enterprise', 'Enterprise RDMS', 50, 1499900, 'INR')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO sv_control.plan_feature (plan_id, feature_code, enabled)
+VALUES
+  ('10000000-0000-4000-8000-000000000001', 'sales', true),
+  ('10000000-0000-4000-8000-000000000001', 'inventory', true),
+  ('10000000-0000-4000-8000-000000000002', 'sales', true),
+  ('10000000-0000-4000-8000-000000000002', 'purchase', true),
+  ('10000000-0000-4000-8000-000000000002', 'inventory', true),
+  ('10000000-0000-4000-8000-000000000002', 'reports', true)
+ON CONFLICT DO NOTHING;
+
+-- Tenants
+INSERT INTO sv_control.tenant (id, name, slug, status)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', 'Alpha Retail Pvt Ltd (Demo)', 'alpha-retail-demo', 'ACTIVE'),
+  ('20000000-0000-4000-8000-000000000002', 'Beta Distributors LLP (Demo)', 'beta-dist-demo', 'ACTIVE')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO sv_control.tenant_settings (tenant_id, timezone, currency_code, locale, fiscal_start_month)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', 'Asia/Kolkata', 'INR', 'en-IN', 4),
+  ('20000000-0000-4000-8000-000000000002', 'Asia/Kolkata', 'INR', 'en-IN', 4)
+ON CONFLICT (tenant_id) DO NOTHING;
+
+INSERT INTO sv_control.license (tenant_id, status, seats, expires_at)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', 'ACTIVE', 10, now() + interval '365 days'),
+  ('20000000-0000-4000-8000-000000000002', 'ACTIVE', 5, now() + interval '365 days')
+ON CONFLICT (tenant_id) DO NOTHING;
+
+INSERT INTO sv_control.entitlement (tenant_id, feature_code, enabled)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', 'sales', true),
+  ('20000000-0000-4000-8000-000000000001', 'inventory', true),
+  ('20000000-0000-4000-8000-000000000002', 'sales', true)
+ON CONFLICT (tenant_id, feature_code) DO NOTHING;
+
+-- Demo Users (no passwords stored; external auth provider manages credentials)
+INSERT INTO sv_auth.user (id, email, display_name, status, mfa_enabled)
+VALUES
+  ('30000000-0000-4000-8000-000000000001', 'admin.alpha@demo.invalid', 'Alpha Admin', 'ACTIVE', true),
+  ('30000000-0000-4000-8000-000000000002', 'user.alpha@demo.invalid', 'Alpha Operator', 'ACTIVE', false),
+  ('30000000-0000-4000-8000-000000000003', 'admin.beta@demo.invalid', 'Beta Admin', 'ACTIVE', true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', true, 'OWNER', ARRAY['sales.read','sales.create','sales.post','admin.users']),
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', true, 'OPERATOR', ARRAY['sales.read','sales.create']),
+  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', true, 'OWNER', ARRAY['sales.read','admin.users'])
+ON CONFLICT (tenant_id, user_id) DO NOTHING;
+
+INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, assigned_by)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'ACTIVE', '30000000-0000-4000-8000-000000000001'),
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', 'ACTIVE', '30000000-0000-4000-8000-000000000001'),
+  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', 'ACTIVE', '30000000-0000-4000-8000-000000000003')
+ON CONFLICT DO NOTHING;
+
+-- Organizations, Branches, Warehouses
+INSERT INTO sv_data.organization (id, tenant_id, code, name, legal_name)
+VALUES
+  ('40000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'ALPHA_NORTH', 'Alpha North Division', 'Alpha Retail Pvt Ltd'),
+  ('40000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', 'ALPHA_SOUTH', 'Alpha South Division', 'Alpha Retail Pvt Ltd'),
+  ('40000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000002', 'BETA_WEST', 'Beta West Division', 'Beta Distributors LLP')
+ON CONFLICT (tenant_id, id) DO NOTHING;
+
+INSERT INTO sv_data.branch (id, tenant_id, organization_id, code, name)
+VALUES
+  ('50000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', 'DEL_HQ', 'Delhi HQ Branch'),
+  ('50000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000002', 'BLR_01', 'Bengaluru Branch'),
+  ('50000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000003', 'MUM_01', 'Mumbai Central Branch')
+ON CONFLICT (tenant_id, id) DO NOTHING;
+
+INSERT INTO sv_data.warehouse (id, tenant_id, organization_id, branch_id, code, name)
+VALUES
+  ('60000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 'WH_DEL_1', 'Delhi Main Warehouse'),
+  ('60000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000002', 'WH_BLR_1', 'Bengaluru Hub'),
+  ('60000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000003', 'WH_MUM_1', 'Mumbai Cold Storage')
+ON CONFLICT (tenant_id, id) DO NOTHING;
+
+INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id, is_default)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000001', true),
+  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000003', true)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO sv_data.number_sequence (tenant_id, organization_id, branch_id, document_type, prefix, next_value, padding)
+VALUES
+  ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 'SALES_INVOICE', 'DEL-INV-', 1, 6),
+  ('20000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000003', 'SALES_INVOICE', 'MUM-INV-', 1, 6)
+ON CONFLICT DO NOTHING;
+
+COMMIT;

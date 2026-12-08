@@ -12,7 +12,8 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 - **Never trust the frontend**: UI preferences, disabled buttons, or client-supplied tenant IDs are never authorization. Always verify Supabase JWTs server-side and verify active membership inside the database transaction.
 - **Database isolation**:
   - Every tenant-owned table MUST have `tenant_id`, composite foreign keys `(tenant_id, ...)` where referencing tenant records, and PostgreSQL Row-Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY`).
-  - Runtime roles (`sv_tenant_api`, `sv_platform_api`) MUST NEVER have `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or schema/table ownership.
+  - Runtime roles (`sv_auth_api`, `sv_tenant_api`, `sv_platform_api`, `sv_worker_api`) MUST NEVER have `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or schema/table ownership.
+  - `sv_platform_api` MUST NEVER have access to `sv_data` customer business tables.
   - Use transaction-local GUCs (`set_config(..., true)`) inside explicit `BEGIN ... COMMIT` blocks.
 - **No arbitrary code/SQL**: Never execute tenant-supplied SQL, `eval`, `Function`, or dynamic server-side scripts.
 - **MFA enforcement**: Platform operators and tenant admins must enforce MFA (`aal2`) for administrative actions.

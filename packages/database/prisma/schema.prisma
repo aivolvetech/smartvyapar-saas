@@ -6,23 +6,115 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("MIGRATION_DATABASE_URL")
-  schemas  = ["sv_control", "sv_data"]
+  schemas  = ["sv_control", "sv_auth", "sv_data"]
 }
 
+// ==========================================
+// 1. Platform Management (sv_control)
+// ==========================================
+
 model Tenant {
-  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  license     License?
-  memberships Membership[]
-  entitlements Entitlement[]
-  audits      Audit[]
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                String
+  slug                String?
+  status              String                @default("ACTIVE")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime              @default(now()) @map("updated_at") @db.Timestamptz(6)
+  settings            TenantSettings?
+  domains             TenantDomain[]
+  statusHistory       TenantStatusHistory[]
+  subscriptions       Subscription[]
+  license             License?
+  memberships         TenantMembership[]
+  entitlements        TenantFeature[]
+  audits              AuditLog[]
+  invitations         UserInvitation[]
+  organizations       Organization[]
+  roles               Role[]
+  profiles            Profile[]
+  permissionSets      PermissionSet[]
+  systemSettings      SystemSettings?
+  idempotencyRecords  IdempotencyRecord[]
+  integrations        IntegrationConfiguration[]
 
   @@map("tenant")
   @@schema("sv_control")
 }
 
-model Operator {
+model TenantSettings {
+  tenantId         String   @id @map("tenant_id") @db.Uuid
+  timezone         String   @default("Asia/Kolkata")
+  currencyCode     String   @default("INR") @map("currency_code") @db.Char(3)
+  locale           String   @default("en-IN")
+  fiscalStartMonth Int      @default(4) @map("fiscal_start_month") @db.SmallInt
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_settings")
+  @@schema("sv_control")
+}
+
+model TenantDomain {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  domain    String   @unique
+  verified  Boolean  @default(false)
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@map("tenant_domain")
+  @@schema("sv_control")
+}
+
+model TenantStatusHistory {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  previousStatus String   @map("previous_status")
+  newStatus      String   @map("new_status")
+  reason         String
+  changedBy      String   @map("changed_by") @db.Uuid
+  changedAt      DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+  tenant         Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_status_history")
+  @@schema("sv_control")
+}
+
+model SubscriptionPlan {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String         @unique
+  name              String
+  maxSeats          Int            @map("max_seats")
+  monthlyPriceMinor BigInt         @map("monthly_price_minor")
+  currencyCode      String         @default("INR") @map("currency_code") @db.Char(3)
+  active            Boolean        @default(true)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  subscriptions     Subscription[]
+  planFeatures      PlanFeature[]
+
+  @@map("subscription_plan")
+  @@schema("sv_control")
+}
+
+model Subscription {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  planId    String           @map("plan_id") @db.Uuid
+  status    String
+  startsAt  DateTime         @map("starts_at") @db.Timestamptz(6)
+  endsAt    DateTime         @map("ends_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant    Tenant           @relation(fields: [tenantId], references: [id])
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@unique([tenantId, id])
+  @@map("subscription")
+  @@schema("sv_control")
+}
+
+model PlatformOperator {
   userId String  @id @map("user_id") @db.Uuid
   active Boolean @default(true)
 
@@ -41,14 +133,143 @@ model License {
   @@schema("sv_control")
 }
 
-model Membership {
-  tenantId       String           @map("tenant_id") @db.Uuid
-  userId         String           @map("user_id") @db.Uuid
-  active         Boolean          @default(true)
-  role           String
-  grants         String[]         @default([])
-  tenant         Tenant           @relation(fields: [tenantId], references: [id])
-  userPreference UserPreference?
+model LicenseAssignment {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  status     String
+  assignedBy String           @map("assigned_by") @db.Uuid
+  assignedAt DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  revokedAt  DateTime?        @map("revoked_at") @db.Timestamptz(6)
+  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+
+  @@unique([tenantId, id])
+  @@map("license_assignment")
+  @@schema("sv_control")
+}
+
+model Feature {
+  code         String          @id
+  label        String
+  planFeatures PlanFeature[]
+  entitlements TenantFeature[]
+
+  @@map("feature_catalog")
+  @@schema("sv_control")
+}
+
+model PlanFeature {
+  planId      String           @map("plan_id") @db.Uuid
+  featureCode String           @map("feature_code")
+  enabled     Boolean          @default(true)
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id])
+  feature     Feature          @relation(fields: [featureCode], references: [code])
+
+  @@id([planId, featureCode])
+  @@map("plan_feature")
+  @@schema("sv_control")
+}
+
+model TenantFeature {
+  tenantId    String  @map("tenant_id") @db.Uuid
+  featureCode String  @map("feature_code")
+  enabled     Boolean @default(false)
+  tenant      Tenant  @relation(fields: [tenantId], references: [id])
+  feature     Feature @relation(fields: [featureCode], references: [code])
+
+  @@id([tenantId, featureCode])
+  @@map("entitlement")
+  @@schema("sv_control")
+}
+
+model Permission {
+  code               String              @id
+  objectName         String              @map("object_name")
+  action             String
+  description        String
+  profilePermissions ProfilePermission[]
+
+  @@map("permission")
+  @@schema("sv_control")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  actor      String   @db.Uuid
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id")
+  requestId  String?  @map("request_id")
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant     Tenant?  @relation(fields: [tenantId], references: [id])
+
+  @@map("audit")
+  @@schema("sv_control")
+}
+
+// ==========================================
+// 2. Identity Management (sv_auth + sv_control.membership)
+// ==========================================
+
+model User {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String         @unique
+  displayName String         @default("") @map("display_name")
+  status      String         @default("ACTIVE")
+  mfaEnabled  Boolean        @default(false) @map("mfa_enabled")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  identities  UserIdentity[]
+
+  @@map("user")
+  @@schema("sv_auth")
+}
+
+model UserIdentity {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  provider        String
+  providerSubject String   @map("provider_subject")
+  verified        Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user            User     @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerSubject])
+  @@map("user_identity")
+  @@schema("sv_auth")
+}
+
+model UserInvitation {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  email     String
+  role      String
+  tokenHash String   @unique @map("token_hash")
+  status    String   @default("PENDING")
+  invitedBy String   @map("invited_by") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@map("user_invitation")
+  @@schema("sv_auth")
+}
+
+model TenantMembership {
+  tenantId             String                    @map("tenant_id") @db.Uuid
+  userId               String                    @map("user_id") @db.Uuid
+  active               Boolean                   @default(true)
+  role                 String
+  grants               String[]                  @default([])
+  tenant               Tenant                    @relation(fields: [tenantId], references: [id])
+  licenseAssignments   LicenseAssignment[]
+  userPreference       UserPreference?
+  branchAssignments    UserBranchAssignment[]
+  warehouseAssignments UserWarehouseAssignment[]
+  permissionSets       PermissionSetAssignment[]
 
   @@id([tenantId, userId])
   @@index([userId, tenantId])
@@ -56,47 +277,333 @@ model Membership {
   @@schema("sv_control")
 }
 
-model FeatureCatalog {
-  code         String        @id
-  label        String
-  entitlements Entitlement[]
-
-  @@map("feature_catalog")
-  @@schema("sv_control")
-}
-
-model Entitlement {
-  tenantId    String         @map("tenant_id") @db.Uuid
-  featureCode String         @map("feature_code")
-  enabled     Boolean        @default(false)
-  tenant      Tenant         @relation(fields: [tenantId], references: [id])
-  feature     FeatureCatalog @relation(fields: [featureCode], references: [code])
-
-  @@id([tenantId, featureCode])
-  @@map("entitlement")
-  @@schema("sv_control")
-}
-
-model Audit {
-  id        BigInt   @id @default(autoincrement())
-  tenantId  String?  @map("tenant_id") @db.Uuid
-  actor     String   @db.Uuid
-  action    String
-  details   Json     @default("{}")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
-
-  @@map("audit")
-  @@schema("sv_control")
-}
+// ==========================================
+// 3. Organization, Authorization & System (sv_data)
+// ==========================================
 
 model UserPreference {
-  tenantId   String     @map("tenant_id") @db.Uuid
-  userId     String     @map("user_id") @db.Uuid
-  uiMode     String     @map("ui_mode")
-  membership Membership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  tenantId   String           @map("tenant_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  uiMode     String           @map("ui_mode")
+  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
 
   @@id([tenantId, userId])
   @@map("user_preference")
+  @@schema("sv_data")
+}
+
+model Organization {
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  code            String
+  name            String
+  legalName       String                @map("legal_name")
+  taxId           String?               @map("tax_id")
+  active          Boolean               @default(true)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant          Tenant                @relation(fields: [tenantId], references: [id])
+  branches        Branch[]
+  departments     Department[]
+  warehouses      Warehouse[]
+  financialYears  FinancialYear[]
+  settings        OrganizationSettings?
+  sharingRules    RecordSharingRule[]
+  numberSequences NumberSequence[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("organization")
+  @@schema("sv_data")
+}
+
+model Branch {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  organizationId    String                 @map("organization_id") @db.Uuid
+  code              String
+  name              String
+  active            Boolean                @default(true)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization      Organization           @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  departments       Department[]
+  warehouses        Warehouse[]
+  userAssignments   UserBranchAssignment[]
+  numberSequences   NumberSequence[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, organizationId, code])
+  @@map("branch")
+  @@schema("sv_data")
+}
+
+model Department {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  branchId       String?      @map("branch_id") @db.Uuid
+  code           String
+  name           String
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch         Branch?      @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, organizationId, code])
+  @@map("department")
+  @@schema("sv_data")
+}
+
+model Warehouse {
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String                    @map("tenant_id") @db.Uuid
+  organizationId  String                    @map("organization_id") @db.Uuid
+  branchId        String                    @map("branch_id") @db.Uuid
+  code            String
+  name            String
+  active          Boolean                   @default(true)
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    Organization              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch          Branch                    @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  userAssignments UserWarehouseAssignment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, organizationId, code])
+  @@map("warehouse")
+  @@schema("sv_data")
+}
+
+model FinancialYear {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  code           String
+  startsOn       DateTime     @map("starts_on") @db.Date
+  endsOn         DateTime     @map("ends_on") @db.Date
+  status         String       @default("OPEN")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, organizationId, code])
+  @@map("financial_year")
+  @@schema("sv_data")
+}
+
+model OrganizationSettings {
+  tenantId         String       @map("tenant_id") @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  baseCurrency     String       @default("INR") @map("base_currency") @db.Char(3)
+  pricePrecision   Int          @default(2) @map("price_precision") @db.SmallInt
+  qtyPrecision     Int          @default(3) @map("qty_precision") @db.SmallInt
+  defaultOwdAccess String       @default("PRIVATE") @map("default_owd_access")
+  updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organization     Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+
+  @@id([tenantId, organizationId])
+  @@map("organization_settings")
+  @@schema("sv_data")
+}
+
+model UserBranchAssignment {
+  tenantId   String           @map("tenant_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  branchId   String           @map("branch_id") @db.Uuid
+  isDefault  Boolean          @default(false) @map("is_default")
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  branch     Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@id([tenantId, userId, branchId])
+  @@map("user_branch_assignment")
+  @@schema("sv_data")
+}
+
+model UserWarehouseAssignment {
+  tenantId    String           @map("tenant_id") @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  warehouseId String           @map("warehouse_id") @db.Uuid
+  isDefault   Boolean          @default(false) @map("is_default")
+  active      Boolean          @default(true)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  membership  TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  warehouse   Warehouse        @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+
+  @@id([tenantId, userId, warehouseId])
+  @@map("user_warehouse_assignment")
+  @@schema("sv_data")
+}
+
+model Role {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String              @map("tenant_id") @db.Uuid
+  code            String
+  name            String
+  isSystem        Boolean             @default(false) @map("is_system")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant          Tenant              @relation(fields: [tenantId], references: [id])
+  childRelations  RoleHierarchy[]     @relation("ParentRole")
+  parentRelations RoleHierarchy[]     @relation("ChildRole")
+  sourceRules     RecordSharingRule[] @relation("SourceRole")
+  targetRules     RecordSharingRule[] @relation("TargetRole")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("role")
+  @@schema("sv_data")
+}
+
+model RoleHierarchy {
+  tenantId     String @map("tenant_id") @db.Uuid
+  parentRoleId String @map("parent_role_id") @db.Uuid
+  childRoleId  String @map("child_role_id") @db.Uuid
+  parentRole   Role   @relation("ParentRole", fields: [tenantId, parentRoleId], references: [tenantId, id])
+  childRole    Role   @relation("ChildRole", fields: [tenantId, childRoleId], references: [tenantId, id])
+
+  @@id([tenantId, parentRoleId, childRoleId])
+  @@map("role_hierarchy")
+  @@schema("sv_data")
+}
+
+model Profile {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  description String              @default("")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant              @relation(fields: [tenantId], references: [id])
+  permissions ProfilePermission[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("profile")
+  @@schema("sv_data")
+}
+
+model ProfilePermission {
+  tenantId       String     @map("tenant_id") @db.Uuid
+  profileId      String     @map("profile_id") @db.Uuid
+  permissionCode String     @map("permission_code")
+  allowed        Boolean    @default(true)
+  profile        Profile    @relation(fields: [tenantId, profileId], references: [tenantId, id])
+  permission     Permission @relation(fields: [permissionCode], references: [code])
+
+  @@id([tenantId, profileId, permissionCode])
+  @@map("profile_permission")
+  @@schema("sv_data")
+}
+
+model PermissionSet {
+  id          String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String                    @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant                    @relation(fields: [tenantId], references: [id])
+  assignments PermissionSetAssignment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("permission_set")
+  @@schema("sv_data")
+}
+
+model PermissionSetAssignment {
+  tenantId        String           @map("tenant_id") @db.Uuid
+  permissionSetId String           @map("permission_set_id") @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  assignedAt      DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  permissionSet   PermissionSet    @relation(fields: [tenantId, permissionSetId], references: [tenantId, id])
+  membership      TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+
+  @@id([tenantId, permissionSetId, userId])
+  @@map("permission_set_assignment")
+  @@schema("sv_data")
+}
+
+model RecordSharingRule {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  objectName     String       @map("object_name")
+  ruleType       String       @map("rule_type")
+  sourceRoleId   String?      @map("source_role_id") @db.Uuid
+  targetRoleId   String?      @map("target_role_id") @db.Uuid
+  accessLevel    String       @map("access_level")
+  criteriaJson   Json         @default("{}") @map("criteria_json")
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  sourceRole     Role?        @relation("SourceRole", fields: [tenantId, sourceRoleId], references: [tenantId, id])
+  targetRole     Role?        @relation("TargetRole", fields: [tenantId, targetRoleId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@map("record_sharing_rule")
+  @@schema("sv_data")
+}
+
+model SystemSettings {
+  tenantId           String   @id @map("tenant_id") @db.Uuid
+  dateFormat         String   @default("DD/MM/YYYY") @map("date_format")
+  numberFormat       String   @default("en-IN") @map("number_format")
+  auditRetentionDays Int      @default(365) @map("audit_retention_days")
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("system_settings")
+  @@schema("sv_data")
+}
+
+model NumberSequence {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  branchId       String       @map("branch_id") @db.Uuid
+  documentType   String       @map("document_type")
+  prefix         String
+  nextValue      BigInt       @default(1) @map("next_value")
+  padding        Int          @default(6) @db.SmallInt
+  version        Int          @default(1)
+  organization   Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch         Branch       @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@unique([tenantId, organizationId, branchId, documentType])
+  @@map("number_sequence")
+  @@schema("sv_data")
+}
+
+model IdempotencyRecord {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key")
+  operation      String
+  requestHash    String   @map("request_hash")
+  status         String
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@id([tenantId, idempotencyKey])
+  @@map("idempotency_record")
+  @@schema("sv_data")
+}
+
+model IntegrationConfiguration {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  providerCode String   @map("provider_code")
+  displayName  String   @map("display_name")
+  configJson   Json     @default("{}") @map("config_json")
+  secretRef    String   @map("secret_ref")
+  enabled      Boolean  @default(false)
+  version      Int      @default(1)
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, providerCode])
+  @@map("integration_configuration")
   @@schema("sv_data")
 }

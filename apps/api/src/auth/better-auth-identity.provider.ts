@@ -1,0 +1,86 @@
+import {
+  HttpException,
+  HttpStatus,
+  ServiceUnavailableException,
+  UnauthorizedException
+} from '@nestjs/common';
+import type { AuthenticatedIdentity } from '@sv/shared-types';
+import { uuidSchema } from '../common/validation.js';
+import type { IdentityProvider } from './identity-provider.interface.js';
+
+interface BetterAuthSessionResponse {
+  user?: {
+    id?: unknown;
+    email?: unknown;
+    twoFactorEnabled?: unknown;
+    banned?: unknown;
+  };
+  session?: {
+    expiresAt?: unknown;
+    aal?: unknown;
+  };
+}
+
+export class BetterAuthIdentityProvider implements IdentityProvider {
+  readonly providerName = 'better_auth' as const;
+  private readonly baseUrl: URL | null;
+
+  constructor(betterAuthUrl?: string) {
+    this.baseUrl = betterAuthUrl ? new URL(betterAuthUrl) : null;
+  }
+
+  get isConfigured(): boolean {
+    return Boolean(this.baseUrl);
+  }
+
+  async verifyBearerToken(token: string): Promise<AuthenticatedIdentity> {
+    if (!this.baseUrl) {
+      throw new ServiceUnavailableException('Better Auth provider is not configured');
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(new URL('/api/auth/get-session', this.baseUrl), {
+        headers: {
+          Authorization: `Bearer ${token}`
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+    } catch {
+      throw new HttpException('Identity service unavailable', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    if (!response.ok) {
+      throw new UnauthorizedException();
+    }
+
+    try {
+      const payload = (await response.json()) as BetterAuthSessionResponse | null;
+      const userId = payload?.user?.id;
+      const banned = payload?.user?.banned === true;
+      const expiresAt = payload?.session?.expiresAt;
+
+      if (
+        banned ||
+        typeof userId !== 'string' ||
+        !uuidSchema.safeParse(userId).success ||
+        (typeof expiresAt === 'string' && Date.parse(expiresAt) <= Date.now())
+      ) {
+        throw new Error('Invalid Better Auth session');
+      }
+
+      const aal =
+        payload?.session?.aal === 'aal2' || payload?.user?.twoFactorEnabled === true
+          ? 'aal2'
+          : 'aal1';
+
+      return {
+        id: userId,
+        aal,
+        email: typeof payload?.user?.email === 'string' ? payload.user.email : undefined
+      };
+    } catch {
+      throw new UnauthorizedException();
+    }
+  }
+}

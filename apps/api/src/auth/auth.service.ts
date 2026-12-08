@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { AuthenticatedIdentity } from '@sv/shared-types';
 import type { Request } from 'express';
 import type { AppEnv } from '../config/env.js';
+import { BetterAuthIdentityProvider } from './better-auth-identity.provider.js';
 import type { IdentityProvider } from './identity-provider.interface.js';
 import { OidcJwtIdentityProvider } from './oidc-identity.provider.js';
 import { SupabaseIdentityProvider } from './supabase-identity.provider.js';
@@ -16,7 +17,9 @@ export class AuthService {
       return;
     }
 
-    if (env.AUTH_PROVIDER === 'oidc') {
+    if (env.AUTH_PROVIDER === 'better_auth') {
+      this.provider = new BetterAuthIdentityProvider(env.BETTER_AUTH_URL);
+    } else if (env.AUTH_PROVIDER === 'oidc') {
       this.provider = new OidcJwtIdentityProvider({
         issuer: env.OIDC_ISSUER,
         audience: env.OIDC_AUDIENCE,
@@ -27,7 +30,7 @@ export class AuthService {
     }
   }
 
-  get providerName(): 'supabase' | 'oidc' {
+  get providerName(): 'better_auth' | 'supabase' | 'oidc' {
     return this.provider.providerName;
   }
 
