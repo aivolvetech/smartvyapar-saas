@@ -1,0 +1,36 @@
+{
+  "name": "smartvyapar-saas",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Smart Vyapar Enterprise Multi-Tenant SaaS Platform (AIVOLVE Tech)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @sv/api",
+    "dev:client": "npm run dev -w @sv/client-web",
+    "dev:platform": "npm run dev -w @sv/platform-admin",
+    "build": "npm run build -w @sv/shared-types && npm run build -w @sv/authorization && npm run build -w @sv/api-client && npm run build -w @sv/ui && npm run build -w @sv/database && npm run build -w @sv/api && npm run build -w @sv/client-web && npm run build -w @sv/platform-admin",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "test": "node --test tests/*.test.mjs && npm run test --workspaces --if-present",
+    "security:secrets": "node scripts/scan-secrets.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.20.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^9.20.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.15.0",
+    "prettier": "^3.5.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.24.0"
+  }
+}

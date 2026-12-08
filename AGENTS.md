@@ -1,0 +1,25 @@
+# AGENTS.md — Permanent Engineering & Security Rules
+
+All future engineering agents working on `smartvyapar-saas` MUST follow these rules without exception.
+
+## 1. Repository Boundaries
+- Work ONLY in `smartvyapar-saas`. Never modify `aivolvetech/smartvyapar` (desktop reference repo).
+- Never force push, overwrite unrelated history, or commit `.env` files, credentials, or service-role keys.
+- Run `npm run security:secrets`, `npm run lint`, `npm run build`, `npm run typecheck`, and `npm test` before every commit.
+
+## 2. Security & Zero Trust (P0)
+- **Deny-by-default**: Every API route, background job, report, export, and storage access must fail closed.
+- **Never trust the frontend**: UI preferences, disabled buttons, or client-supplied tenant IDs are never authorization. Always verify Supabase JWTs server-side and verify active membership inside the database transaction.
+- **Database isolation**:
+  - Every tenant-owned table MUST have `tenant_id`, composite foreign keys `(tenant_id, ...)` where referencing tenant records, and PostgreSQL Row-Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY`).
+  - Runtime roles (`sv_tenant_api`, `sv_platform_api`) MUST NEVER have `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, or schema/table ownership.
+  - Use transaction-local GUCs (`set_config(..., true)`) inside explicit `BEGIN ... COMMIT` blocks.
+- **No arbitrary code/SQL**: Never execute tenant-supplied SQL, `eval`, `Function`, or dynamic server-side scripts.
+- **MFA enforcement**: Platform operators and tenant admins must enforce MFA (`aal2`) for administrative actions.
+- **OWASP ASVS Level 2** is the minimum verification target.
+
+## 3. Architecture & Code Quality
+- Follow the metadata-driven modular monolith in `apps/api` and shared workspace packages in `packages/`.
+- Avoid client-specific code forks. Use feature entitlements and metadata configuration.
+- Financial modules (future milestones) must use atomic transactions, idempotency keys, and exact numeric/decimal representations.
+- Keep `docs/ENGINEERING-MEMORY.md` updated after each milestone, clearly separating **Implemented** from **Planned**.

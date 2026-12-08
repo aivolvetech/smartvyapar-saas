@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AuthService } from './auth/auth.service.js';
+import { parseEnv, type AppEnv } from './config/env.js';
+import { DatabaseService } from './database/database.service.js';
+import { HealthController } from './health/health.controller.js';
+import { PlatformController } from './platform/platform.controller.js';
+import { TenancyController } from './tenancy/tenancy.controller.js';
+
+export const APP_ENV = 'APP_ENV';
+
+@Module({
+  imports: [
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 120
+      }
+    ])
+  ],
+  controllers: [HealthController, TenancyController, PlatformController],
+  providers: [
+    {
+      provide: APP_ENV,
+      useFactory: () => parseEnv(process.env)
+    },
+    {
+      provide: AuthService,
+      inject: [APP_ENV],
+      useFactory: (env: AppEnv) => new AuthService(env)
+    },
+    {
+      provide: DatabaseService,
+      inject: [APP_ENV],
+      useFactory: (env: AppEnv) => new DatabaseService(env)
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard
+    }
+  ]
+})
+export class AppModule {}

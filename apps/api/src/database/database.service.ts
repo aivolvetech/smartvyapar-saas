@@ -1,0 +1,64 @@
+import { Injectable, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import {
+  assertRestrictedDatabaseRoles,
+  createDatabasePool,
+  withTenantScope,
+  withTransaction
+} from '@sv/database';
+import type { Pool, PoolClient } from 'pg';
+import type { AppEnv } from '../config/env.js';
+
+@Injectable()
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
+  private tenantPool: Pool | null = null;
+  private platformPool: Pool | null = null;
+
+  constructor(private readonly env: AppEnv) {
+    if (env.TENANT_DATABASE_URL && env.PLATFORM_DATABASE_URL) {
+      this.tenantPool = createDatabasePool({
+        connectionString: env.TENANT_DATABASE_URL,
+        max: 10
+      });
+      this.platformPool = createDatabasePool({
+        connectionString: env.PLATFORM_DATABASE_URL,
+        max: 5
+      });
+    }
+  }
+
+  get isConfigured(): boolean {
+    return Boolean(this.tenantPool && this.platformPool);
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (!this.tenantPool || !this.platformPool) {
+      return;
+    }
+    await assertRestrictedDatabaseRoles([
+      { pool: this.tenantPool, expectedRole: 'sv_tenant_api' },
+      { pool: this.platformPool, expectedRole: 'sv_platform_api' }
+    ]);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await Promise.all([this.tenantPool?.end(), this.platformPool?.end()]);
+  }
+
+  async withTenant<T>(
+    userId: string,
+    tenantId: string | null,
+    work: (client: PoolClient) => Promise<T>
+  ): Promise<T> {
+    if (!this.tenantPool) {
+      throw new ServiceUnavailableException('Database is not configured');
+    }
+    return withTenantScope(this.tenantPool, userId, tenantId, work);
+  }
+
+  async withPlatform<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.platformPool) {
+      throw new ServiceUnavailableException('Database is not configured');
+    }
+    return withTransaction(this.platformPool, work);
+  }
+}

@@ -1,0 +1,101 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("MIGRATION_DATABASE_URL")
+  schemas  = ["sv_control", "sv_data"]
+}
+
+model Tenant {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  license     License?
+  memberships Membership[]
+  entitlements Entitlement[]
+  audits      Audit[]
+
+  @@map("tenant")
+  @@schema("sv_control")
+}
+
+model Operator {
+  userId String  @id @map("user_id") @db.Uuid
+  active Boolean @default(true)
+
+  @@map("operator")
+  @@schema("sv_control")
+}
+
+model License {
+  tenantId  String   @id @map("tenant_id") @db.Uuid
+  status    String
+  seats     Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("license")
+  @@schema("sv_control")
+}
+
+model Membership {
+  tenantId       String           @map("tenant_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  active         Boolean          @default(true)
+  role           String
+  grants         String[]         @default([])
+  tenant         Tenant           @relation(fields: [tenantId], references: [id])
+  userPreference UserPreference?
+
+  @@id([tenantId, userId])
+  @@index([userId, tenantId])
+  @@map("membership")
+  @@schema("sv_control")
+}
+
+model FeatureCatalog {
+  code         String        @id
+  label        String
+  entitlements Entitlement[]
+
+  @@map("feature_catalog")
+  @@schema("sv_control")
+}
+
+model Entitlement {
+  tenantId    String         @map("tenant_id") @db.Uuid
+  featureCode String         @map("feature_code")
+  enabled     Boolean        @default(false)
+  tenant      Tenant         @relation(fields: [tenantId], references: [id])
+  feature     FeatureCatalog @relation(fields: [featureCode], references: [code])
+
+  @@id([tenantId, featureCode])
+  @@map("entitlement")
+  @@schema("sv_control")
+}
+
+model Audit {
+  id        BigInt   @id @default(autoincrement())
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  actor     String   @db.Uuid
+  action    String
+  details   Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
+
+  @@map("audit")
+  @@schema("sv_control")
+}
+
+model UserPreference {
+  tenantId   String     @map("tenant_id") @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  uiMode     String     @map("ui_mode")
+  membership Membership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+
+  @@id([tenantId, userId])
+  @@map("user_preference")
+  @@schema("sv_data")
+}

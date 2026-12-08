@@ -1,0 +1,11 @@
+-- TEMPLATE ONLY. Execute manually with authorized migration/admin credentials.
+-- Create real accounts in Supabase Auth first; replace UUIDs with verified auth.users IDs.
+-- All future seat allocation writes must use the same tenant advisory lock as license changes.
+-- Never run with live data until security integration tests are complete.
+-- BEGIN;
+-- INSERT INTO sv_control.operator(user_id) VALUES ('REPLACE_OPERATOR_UUID');
+-- INSERT INTO sv_control.tenant(id,name) VALUES ('REPLACE_TENANT_UUID','Development tenant');
+-- INSERT INTO sv_control.license(tenant_id,status,seats,expires_at) VALUES ('REPLACE_TENANT_UUID','ACTIVE',5,now()+interval '30 days');
+-- INSERT INTO sv_control.membership(tenant_id,user_id,role,grants) VALUES ('REPLACE_TENANT_UUID','REPLACE_OWNER_UUID','OWNER',ARRAY['sales.read']);
+-- INSERT INTO sv_control.entitlement VALUES ('REPLACE_TENANT_UUID','sales',true);
+-- COMMIT;

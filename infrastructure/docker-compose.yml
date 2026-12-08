@@ -1,0 +1,29 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.api
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - ../apps/api/.env
+
+  client-web:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.web
+      args:
+        APP_NAME: "@sv/client-web"
+        APP_DIR: "apps/client-web"
+    ports:
+      - "127.0.0.1:5173:80"
+
+  platform-admin:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.web
+      args:
+        APP_NAME: "@sv/platform-admin"
+        APP_DIR: "apps/platform-admin"
+    ports:
+      - "127.0.0.1:5174:80"

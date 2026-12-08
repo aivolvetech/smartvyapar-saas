@@ -1,0 +1,79 @@
+export type UiMode = 'CLASSIC' | 'MODERN';
+
+export type LicenseStatus = 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
+
+export type TenantRole = 'OWNER' | 'ADMIN' | 'OPERATOR';
+
+export type AuthAssuranceLevel = 'aal1' | 'aal2';
+
+export interface AuthenticatedIdentity {
+  id: string;
+  aal: AuthAssuranceLevel;
+  email?: string;
+}
+
+export interface TenantSummary {
+  id: string;
+  name: string;
+  role: TenantRole;
+}
+
+export interface LicenseSummary {
+  status: LicenseStatus;
+  seats: number;
+  expires_at: string;
+}
+
+export interface TenantContext {
+  tenantId: string;
+  role: TenantRole;
+  grants: string[];
+  license: LicenseSummary | null;
+  features: string[];
+  uiMode: UiMode;
+}
+
+export interface PlatformTenantSummary {
+  id: string;
+  name: string;
+  status: LicenseStatus | null;
+  seats: number | null;
+  expires_at: string | null;
+  assigned: number;
+}
+
+export interface HealthResponse {
+  status: 'ok';
+  scope: 'process-liveness';
+  service: string;
+  version: string;
+  timestamp: string;
+}
+
+export interface ReadinessResponse {
+  status: 'ready' | 'unconfigured';
+  databaseConfigured: boolean;
+  authConfigured: boolean;
+  timestamp: string;
+}
+
+export interface UpdatePreferenceRequest {
+  uiMode: UiMode;
+}
+
+export interface UpdateLicenseRequest {
+  status: LicenseStatus;
+  seats: number;
+  expiresAt: string;
+}
+
+export interface UpdateFeatureRequest {
+  code: string;
+  enabled: boolean;
+}
+
+export interface SalesAccessProbeResponse {
+  allowed: boolean;
+  feature: 'sales';
+  implementation: 'access-probe-only';
+}
