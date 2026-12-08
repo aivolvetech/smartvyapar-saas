@@ -18,6 +18,14 @@ model Tenant {
   name                String
   slug                String?
   status              String                @default("ACTIVE")
+  companyName         String?               @map("company_name")
+  contactPerson       String?               @map("contact_person")
+  contactEmail        String?               @map("contact_email")
+  contactPhone        String?               @map("contact_phone")
+  billingAddress      String?               @map("billing_address")
+  countryCode         String                @default("IN") @map("country_code") @db.Char(2)
+  trialEndsAt         DateTime?             @map("trial_ends_at") @db.Timestamptz(6)
+  archivedAt          DateTime?             @map("archived_at") @db.Timestamptz(6)
   createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime              @default(now()) @map("updated_at") @db.Timestamptz(6)
   settings            TenantSettings?
@@ -36,6 +44,8 @@ model Tenant {
   systemSettings      SystemSettings?
   idempotencyRecords  IdempotencyRecord[]
   integrations        IntegrationConfiguration[]
+  supportSessions     SupportSession[]
+  onboardingJobs      OnboardingJob[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -47,6 +57,7 @@ model TenantSettings {
   currencyCode     String   @default("INR") @map("currency_code") @db.Char(3)
   locale           String   @default("en-IN")
   fiscalStartMonth Int      @default(4) @map("fiscal_start_month") @db.SmallInt
+  brandingJson     Json     @default("{}") @map("branding_json")
   updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant           Tenant   @relation(fields: [tenantId], references: [id])
 
@@ -86,7 +97,15 @@ model SubscriptionPlan {
   id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code              String         @unique
   name              String
+  description       String         @default("")
+  billingInterval   String         @default("MONTHLY") @map("billing_interval")
   maxSeats          Int            @map("max_seats")
+  maxOrganizations  Int            @default(1) @map("max_organizations")
+  maxBranches       Int            @default(5) @map("max_branches")
+  maxWarehouses     Int            @default(5) @map("max_warehouses")
+  storageLimitMb    Int            @default(5120) @map("storage_limit_mb")
+  apiRateLimitRpm   Int            @default(120) @map("api_rate_limit_rpm")
+  trialDays         Int            @default(14) @map("trial_days")
   monthlyPriceMinor BigInt         @map("monthly_price_minor")
   currencyCode      String         @default("INR") @map("currency_code") @db.Char(3)
   active            Boolean        @default(true)
@@ -115,8 +134,12 @@ model Subscription {
 }
 
 model PlatformOperator {
-  userId String  @id @map("user_id") @db.Uuid
-  active Boolean @default(true)
+  userId          String           @id @map("user_id") @db.Uuid
+  active          Boolean          @default(true)
+  role            String           @default("PLATFORM_ADMIN")
+  email           String?
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  supportSessions SupportSession[]
 
   @@map("operator")
   @@schema("sv_control")
@@ -149,10 +172,13 @@ model LicenseAssignment {
 }
 
 model Feature {
-  code         String          @id
-  label        String
-  planFeatures PlanFeature[]
-  entitlements TenantFeature[]
+  code                    String          @id
+  label                   String
+  category                String          @default("CORE")
+  implementationAvailable Boolean         @default(false) @map("implementation_available")
+  dependsOn               String[]        @default([]) @map("depends_on")
+  planFeatures            PlanFeature[]
+  entitlements            TenantFeature[]
 
   @@map("feature_catalog")
   @@schema("sv_control")
@@ -171,11 +197,13 @@ model PlanFeature {
 }
 
 model TenantFeature {
-  tenantId    String  @map("tenant_id") @db.Uuid
-  featureCode String  @map("feature_code")
-  enabled     Boolean @default(false)
-  tenant      Tenant  @relation(fields: [tenantId], references: [id])
-  feature     Feature @relation(fields: [featureCode], references: [code])
+  tenantId    String    @map("tenant_id") @db.Uuid
+  featureCode String    @map("feature_code")
+  enabled     Boolean   @default(false)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant      Tenant    @relation(fields: [tenantId], references: [id])
+  feature     Feature   @relation(fields: [featureCode], references: [code])
 
   @@id([tenantId, featureCode])
   @@map("entitlement")
@@ -194,18 +222,52 @@ model Permission {
 }
 
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  tenantId   String?  @map("tenant_id") @db.Uuid
-  actor      String   @db.Uuid
-  action     String
-  entityType String?  @map("entity_type")
-  entityId   String?  @map("entity_id")
-  requestId  String?  @map("request_id")
-  details    Json     @default("{}")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  tenant     Tenant?  @relation(fields: [tenantId], references: [id])
+  id          BigInt   @id @default(autoincrement())
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  actor       String   @db.Uuid
+  action      String
+  entityType  String?  @map("entity_type")
+  entityId    String?  @map("entity_id")
+  requestId   String?  @map("request_id")
+  outcome     String   @default("SUCCESS")
+  reason      String?
+  beforeState Json?    @map("before_state")
+  afterState  Json?    @map("after_state")
+  details     Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id])
 
   @@map("audit")
+  @@schema("sv_control")
+}
+
+model SupportSession {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  operatorUserId String           @map("operator_user_id") @db.Uuid
+  reason         String
+  accessScope    String           @map("access_scope")
+  status         String           @default("ACTIVE")
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant           @relation(fields: [tenantId], references: [id])
+  operator       PlatformOperator @relation(fields: [operatorUserId], references: [userId])
+
+  @@map("support_session")
+  @@schema("sv_control")
+}
+
+model OnboardingJob {
+  idempotencyKey String   @id @map("idempotency_key")
+  tenantId       String   @map("tenant_id") @db.Uuid
+  adminEmail     String   @map("admin_email")
+  invitationId   String?  @map("invitation_id") @db.Uuid
+  emailStatus    String   @default("PENDING") @map("email_status")
+  attempts       Int      @default(0)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("onboarding_job")
   @@schema("sv_control")
 }
 

@@ -3,21 +3,26 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Param,
   Patch,
+  Post,
+  Query,
   Req
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { canPlatformAdmin } from '@sv/authorization';
-import type { AuthenticatedIdentity, PlatformTenantSummary } from '@sv/shared-types';
+import type {
+  AuditLogDto,
+  PlatformDashboardDto,
+  PlatformTenantDetailDto,
+  PlatformTenantSummary
+} from '@sv/shared-types';
 import type { Request } from 'express';
-import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
+import { verifyPlatformOperator } from './platform-guard.helper.js';
 
 const licenseUpdateSchema = z
   .object({
@@ -34,42 +39,107 @@ const featureUpdateSchema = z
   })
   .strict();
 
-@ApiTags('Platform Admin')
+const supportSessionSchema = z
+  .object({
+    tenantId: z.uuid(),
+    reason: z.string().trim().min(10).max(500),
+    accessScope: z.enum(['METADATA_ONLY', 'DIAGNOSTICS']),
+    durationMinutes: z.number().int().min(5).max(240).default(30)
+  })
+  .strict();
+
+@ApiTags('Platform Control Center')
 @ApiBearerAuth()
-@Controller('v1/platform/tenants')
+@Controller('v1/platform')
 export class PlatformController {
   constructor(
     private readonly authService: AuthService,
     private readonly databaseService: DatabaseService
   ) {}
 
-  private async runAsPlatformOperator<T>(
-    identity: AuthenticatedIdentity,
-    work: (client: PoolClient) => Promise<T>
-  ): Promise<T> {
+  @Get('dashboard')
+  @ApiOperation({ summary: 'Platform dashboard metrics computed from live control-plane data' })
+  async getDashboard(@Req() req: Request): Promise<PlatformDashboardDto> {
+    const identity = await this.authService.verifyRequest(req);
     return this.databaseService.withPlatform(async (client) => {
-      const operator = (
-        await client.query<{ userId: string; active: boolean }>(
-          `SELECT user_id AS "userId", active
-           FROM sv_control.operator
-           WHERE user_id = $1`,
-          [identity.id]
+      await verifyPlatformOperator(client, identity);
+
+      const tenantCounts = (
+        await client.query<{
+          total: number;
+          active: number;
+          trial: number;
+          suspended: number;
+          expired: number;
+        }>(
+          `SELECT
+             count(*)::int AS total,
+             count(*) FILTER (WHERE status = 'ACTIVE')::int AS active,
+             count(*) FILTER (WHERE status = 'TRIAL')::int AS trial,
+             count(*) FILTER (WHERE status = 'SUSPENDED')::int AS suspended,
+             count(*) FILTER (WHERE status = 'EXPIRED')::int AS expired
+           FROM sv_control.tenant`
         )
-      ).rows[0];
+      ).rows[0]!;
 
-      if (!canPlatformAdmin(identity, operator ?? null)) {
-        throw new ForbiddenException('Platform operator MFA required');
-      }
+      const licenseStats = (
+        await client.query<{
+          purchased: number;
+          assigned: number;
+          active_subs: number;
+          expiring_subs: number;
+          users_total: number;
+        }>(
+          `SELECT
+             COALESCE((SELECT sum(seats)::int FROM sv_control.license WHERE status = 'ACTIVE'), 0) AS purchased,
+             (SELECT count(*)::int FROM sv_control.membership WHERE active) AS assigned,
+             (SELECT count(*)::int FROM sv_control.subscription WHERE status = 'ACTIVE') AS active_subs,
+             (SELECT count(*)::int FROM sv_control.subscription WHERE status = 'ACTIVE' AND ends_at <= now() + interval '30 days') AS expiring_subs,
+             (SELECT count(DISTINCT user_id)::int FROM sv_control.membership WHERE active) AS users_total`
+        )
+      ).rows[0]!;
 
-      return work(client);
+      const recentActivities = (
+        await client.query<AuditLogDto>(
+          `SELECT id::text, tenant_id, actor, action, entity_type, entity_id, outcome, reason, created_at
+           FROM sv_control.audit
+           ORDER BY created_at DESC
+           LIMIT 15`
+        )
+      ).rows;
+
+      const dbOk = await this.databaseService.ping();
+
+      return {
+        totalTenants: tenantCounts.total,
+        activeTenants: tenantCounts.active,
+        trialTenants: tenantCounts.trial,
+        suspendedTenants: tenantCounts.suspended,
+        expiredTenants: tenantCounts.expired,
+        totalRegisteredUsers: licenseStats.users_total,
+        activeSubscriptions: licenseStats.active_subs,
+        purchasedLicenses: licenseStats.purchased,
+        assignedLicenses: licenseStats.assigned,
+        availableLicenses: Math.max(0, licenseStats.purchased - licenseStats.assigned),
+        expiringSubscriptions: licenseStats.expiring_subs,
+        apiHealth: 'healthy',
+        databaseHealth: !this.databaseService.isConfigured
+          ? 'unconfigured'
+          : dbOk
+            ? 'healthy'
+            : 'unavailable',
+        authHealth: this.authService.isConfigured ? 'healthy' : 'unconfigured',
+        recentActivities
+      };
     });
   }
 
-  @Get()
-  @ApiOperation({ summary: 'List tenants and license summary (requires active operator + MFA)' })
+  @Get('tenants')
+  @ApiOperation({ summary: 'List tenants and license summary' })
   async listTenants(@Req() req: Request): Promise<PlatformTenantSummary[]> {
     const identity = await this.authService.verifyRequest(req);
-    return this.runAsPlatformOperator(identity, async (client) => {
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity);
       const result = await client.query<PlatformTenantSummary>(
         `SELECT t.id, t.name, l.status, l.seats, l.expires_at,
           (SELECT count(*)::int FROM sv_control.membership m WHERE m.tenant_id = t.id AND m.active) AS assigned
@@ -82,7 +152,39 @@ export class PlatformController {
     });
   }
 
-  @Patch(':id/license')
+  @Get('tenants/:id')
+  @ApiOperation({ summary: 'Get detailed tenant profile and settings' })
+  async getTenantDetail(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<PlatformTenantDetailDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity);
+      const row = (
+        await client.query<PlatformTenantDetailDto>(
+          `SELECT t.id, t.name, t.slug, t.status, t.company_name, t.contact_person,
+                  t.contact_email, t.contact_phone, t.billing_address, t.country_code,
+                  t.trial_ends_at, t.created_at,
+                  l.status AS license_status, l.seats, l.expires_at,
+                  (SELECT count(*)::int FROM sv_control.membership m WHERE m.tenant_id = t.id AND m.active) AS assigned_seats,
+                  ts.timezone, ts.currency_code, ts.locale
+           FROM sv_control.tenant t
+           LEFT JOIN sv_control.license l ON l.tenant_id = t.id
+           LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+           WHERE t.id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (!row) {
+        throw new BadRequestException('Unknown tenant');
+      }
+      return row;
+    });
+  }
+
+  @Patch('tenants/:id/license')
   @ApiOperation({ summary: 'Update tenant license status, seat limit, and expiry' })
   async updateLicense(
     @Req() req: Request,
@@ -93,19 +195,21 @@ export class PlatformController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(licenseUpdateSchema, body);
 
-    return this.runAsPlatformOperator(identity, async (client) => {
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'BILLING_ADMIN']);
       const tenant = await client.query('SELECT id FROM sv_control.tenant WHERE id = $1', [tenantId]);
       if (!tenant.rowCount) {
         throw new BadRequestException('Unknown tenant');
       }
 
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
-      const used = (
-        await client.query<{ n: number }>(
-          'SELECT count(*)::int AS n FROM sv_control.membership WHERE tenant_id = $1 AND active',
-          [tenantId]
-        )
-      ).rows[0]?.n ?? 0;
+      const used =
+        (
+          await client.query<{ n: number }>(
+            'SELECT count(*)::int AS n FROM sv_control.membership WHERE tenant_id = $1 AND active',
+            [tenantId]
+          )
+        ).rows[0]?.n ?? 0;
 
       if (used > data.seats) {
         throw new ConflictException('Assigned seats exceed new limit');
@@ -120,17 +224,17 @@ export class PlatformController {
       );
 
       await client.query(
-        `INSERT INTO sv_control.audit(tenant_id, actor, action, details)
-         VALUES ($1, $2, $3, $4)`,
-        [tenantId, identity.id, 'LICENSE_UPDATED', JSON.stringify(data)]
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, outcome, after_state)
+         VALUES ($1, $2, 'LICENSE_UPDATED', 'license', $1, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify(data)]
       );
 
       return { ok: true };
     });
   }
 
-  @Patch(':id/feature')
-  @ApiOperation({ summary: 'Toggle tenant feature entitlement from catalog' })
+  @Patch('tenants/:id/feature')
+  @ApiOperation({ summary: 'Toggle tenant feature entitlement with dependency check' })
   async updateFeature(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -140,32 +244,99 @@ export class PlatformController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(featureUpdateSchema, body);
 
-    return this.runAsPlatformOperator(identity, async (client) => {
-      const exists = await client.query(
-        `SELECT 1 FROM sv_control.tenant
-         WHERE id = $1 AND EXISTS(SELECT 1 FROM sv_control.feature_catalog WHERE code = $2)`,
-        [tenantId, data.code]
-      );
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+      const feature = (
+        await client.query<{ depends_on: string[] }>(
+          `SELECT depends_on FROM sv_control.feature_catalog WHERE code = $1`,
+          [data.code]
+        )
+      ).rows[0];
+      if (!feature) {
+        throw new BadRequestException('Unknown feature');
+      }
 
-      if (!exists.rowCount) {
-        throw new BadRequestException('Unknown tenant or feature');
+      if (data.enabled && feature.depends_on.length > 0) {
+        const enabledDeps = (
+          await client.query<{ feature_code: string }>(
+            `SELECT feature_code FROM sv_control.entitlement
+             WHERE tenant_id = $1 AND enabled = true AND feature_code = ANY($2)`,
+            [tenantId, feature.depends_on]
+          )
+        ).rows.map((r) => r.feature_code);
+        const missing = feature.depends_on.filter((dep) => !enabledDeps.includes(dep));
+        if (missing.length > 0) {
+          throw new BadRequestException(`Missing dependent features: ${missing.join(', ')}`);
+        }
       }
 
       await client.query(
-        `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
-         VALUES ($1, $2, $3)
+        `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled, updated_at)
+         VALUES ($1, $2, $3, now())
          ON CONFLICT(tenant_id, feature_code)
-         DO UPDATE SET enabled = excluded.enabled`,
+         DO UPDATE SET enabled = excluded.enabled, updated_at = now()`,
         [tenantId, data.code, data.enabled]
       );
 
       await client.query(
-        `INSERT INTO sv_control.audit(tenant_id, actor, action, details)
-         VALUES ($1, $2, $3, $4)`,
-        [tenantId, identity.id, 'FEATURE_UPDATED', JSON.stringify(data)]
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, outcome, after_state)
+         VALUES ($1, $2, 'FEATURE_UPDATED', 'entitlement', $3, 'SUCCESS', $4)`,
+        [tenantId, identity.id, data.code, JSON.stringify(data)]
       );
 
       return { ok: true };
+    });
+  }
+
+  @Get('audit-logs')
+  @ApiOperation({ summary: 'Searchable and paginated platform audit logs' })
+  async listAuditLogs(
+    @Req() req: Request,
+    @Query() query: Record<string, unknown>
+  ): Promise<AuditLogDto[]> {
+    const identity = await this.authService.verifyRequest(req);
+    const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
+    const offset = Math.max(Number(query['offset'] ?? 0) || 0, 0);
+    const search = typeof query['q'] === 'string' ? query['q'].trim() : '';
+    const outcome = typeof query['outcome'] === 'string' ? query['outcome'].trim() : '';
+
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity);
+      return (
+        await client.query<AuditLogDto>(
+          `SELECT id::text, tenant_id, actor, action, entity_type, entity_id, outcome, reason, created_at
+           FROM sv_control.audit
+           WHERE ($1 = '' OR action ILIKE '%' || $1 || '%' OR COALESCE(reason, '') ILIKE '%' || $1 || '%')
+             AND ($2 = '' OR outcome = $2)
+           ORDER BY created_at DESC
+           LIMIT $3 OFFSET $4`,
+          [search, outcome, limit, offset]
+        )
+      ).rows;
+    });
+  }
+
+  @Post('support-sessions')
+  @ApiOperation({ summary: 'Create time-limited, audited support metadata session (no business data access)' })
+  async createSupportSession(@Req() req: Request, @Body() body: unknown) {
+    const identity = await this.authService.verifyRequest(req);
+    const data = validateInput(supportSessionSchema, body);
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'SUPPORT_ADMIN']);
+      const row = (
+        await client.query(
+          `INSERT INTO sv_control.support_session (tenant_id, operator_user_id, reason, access_scope, expires_at)
+           VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
+           RETURNING *`,
+          [data.tenantId, identity.id, data.reason, data.accessScope, data.durationMinutes]
+        )
+      ).rows[0];
+      await client.query(
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, reason, outcome)
+         VALUES ($1, $2, 'SUPPORT_SESSION_OPENED', 'support_session', $3, $4, 'SUCCESS')`,
+        [data.tenantId, identity.id, row.id, data.reason]
+      );
+      return row;
     });
   }
 }

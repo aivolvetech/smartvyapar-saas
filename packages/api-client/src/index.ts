@@ -1,14 +1,23 @@
 import type {
+  AuditLogDto,
   BranchDto,
+  FeatureCatalogDto,
   HealthResponse,
   InvitationDto,
+  OnboardingRequestDto,
   OrganizationDto,
   PermissionSetDto,
+  PlatformDashboardDto,
+  PlatformOperatorDto,
+  PlatformRole,
+  PlatformTenantDetailDto,
   PlatformTenantSummary,
   ProfileDto,
   RoleDto,
   SalesAccessProbeResponse,
+  SubscriptionPlanDto,
   TenantContext,
+  TenantLifecycleStatus,
   TenantSummary,
   TenantUserDto,
   UiMode,
@@ -127,6 +136,45 @@ export function createApiClient(config: ApiClientConfig) {
     listPermissionSets: (tenantId: string) =>
       request<PermissionSetDto[]>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`),
     createPermissionSet: (tenantId: string, payload: { code: string; name: string }) =>
-      request<PermissionSetDto>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`, 'POST', payload)
+      request<PermissionSetDto>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`, 'POST', payload),
+    getPlatformDashboard: () => request<PlatformDashboardDto>('/platform/dashboard'),
+    getPlatformTenantDetail: (tenantId: string) =>
+      request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
+    onboardTenant: (payload: OnboardingRequestDto) =>
+      request<{ tenantId: string; organizationId: string; invitationToken: string; replayed: boolean }>(
+        '/platform/tenants/onboard',
+        'POST',
+        payload
+      ),
+    transitionTenantStatus: (tenantId: string, status: TenantLifecycleStatus, reason: string) =>
+      request<{ ok: boolean }>(`/platform/tenants/${encodeURIComponent(tenantId)}/status`, 'PATCH', {
+        status,
+        reason
+      }),
+    listSubscriptionPlans: () => request<SubscriptionPlanDto[]>('/platform/plans'),
+    createSubscriptionPlan: (payload: {
+      code: string;
+      name: string;
+      description?: string;
+      billingInterval: 'MONTHLY' | 'ANNUAL' | 'CUSTOM';
+      maxSeats: number;
+      monthlyPriceMinor: number;
+      currencyCode?: string;
+    }) => request<SubscriptionPlanDto>('/platform/plans', 'POST', payload),
+    listFeatureCatalog: () => request<FeatureCatalogDto[]>('/platform/features'),
+    listPlatformOperators: () => request<PlatformOperatorDto[]>('/platform/operators'),
+    createPlatformOperator: (payload: { userId: string; email: string; role: PlatformRole }) =>
+      request<PlatformOperatorDto>('/platform/operators', 'POST', payload),
+    updatePlatformOperator: (userId: string, payload: { role?: PlatformRole; active?: boolean }) =>
+      request<{ ok: boolean }>(`/platform/operators/${encodeURIComponent(userId)}`, 'PATCH', payload),
+    listPlatformAuditLogs: (params?: { q?: string; outcome?: string; limit?: number; offset?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set('q', params.q);
+      if (params?.outcome) qs.set('outcome', params.outcome);
+      if (params?.limit) qs.set('limit', String(params.limit));
+      if (params?.offset) qs.set('offset', String(params.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<AuditLogDto[]>(`/platform/audit-logs${suffix}`);
+    }
   };
 }

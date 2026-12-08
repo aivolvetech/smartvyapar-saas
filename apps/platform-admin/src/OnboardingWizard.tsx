@@ -1,0 +1,192 @@
+import React, { useState } from 'react';
+import type { createApiClient } from '@sv/api-client';
+import type { FeatureCatalogDto, SubscriptionPlanDto } from '@sv/shared-types';
+
+type ApiClient = ReturnType<typeof createApiClient>;
+
+export interface OnboardingWizardProps {
+  api: ApiClient;
+  plans: SubscriptionPlanDto[];
+  features: FeatureCatalogDto[];
+  onComplete: (message: string) => void;
+  onCancel: () => void;
+}
+
+const STEPS = [
+  'Company Info',
+  'Subscription Plan',
+  'License Capacity',
+  'Modules & Features',
+  'Primary Organization',
+  'Initial Admin',
+  'Review & Confirm'
+] as const;
+
+export function OnboardingWizard({
+  api,
+  plans,
+  features,
+  onComplete,
+  onCancel
+}: OnboardingWizardProps) {
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const [tenantName, setTenantName] = useState('');
+  const [tenantCode, setTenantCode] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [planId, setPlanId] = useState(plans[0]?.id ?? '');
+  const [seats, setSeats] = useState(5);
+  const [expiresAt, setExpiresAt] = useState('2027-12-31T23:59:59Z');
+  const [selectedFeatures, setSelectedFeatures] = useState<string[]>([]);
+  const [orgCode, setOrgCode] = useState('HQ_ORG');
+  const [orgName, setOrgName] = useState('');
+  const [orgLegalName, setOrgLegalName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+
+  function toggleFeature(code: string) {
+    setSelectedFeatures((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
+    );
+  }
+
+  async function submitOnboarding() {
+    setBusy(true);
+    setError('');
+    try {
+      const idempotencyKey = `onboard-${tenantCode}-${Date.now()}`;
+      const res = await api.onboardTenant({
+        idempotencyKey,
+        tenantName,
+        tenantCode,
+        companyName,
+        contactPerson,
+        contactEmail,
+        planId,
+        seats,
+        expiresAt,
+        featureCodes: selectedFeatures,
+        initialOrgCode: orgCode.toUpperCase(),
+        initialOrgName: orgName || companyName,
+        initialOrgLegalName: orgLegalName || companyName,
+        adminEmail: adminEmail || contactEmail
+      });
+      onComplete(
+        `Tenant ${tenantName} provisioned (ID: ${res.tenantId}). Invitation token: ${res.invitationToken}`
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Provisioning failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+        <h2>Tenant Onboarding Wizard — Step {step + 1} of 7: {STEPS[step]}</h2>
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+
+      <div className="actions" style={{ marginBottom: 16 }}>
+        {STEPS.map((label, idx) => (
+          <span key={label} className={idx === step ? 'badge' : 'eyebrow'}>
+            {idx + 1}. {label}
+          </span>
+        ))}
+      </div>
+
+      {step === 0 && (
+        <div>
+          <label>Tenant Name<input value={tenantName} onChange={(e) => setTenantName(e.target.value)} /></label>
+          <label>Unique Tenant Code (lowercase-slug)<input value={tenantCode} onChange={(e) => setTenantCode(e.target.value)} /></label>
+          <label>Company Legal Name<input value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></label>
+          <label>Contact Person<input value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} /></label>
+          <label>Contact Email<input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} /></label>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div>
+          <label>
+            Subscription Plan
+            <select value={planId} onChange={(e) => setPlanId(e.target.value)}>
+              {plans.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.billing_interval} · Max {p.max_seats} seats)
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div>
+          <label>Purchased Seats<input type="number" min={1} value={seats} onChange={(e) => setSeats(Number(e.target.value))} /></label>
+          <label>License Expiry (ISO-8601 UTC)<input value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} /></label>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div>
+          <p>Select commercial entitlements (note: implementation availability is tracked separately):</p>
+          <div className="actions">
+            {features.map((f) => (
+              <button
+                key={f.code}
+                type="button"
+                className={selectedFeatures.includes(f.code) ? 'primary' : ''}
+                onClick={() => toggleFeature(f.code)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div>
+          <label>Organization Code<input value={orgCode} onChange={(e) => setOrgCode(e.target.value)} /></label>
+          <label>Organization Name<input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={companyName} /></label>
+          <label>Legal Name<input value={orgLegalName} onChange={(e) => setOrgLegalName(e.target.value)} placeholder={companyName} /></label>
+        </div>
+      )}
+
+      {step === 5 && (
+        <div>
+          <label>Primary Tenant Administrator Email<input type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder={contactEmail} /></label>
+        </div>
+      )}
+
+      {step === 6 && (
+        <div>
+          <p><strong>Tenant:</strong> {tenantName} ({tenantCode})</p>
+          <p><strong>Seats:</strong> {seats} · <strong>Expires:</strong> {expiresAt}</p>
+          <p><strong>Features:</strong> {selectedFeatures.join(', ') || 'None'}</p>
+          <p><strong>Initial Org:</strong> {orgCode.toUpperCase()} — {orgName || companyName}</p>
+          <p><strong>Admin Invite:</strong> {adminEmail || contactEmail}</p>
+        </div>
+      )}
+
+      {error && <div className="message">{error}</div>}
+
+      <div className="actions" style={{ marginTop: 16 }}>
+        {step > 0 && (
+          <button type="button" onClick={() => setStep(step - 1)}>Back</button>
+        )}
+        {step < 6 ? (
+          <button type="button" className="primary" onClick={() => setStep(step + 1)}>Next</button>
+        ) : (
+          <button type="button" className="primary" disabled={busy} onClick={() => void submitOnboarding()}>
+            {busy ? 'Provisioning...' : 'Confirm & Provision Tenant'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

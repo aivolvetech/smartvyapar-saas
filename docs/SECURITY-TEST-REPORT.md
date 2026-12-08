@@ -16,7 +16,11 @@
    - Verified `evaluateEffectiveAccess()` across disabled users, suspended tenants, cross-tenant, unauthorized branches/warehouses, and field-level read/edit restrictions.
    - Verified `detectRoleHierarchyCycle()` blocks self-loops and multi-hop cycles.
    - Verified `BetterAuth` minimum 32-char secret enforcement and fail-closed unconfigured behavior.
-7. **Secret Scanning (`npm run security:secrets`)**:
+7. **M04 Platform Control Center Security Tests (`tests/m04-platform-security.test.mjs`)**:
+   - Verified `canPlatformRole()` mandatory `aal2` MFA and granular operator role matrix (`SUPER_ADMIN`, `BILLING_ADMIN`, `READ_ONLY`).
+   - Verified `isValidTenantTransition()` lifecycle state machine and terminal `ARCHIVED` state protection.
+   - Verified `004_m04_platform_control_center.sql` 27-feature catalog, `SECURITY DEFINER` `SET search_path = pg_catalog`, `FORCE ROW LEVEL SECURITY`, and zero `sv_data` SELECT grants for `sv_platform_api`.
+8. **Secret Scanning (`npm run security:secrets`)**:
    - Verified 0 committed secrets and 0 non-example `.env` files.
 
 ## Blocked / Not Yet Executed (External Dependencies Unavailable)

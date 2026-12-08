@@ -1,17 +1,9 @@
-# License & Entitlement Engine
+# License & Entitlement Engine (M04)
 
-## Implemented (Milestone 01)
-- **License States (`sv_control.license`)**:
-  - `ACTIVE`: Full read/write access within seat limits and expiry.
-  - `READ_ONLY`: Read-only access allowed; writes return `DENIED_READ_ONLY` (`403`).
-  - `SUSPENDED` / Expired: All tenant access denied (`DENIED_LICENSE`).
-- **Seat Enforcement**:
-  - `PATCH /v1/platform/tenants/:id/license` acquires a tenant transaction advisory lock (`pg_advisory_xact_lock`) and rejects seat reductions below currently active memberships (`409 Conflict`).
-- **Feature Entitlements (`sv_control.feature_catalog` & `sv_control.entitlement`)**:
-  - Catalog seeds: `sales`, `purchase`, `inventory`, `banking`, `reports`, `advanced_schemes`.
-  - Features are deny-by-default unless explicitly enabled for the tenant.
+## Implemented
+- **Subscription Plans (`sv_control.subscription_plan`)**: Starter, Professional, Enterprise, Custom (configurable seats, org/branch/warehouse limits, storage, API RPM, trial days, pricing in minor units).
+- **License Capacity (`sv_control.license` & `license_assignment`)**: `pg_advisory_xact_lock` prevents concurrent seat assignments from exceeding purchased capacity and blocks capacity reductions below active assignments (`409 Conflict`).
+- **Audit**: Every license and plan change is logged in `sv_control.audit`.
 
-## Planned (Future Milestones)
-- Subscription plans, billing cycles, grace periods, and automated expiry transitions.
-- Seat assignment/revocation APIs sharing the exact same tenant advisory lock.
-- Add-on / custom module entitlements per client.
+## Planned (M05+)
+- Automated billing, payment gateway webhooks, and scheduled license expiry transitions.

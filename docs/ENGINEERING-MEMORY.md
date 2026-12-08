@@ -1,11 +1,13 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 03 — Authentication & Enterprise Access Management (`v0.1.0`)
+- **Milestone**: 04 — Platform Super Admin Control Center (`v0.1.0`)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
 - Better Auth server (`better-auth` + `twoFactor` plugin) mounted at `/api/auth/*`, plus `jose`-powered `OidcJwtIdentityProvider` and optional `SupabaseIdentityProvider`.
+- Platform Control Center (`PlatformController`, `PlatformGovernanceController`, 12-section `apps/platform-admin` UI, and 7-step atomic idempotent Onboarding Wizard).
+- 27-feature commercial catalog with dependency checks, 4 subscription plans (`Starter`, `Professional`, `Enterprise`, `Custom`), 6 granular platform operator roles, validated tenant lifecycle transitions, and time-limited metadata-only support sessions.
 - Identity lifecycle (`IdentityController`), Organization/Branch/Warehouse/Department/FY CRUD (`OrganizationController`), and Salesforce-style Profiles/Roles/Field-Security/Permission-Sets (`AccessController` + `evaluateEffectiveAccess()`).
 - Client Portal `AdminConsole` and Platform Admin auth/MFA/recovery screens.
 - npm workspaces monorepo (`apps/api`, `apps/client-web`, `apps/platform-admin`, `packages/*`) with Node.js 22 LTS pinned in `.nvmrc` and CI.

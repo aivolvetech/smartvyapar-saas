@@ -1,4 +1,9 @@
-import type { AuthenticatedIdentity, LicenseStatus } from '@sv/shared-types';
+import type {
+  AuthenticatedIdentity,
+  LicenseStatus,
+  PlatformRole,
+  TenantLifecycleStatus
+} from '@sv/shared-types';
 
 export type PolicyDecision =
   | 'ALLOW'
@@ -48,6 +53,40 @@ export interface DelegationInput {
 export interface OperatorRecord {
   userId: string;
   active: boolean;
+  role?: PlatformRole;
+}
+
+/**
+ * Checks platform operator MFA (aal2), active status, and optional role boundary.
+ */
+export function canPlatformRole(
+  identity: AuthenticatedIdentity | null,
+  operator: OperatorRecord | null,
+  allowedRoles?: readonly PlatformRole[]
+): boolean {
+  if (!canPlatformAdmin(identity, operator)) {
+    return false;
+  }
+  if (!allowedRoles || allowedRoles.length === 0) {
+    return true;
+  }
+  const role = operator?.role ?? 'PLATFORM_ADMIN';
+  return allowedRoles.includes(role);
+}
+
+const VALID_TENANT_TRANSITIONS: Record<TenantLifecycleStatus, readonly TenantLifecycleStatus[]> = {
+  TRIAL: ['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'],
+  ACTIVE: ['SUSPENDED', 'EXPIRED', 'ARCHIVED'],
+  SUSPENDED: ['ACTIVE', 'ARCHIVED'],
+  EXPIRED: ['ACTIVE', 'SUSPENDED', 'ARCHIVED'],
+  ARCHIVED: []
+};
+
+export function isValidTenantTransition(
+  fromStatus: TenantLifecycleStatus,
+  toStatus: TenantLifecycleStatus
+): boolean {
+  return VALID_TENANT_TRANSITIONS[fromStatus]?.includes(toStatus) ?? false;
 }
 
 /**

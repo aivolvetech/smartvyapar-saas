@@ -30,6 +30,16 @@ export type LicenseStatus = 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
 
 export type TenantRole = 'OWNER' | 'ADMIN' | 'OPERATOR';
 
+export type PlatformRole =
+  | 'SUPER_ADMIN'
+  | 'PLATFORM_ADMIN'
+  | 'BILLING_ADMIN'
+  | 'SUPPORT_ADMIN'
+  | 'SECURITY_AUDITOR'
+  | 'READ_ONLY';
+
+export type TenantLifecycleStatus = 'TRIAL' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'ARCHIVED';
+
 export type AuthAssuranceLevel = 'aal1' | 'aal2';
 
 export interface AuthenticatedIdentity {
@@ -175,4 +185,112 @@ export interface PermissionSetDto {
   id: string;
   code: string;
   name: string;
+}
+
+export interface PlatformDashboardDto {
+  totalTenants: number;
+  activeTenants: number;
+  trialTenants: number;
+  suspendedTenants: number;
+  expiredTenants: number;
+  totalRegisteredUsers: number;
+  activeSubscriptions: number;
+  purchasedLicenses: number;
+  assignedLicenses: number;
+  availableLicenses: number;
+  expiringSubscriptions: number;
+  apiHealth: 'healthy';
+  databaseHealth: 'healthy' | 'unavailable' | 'unconfigured';
+  authHealth: 'healthy' | 'unconfigured';
+  recentActivities: AuditLogDto[];
+}
+
+export interface PlatformTenantDetailDto {
+  id: string;
+  name: string;
+  slug: string | null;
+  status: TenantLifecycleStatus;
+  company_name: string | null;
+  contact_person: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  billing_address: string | null;
+  country_code: string;
+  trial_ends_at: string | null;
+  created_at: string;
+  license_status: LicenseStatus | null;
+  seats: number | null;
+  assigned_seats: number;
+  expires_at: string | null;
+  timezone?: string;
+  currency_code?: string;
+  locale?: string;
+}
+
+export interface SubscriptionPlanDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  billing_interval: 'MONTHLY' | 'ANNUAL' | 'CUSTOM';
+  max_seats: number;
+  max_organizations: number;
+  max_branches: number;
+  max_warehouses: number;
+  storage_limit_mb: number;
+  api_rate_limit_rpm: number;
+  trial_days: number;
+  monthly_price_minor: string;
+  currency_code: string;
+  active: boolean;
+}
+
+export interface FeatureCatalogDto {
+  code: string;
+  label: string;
+  category: string;
+  implementation_available: boolean;
+  depends_on: string[];
+}
+
+export interface PlatformOperatorDto {
+  user_id: string;
+  email: string | null;
+  role: PlatformRole;
+  active: boolean;
+  created_at: string;
+}
+
+export interface AuditLogDto {
+  id: string;
+  tenant_id: string | null;
+  actor: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  outcome: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface OnboardingRequestDto {
+  idempotencyKey: string;
+  tenantName: string;
+  tenantCode: string;
+  companyName: string;
+  contactPerson: string;
+  contactEmail: string;
+  contactPhone?: string;
+  billingAddress?: string;
+  countryCode?: string;
+  timezone?: string;
+  currencyCode?: string;
+  planId: string;
+  seats: number;
+  expiresAt: string;
+  featureCodes: string[];
+  initialOrgCode: string;
+  initialOrgName: string;
+  initialOrgLegalName: string;
+  adminEmail: string;
 }

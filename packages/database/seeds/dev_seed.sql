@@ -8,10 +8,13 @@ BEGIN;
 -- Tenant A: Alpha Retail Pvt Ltd
 -- Tenant B: Beta Distributors LLP
 
-INSERT INTO sv_control.subscription_plan (id, code, name, max_seats, monthly_price_minor, currency_code)
+INSERT INTO sv_control.subscription_plan
+  (id, code, name, description, billing_interval, max_seats, max_organizations, max_branches, max_warehouses, storage_limit_mb, api_rate_limit_rpm, trial_days, monthly_price_minor, currency_code)
 VALUES
-  ('10000000-0000-4000-8000-000000000001', 'starter', 'Starter RDMS', 5, 299900, 'INR'),
-  ('10000000-0000-4000-8000-000000000002', 'enterprise', 'Enterprise RDMS', 50, 1499900, 'INR')
+  ('10000000-0000-4000-8000-000000000001', 'starter', 'Starter', 'Single-branch retail starter plan', 'MONTHLY', 5, 1, 2, 2, 2048, 120, 14, 299900, 'INR'),
+  ('10000000-0000-4000-8000-000000000002', 'professional', 'Professional', 'Multi-branch retail and distribution', 'MONTHLY', 20, 3, 10, 10, 10240, 300, 14, 799900, 'INR'),
+  ('10000000-0000-4000-8000-000000000003', 'enterprise', 'Enterprise', 'Full multi-organization enterprise RDMS', 'ANNUAL', 100, 20, 100, 100, 102400, 1200, 30, 1999900, 'INR'),
+  ('10000000-0000-4000-8000-000000000004', 'custom', 'Custom', 'Bespoke enterprise entitlement plan', 'CUSTOM', 500, 50, 500, 500, 512000, 3000, 30, 0, 'INR')
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO sv_control.plan_feature (plan_id, feature_code, enabled)

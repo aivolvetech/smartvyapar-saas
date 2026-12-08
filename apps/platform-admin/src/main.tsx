@@ -1,9 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
-import { resolveBranding, type PlatformTenantSummary } from '@sv/shared-types';
+import {
+  resolveBranding,
+  type AuditLogDto,
+  type FeatureCatalogDto,
+  type PlatformDashboardDto,
+  type PlatformOperatorDto,
+  type PlatformTenantDetailDto,
+  type PlatformTenantSummary,
+  type SubscriptionPlanDto,
+  type TenantLifecycleStatus
+} from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
+import { OnboardingWizard } from './OnboardingWizard.js';
 import '@sv/ui/styles.css';
 
 const branding = resolveBranding({
@@ -24,9 +35,49 @@ const authClient = createAuthClient({
   supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 });
 
+type NavSection =
+  | 'overview'
+  | 'tenants'
+  | 'subscriptions'
+  | 'licenses'
+  | 'plans'
+  | 'features'
+  | 'operators'
+  | 'audit'
+  | 'health'
+  | 'usage'
+  | 'support'
+  | 'settings';
+
+const NAV_ITEMS: ReadonlyArray<{ id: NavSection; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'tenants', label: 'Tenants' },
+  { id: 'subscriptions', label: 'Subscriptions' },
+  { id: 'licenses', label: 'License Management' },
+  { id: 'plans', label: 'Plans' },
+  { id: 'features', label: 'Feature Management' },
+  { id: 'operators', label: 'Platform Operators' },
+  { id: 'audit', label: 'Audit Logs' },
+  { id: 'health', label: 'System Health' },
+  { id: 'usage', label: 'Usage Monitoring' },
+  { id: 'support', label: 'Support Center' },
+  { id: 'settings', label: 'Platform Settings' }
+];
+
 function PlatformAdminApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [tenants, setTenants] = useState<PlatformTenantSummary[] | null>(null);
+  const [section, setSection] = useState<NavSection>('overview');
+  const [dashboard, setDashboard] = useState<PlatformDashboardDto | null>(null);
+  const [tenants, setTenants] = useState<PlatformTenantSummary[]>([]);
+  const [selectedTenant, setSelectedTenant] = useState<PlatformTenantDetailDto | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [plans, setPlans] = useState<SubscriptionPlanDto[]>([]);
+  const [features, setFeatures] = useState<FeatureCatalogDto[]>([]);
+  const [operators, setOperators] = useState<PlatformOperatorDto[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
+  const [tenantSearch, setTenantSearch] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
+
   const [unauthorized, setUnauthorized] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
@@ -57,13 +108,45 @@ function PlatformAdminApp() {
     return authClient.onAuthStateChange((nextSession) => {
       setSession(nextSession);
       if (!nextSession) {
-        setTenants(null);
+        setDashboard(null);
+        setTenants([]);
+        setSelectedTenant(null);
         setUnauthorized(false);
         setFactor('');
         setQr('');
       }
     });
   }, []);
+
+  const loadControlPlane = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    setUnauthorized(false);
+    try {
+      const [dash, tList, pList, fList, oList, aList] = await Promise.all([
+        api.getPlatformDashboard(),
+        api.listPlatformTenants(),
+        api.listSubscriptionPlans(),
+        api.listFeatureCatalog(),
+        api.listPlatformOperators(),
+        api.listPlatformAuditLogs({ q: auditSearch })
+      ]);
+      setDashboard(dash);
+      setTenants(tList);
+      setPlans(pList);
+      setFeatures(fList);
+      setOperators(oList);
+      setAuditLogs(aList);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Request failed';
+      if (msg.includes('Access denied')) {
+        setUnauthorized(true);
+      }
+      setError(msg);
+    } finally {
+      setBusy(false);
+    }
+  }, [api, auditSearch]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -80,10 +163,6 @@ function PlatformAdminApp() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function login(email: string, password: string) {
-    await run(() => authClient.signInWithPassword(email, password));
   }
 
   async function setupMfa() {
@@ -106,11 +185,15 @@ function PlatformAdminApp() {
     setCode('');
   }
 
+  const filteredTenants = tenants.filter((t) =>
+    t.name.toLowerCase().includes(tenantSearch.trim().toLowerCase())
+  );
+
   return (
     <div className="shell">
       <BrandHeader
         branding={branding}
-        subtitle="PLATFORM SUPER ADMIN"
+        subtitle="PLATFORM CONTROL CENTER"
         authenticated={Boolean(session)}
         apiStatus={apiStatus}
         onSignOut={() => void authClient.signOut()}
@@ -120,16 +203,18 @@ function PlatformAdminApp() {
         <div>
           {!showRecovery ? (
             <LoginPanel
-              eyebrow={`${branding.companyName} · CONTROL PLANE`}
-              headline="Platform Governance. Zero Trust."
-              description={`${branding.productName} (${branding.description}) — manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA.`}
+              eyebrow={`${branding.companyName} · ${branding.productName}`}
+              headline="Platform Control Center."
+              description="Manage multi-tenant lifecycles, subscription plans, license capacity, commercial entitlements, and zero-trust governance."
               notice={
                 authClient.isConfigured
                   ? 'Platform operator identity and MFA (aal2) are strictly enforced server-side.'
                   : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
               }
               busy={busy}
-              onSubmit={login}
+              onSubmit={(email, password) =>
+                run(() => authClient.signInWithPassword(email, password))
+              }
             />
           ) : (
             <div className="login">
@@ -171,22 +256,26 @@ function PlatformAdminApp() {
       ) : (
         <main className="workspace">
           <aside>
-            <p className="eyebrow">CONTROL PLANE</p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setTenants(await api.listPlatformTenants());
-                })
-              }
-            >
-              Load tenant directory
-              <small>Requires MFA (aal2)</small>
-            </button>
+            <p className="eyebrow">CONTROL CENTER</p>
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={section === item.id ? 'primary' : ''}
+                onClick={() => {
+                  setSection(item.id);
+                  setShowOnboarding(false);
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
             <hr />
+            <button type="button" disabled={busy} onClick={() => void loadControlPlane()}>
+              Refresh Control Data
+            </button>
             <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
-              Verify / set up MFA
+              Verify / Set Up MFA
             </button>
             {authClient.revokeAllSessions && (
               <button
@@ -194,13 +283,15 @@ function PlatformAdminApp() {
                 disabled={busy}
                 onClick={() => void run(() => authClient.revokeAllSessions!())}
               >
-                Sign out all devices
+                Sign Out All Devices
               </button>
             )}
           </aside>
 
           <section className="content">
-            <p className="eyebrow">OPERATOR · {session.user.email}</p>
+            <p className="eyebrow">
+              {branding.companyName} · {branding.productName} · {session.user.email}
+            </p>
 
             {unauthorized && (
               <div className="panel">
@@ -222,40 +313,282 @@ function PlatformAdminApp() {
               />
             )}
 
-            {tenants ? (
+            {section === 'overview' && (
               <>
-                <h1>Platform control center</h1>
-                <p>
-                  Organization license overview. License and feature mutations are audited in
-                  <code> sv_control.audit</code>.
-                </p>
-                <div className="panel scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Organization</th>
-                        <th>License</th>
-                        <th>Assigned</th>
-                        <th>Seats</th>
-                        <th>Expires</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tenants.map((tenant) => (
-                        <tr key={tenant.id}>
-                          <td>{tenant.name}</td>
-                          <td>{tenant.status ?? 'Unlicensed'}</td>
-                          <td>{tenant.assigned}</td>
-                          <td>{tenant.seats ?? '—'}</td>
-                          <td>{tenant.expires_at ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <h1>Platform Overview</h1>
+                  <button type="button" className="primary" onClick={() => void loadControlPlane()}>
+                    Load Live Metrics
+                  </button>
                 </div>
+                {!dashboard ? (
+                  <div className="panel">
+                    <p>Verify MFA and click <strong>Load Live Metrics</strong> to query control-plane telemetry.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="cards">
+                      <div className="panel"><p>Total Tenants</p><h2>{dashboard.totalTenants}</h2></div>
+                      <div className="panel"><p>Active / Trial</p><h2>{dashboard.activeTenants} / {dashboard.trialTenants}</h2></div>
+                      <div className="panel"><p>Suspended / Expired</p><h2>{dashboard.suspendedTenants} / {dashboard.expiredTenants}</h2></div>
+                      <div className="panel"><p>Registered Users</p><h2>{dashboard.totalRegisteredUsers}</h2></div>
+                      <div className="panel"><p>Active Subscriptions</p><h2>{dashboard.activeSubscriptions}</h2></div>
+                      <div className="panel"><p>Seats (Assigned / Purchased)</p><h2>{dashboard.assignedLicenses} / {dashboard.purchasedLicenses}</h2></div>
+                    </div>
+                    <div className="panel">
+                      <h2>Recent Platform Activities</h2>
+                      {dashboard.recentActivities.length === 0 ? (
+                        <p>No audit activity recorded.</p>
+                      ) : (
+                        <table>
+                          <thead>
+                            <tr><th>Action</th><th>Entity</th><th>Outcome</th><th>Time</th></tr>
+                          </thead>
+                          <tbody>
+                            {dashboard.recentActivities.map((a) => (
+                              <tr key={a.id}>
+                                <td>{a.action}</td>
+                                <td>{a.entity_type ?? '—'}</td>
+                                <td>{a.outcome}</td>
+                                <td>{a.created_at}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </>
+                )}
               </>
-            ) : (
-              <h1>Verify MFA and load tenant directory</h1>
+            )}
+
+            {section === 'tenants' && (
+              <>
+                <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+                  <h1>Tenants ({filteredTenants.length})</h1>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => setShowOnboarding(true)}
+                  >
+                    + Onboard New Tenant
+                  </button>
+                </div>
+
+                {showOnboarding ? (
+                  <OnboardingWizard
+                    api={api}
+                    plans={plans}
+                    features={features}
+                    onComplete={(msg) => {
+                      setShowOnboarding(false);
+                      setError(msg);
+                      void loadControlPlane();
+                    }}
+                    onCancel={() => setShowOnboarding(false)}
+                  />
+                ) : selectedTenant ? (
+                  <div className="panel">
+                    <div className="actions" style={{ justifyContent: 'space-between' }}>
+                      <h2>{selectedTenant.name} ({selectedTenant.status})</h2>
+                      <button type="button" onClick={() => setSelectedTenant(null)}>Back to List</button>
+                    </div>
+                    <p><strong>Company:</strong> {selectedTenant.company_name ?? '—'} · <strong>Contact:</strong> {selectedTenant.contact_email ?? '—'}</p>
+                    <p><strong>License:</strong> {selectedTenant.license_status ?? 'Unlicensed'} · <strong>Seats:</strong> {selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</p>
+                    <div className="actions">
+                      {(['ACTIVE', 'SUSPENDED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
+                        <button
+                          key={nextStatus}
+                          type="button"
+                          onClick={() =>
+                            void run(async () => {
+                              await api.transitionTenantStatus(
+                                selectedTenant.id,
+                                nextStatus,
+                                `Platform admin transition to ${nextStatus}`
+                              );
+                              setSelectedTenant(await api.getPlatformTenantDetail(selectedTenant.id));
+                            })
+                          }
+                        >
+                          Set {nextStatus}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="panel scroll">
+                    <input
+                      placeholder="Search organizations..."
+                      value={tenantSearch}
+                      onChange={(e) => setTenantSearch(e.target.value)}
+                    />
+                    {filteredTenants.length === 0 ? (
+                      <p>No tenants loaded.</p>
+                    ) : (
+                      <table>
+                        <thead>
+                          <tr><th>Organization</th><th>License</th><th>Assigned</th><th>Seats</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>
+                          {filteredTenants.map((t) => (
+                            <tr key={t.id}>
+                              <td>{t.name}</td>
+                              <td>{t.status ?? 'Unlicensed'}</td>
+                              <td>{t.assigned}</td>
+                              <td>{t.seats ?? '—'}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void run(async () => {
+                                      setSelectedTenant(await api.getPlatformTenantDetail(t.id));
+                                    })
+                                  }
+                                >
+                                  Inspect
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            {(section === 'subscriptions' || section === 'licenses' || section === 'usage') && (
+              <div className="panel scroll">
+                <h1>{NAV_ITEMS.find((i) => i.id === section)?.label}</h1>
+                <p>Active license utilization across provisioned organizations.</p>
+                <table>
+                  <thead><tr><th>Organization</th><th>Status</th><th>Assigned</th><th>Purchased</th><th>Expires</th></tr></thead>
+                  <tbody>
+                    {tenants.map((t) => (
+                      <tr key={t.id}>
+                        <td>{t.name}</td>
+                        <td>{t.status ?? 'Unlicensed'}</td>
+                        <td>{t.assigned}</td>
+                        <td>{t.seats ?? 0}</td>
+                        <td>{t.expires_at ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {section === 'plans' && (
+              <div className="panel scroll">
+                <h1>Subscription Plans ({plans.length})</h1>
+                <table>
+                  <thead><tr><th>Code</th><th>Name</th><th>Interval</th><th>Max Seats</th><th>Price (Minor)</th></tr></thead>
+                  <tbody>
+                    {plans.map((p) => (
+                      <tr key={p.id}>
+                        <td>{p.code}</td>
+                        <td>{p.name}</td>
+                        <td>{p.billing_interval}</td>
+                        <td>{p.max_seats}</td>
+                        <td>{p.monthly_price_minor} {p.currency_code}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {section === 'features' && (
+              <div className="panel scroll">
+                <h1>Commercial Feature Catalog ({features.length})</h1>
+                <p>Implementation availability is tracked independently of tenant commercial entitlements.</p>
+                <table>
+                  <thead><tr><th>Code</th><th>Label</th><th>Category</th><th>Implemented</th><th>Dependencies</th></tr></thead>
+                  <tbody>
+                    {features.map((f) => (
+                      <tr key={f.code}>
+                        <td>{f.code}</td>
+                        <td>{f.label}</td>
+                        <td>{f.category}</td>
+                        <td>{f.implementation_available ? 'Yes' : 'Planned'}</td>
+                        <td>{f.depends_on.join(', ') || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {section === 'operators' && (
+              <div className="panel scroll">
+                <h1>Platform Operators ({operators.length})</h1>
+                <table>
+                  <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Active</th></tr></thead>
+                  <tbody>
+                    {operators.map((op) => (
+                      <tr key={op.user_id}>
+                        <td>{op.user_id}</td>
+                        <td>{op.email ?? '—'}</td>
+                        <td>{op.role}</td>
+                        <td>{op.active ? 'ACTIVE' : 'SUSPENDED'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {section === 'audit' && (
+              <div className="panel scroll">
+                <h1>Platform Audit Logs</h1>
+                <input
+                  placeholder="Filter by action or reason..."
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                />
+                <table>
+                  <thead><tr><th>Action</th><th>Actor</th><th>Outcome</th><th>Reason</th><th>Timestamp</th></tr></thead>
+                  <tbody>
+                    {auditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td>{log.action}</td>
+                        <td>{log.actor}</td>
+                        <td>{log.outcome}</td>
+                        <td>{log.reason ?? '—'}</td>
+                        <td>{log.created_at}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {section === 'health' && (
+              <div className="panel">
+                <h1>System Health</h1>
+                <p><strong>API Liveness:</strong> {apiStatus}</p>
+                <p><strong>Database Readiness:</strong> {dashboard?.databaseHealth ?? 'unverified (load metrics)'}</p>
+                <p><strong>Authentication Readiness:</strong> {dashboard?.authHealth ?? 'unverified (load metrics)'}</p>
+              </div>
+            )}
+
+            {section === 'support' && (
+              <div className="panel">
+                <h1>Support Center</h1>
+                <p>Support sessions are time-limited, explicitly authorized, and metadata-only. Unrestricted tenant business data impersonation is disabled by architecture.</p>
+              </div>
+            )}
+
+            {section === 'settings' && (
+              <div className="panel">
+                <h1>Platform Settings</h1>
+                <p><strong>Product:</strong> {branding.productName}</p>
+                <p><strong>Company:</strong> {branding.companyName}</p>
+                <p><strong>Description:</strong> {branding.description}</p>
+                <p><strong>Security Target:</strong> OWASP ASVS Level 2 · Mandatory MFA (aal2)</p>
+              </div>
             )}
           </section>
         </main>
@@ -268,7 +601,7 @@ function PlatformAdminApp() {
       )}
 
       <StatusFooter
-        label={`${branding.productName} Platform Admin · ${branding.tagline} · MFA Required`}
+        label={`${branding.productName} · ${branding.tagline} · Platform Control Center`}
       />
     </div>
   );
