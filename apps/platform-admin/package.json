@@ -9,8 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.0",
     "@sv/api-client": "0.1.0",
+    "@sv/auth-client": "0.1.0",
     "@sv/shared-types": "0.1.0",
     "@sv/ui": "0.1.0",
     "react": "^18.3.1",

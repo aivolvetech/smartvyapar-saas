@@ -12,11 +12,12 @@
   - `apps/client-web`: React 18 + TypeScript + Vite (`:5173`) for tenant users.
   - `apps/platform-admin`: React 18 + TypeScript + Vite (`:5174`) for MFA-gated platform operators.
 - **Shared Packages**:
-  - `@sv/shared-types`: Canonical TypeScript contracts.
+  - `@sv/shared-types`: Canonical TypeScript contracts and centralized branding.
   - `@sv/authorization`: Pure deny-by-default policy engine.
   - `@sv/api-client`: Typed REST client.
+  - `@sv/auth-client`: Vendor-neutral browser authentication adapter (`supabase` | `unconfigured`, extensible to OIDC).
   - `@sv/ui`: Shared React shell and styles.
-  - `@sv/database`: PostgreSQL pool/transaction helpers, RLS context scoping, Prisma schema, and SQL migrations.
+  - `@sv/database`: Standard PostgreSQL pool/transaction helpers, RLS context scoping, Prisma schema, and vendor-neutral SQL migrations.
 
 ## Planned Modules (Future Milestones — Not Yet Implemented)
 - **Extracted Domain Packages**: `packages/business-core`, `packages/licensing`, `packages/tenancy` (currently modularized inside `apps/api` and `@sv/authorization` to avoid premature package proliferation).

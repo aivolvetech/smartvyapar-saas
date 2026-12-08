@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { createApiClient } from '@sv/api-client';
+import { createAuthClient, type AuthSession } from '@sv/auth-client';
 import { resolveBranding, type PlatformTenantSummary } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import '@sv/ui/styles.css';
@@ -13,29 +13,16 @@ const branding = resolveBranding({
   tagline: import.meta.env.VITE_APP_TAGLINE
 });
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100/v1';
 
-const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseKey &&
-    !supabaseUrl.includes('YOUR-PROJECT') &&
-    !supabaseKey.includes('YOUR_PUBLIC_KEY')
-);
-
-const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(supabaseUrl!, supabaseKey!, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: true,
-        detectSessionInUrl: false
-      }
-    })
-  : null;
+const authClient = createAuthClient({
+  provider: (import.meta.env.VITE_AUTH_PROVIDER as 'supabase' | 'oidc' | undefined) ?? 'supabase',
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
+  supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
+});
 
 function PlatformAdminApp() {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [tenants, setTenants] = useState<PlatformTenantSummary[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,11 +35,7 @@ function PlatformAdminApp() {
     () =>
       createApiClient({
         baseUrl: apiBaseUrl,
-        getAccessToken: async () => {
-          if (!supabase) return null;
-          const { data } = await supabase.auth.getSession();
-          return data.session?.access_token ?? null;
-        }
+        getAccessToken: () => authClient.getAccessToken()
       }),
     []
   );
@@ -65,8 +48,7 @@ function PlatformAdminApp() {
   }, [api]);
 
   useEffect(() => {
-    if (!supabase) return;
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    return authClient.onAuthStateChange((nextSession) => {
       setSession(nextSession);
       if (!nextSession) {
         setTenants(null);
@@ -74,7 +56,6 @@ function PlatformAdminApp() {
         setQr('');
       }
     });
-    return () => data.subscription.unsubscribe();
   }, []);
 
   async function run(fn: () => Promise<void>) {
@@ -90,38 +71,24 @@ function PlatformAdminApp() {
   }
 
   async function login(email: string, password: string) {
-    if (!supabase) {
-      setError('Supabase authentication is not configured. Copy .env.example to .env.');
-      return;
-    }
-    await run(async () => {
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInError) {
-        throw new Error('Sign in failed. Check credentials.');
-      }
-    });
+    await run(() => authClient.signInWithPassword(email, password));
   }
 
   async function setupMfa() {
-    if (!supabase) return;
-    const { data, error: listError } = await supabase.auth.mfa.listFactors();
-    if (listError) throw listError;
-    const existing = data.totp.find((item) => item.status === 'verified');
+    const factors = await authClient.listVerifiedTotpFactors();
+    const existing = factors[0];
     if (existing) {
       setFactor(existing.id);
       setQr('');
       return;
     }
-    const enrollment = await supabase.auth.mfa.enroll({ factorType: 'totp' });
-    if (enrollment.error) throw enrollment.error;
-    setFactor(enrollment.data.id);
-    setQr(enrollment.data.totp.qr_code);
+    const enrollment = await authClient.enrollTotp();
+    setFactor(enrollment.factorId);
+    setQr(enrollment.qrCode ?? '');
   }
 
   async function verifyMfa() {
-    if (!supabase) return;
-    const result = await supabase.auth.mfa.challengeAndVerify({ factorId: factor, code });
-    if (result.error) throw new Error('Verification failed.');
+    await authClient.verifyTotp(factor, code);
     setFactor('');
     setQr('');
     setCode('');
@@ -134,7 +101,7 @@ function PlatformAdminApp() {
         subtitle="PLATFORM SUPER ADMIN"
         authenticated={Boolean(session)}
         apiStatus={apiStatus}
-        onSignOut={() => void supabase?.auth.signOut()}
+        onSignOut={() => void authClient.signOut()}
       />
 
       {!session ? (
@@ -143,9 +110,9 @@ function PlatformAdminApp() {
           headline="Platform Governance. Zero Trust."
           description={`${branding.productName} (${branding.description}) — manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA.`}
           notice={
-            isSupabaseConfigured
+            authClient.isConfigured
               ? 'Platform operator identity and MFA (aal2) are strictly enforced server-side.'
-              : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your dev Supabase project.'
+              : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
           }
           busy={busy}
           onSubmit={login}

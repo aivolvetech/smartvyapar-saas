@@ -12,7 +12,7 @@
     "dev:api": "npm run dev -w @sv/api",
     "dev:client": "npm run dev -w @sv/client-web",
     "dev:platform": "npm run dev -w @sv/platform-admin",
-    "build": "npm run build -w @sv/shared-types && npm run build -w @sv/authorization && npm run build -w @sv/api-client && npm run build -w @sv/ui && npm run build -w @sv/database && npm run build -w @sv/api && npm run build -w @sv/client-web && npm run build -w @sv/platform-admin",
+    "build": "npm run build -w @sv/shared-types && npm run build -w @sv/authorization && npm run build -w @sv/api-client && npm run build -w @sv/auth-client && npm run build -w @sv/ui && npm run build -w @sv/database && npm run build -w @sv/api && npm run build -w @sv/client-web && npm run build -w @sv/platform-admin",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format:check": "prettier --check .",

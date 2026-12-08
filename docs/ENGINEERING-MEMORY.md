@@ -1,11 +1,13 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 01 — Project Initialization & Security Hardening (`v0.1.0`)
+- **Milestone**: 01.1 — Vendor-Neutral Architecture (`v0.1.0`)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
 - npm workspaces monorepo (`apps/api`, `apps/client-web`, `apps/platform-admin`, `packages/*`) with Node.js 22 LTS pinned in `.nvmrc` and CI.
+- Vendor-neutral backend `IdentityProvider` abstraction (`SupabaseIdentityProvider` + standard `OidcJwtIdentityProvider` with `RS256`/`ES256` JWKS verification).
+- Vendor-neutral frontend `@sv/auth-client` package decoupling both React portals from direct `@supabase/supabase-js` imports.
 - Centralized branding (`DEFAULT_BRANDING` / `resolveBranding()` in `@sv/shared-types`): **Smart Vyapar RDMS** (*Retail & Distribution Management System*), **AIVOLVE Tech**.
 - NestJS v11 API on port `3100` with `/v1/health` (200 liveness), `/v1/health/ready` (503 when unconfigured/unreachable), `/v1/docs` (OpenAPI), `/v1/tenants/*`, `/v1/platform/tenants/*`, `helmet` CSP, `ThrottlerGuard`, `AllExceptionsFilter`, strict CORS, and `zod@^4.6.7` env/input validation.
 - React 18 + Vite frontends for Client Web (`:5173`) and Platform Admin (`:5174`), plus `npm run dev:all` runner.

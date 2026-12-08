@@ -15,8 +15,12 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   HOST: z.string().min(1).default('127.0.0.1'),
+  AUTH_PROVIDER: z.enum(['supabase', 'oidc']).default('supabase'),
   SUPABASE_URL: optionalNonPlaceholder,
   SUPABASE_PUBLISHABLE_KEY: optionalNonPlaceholder,
+  OIDC_ISSUER: optionalNonPlaceholder,
+  OIDC_AUDIENCE: optionalNonPlaceholder,
+  OIDC_JWKS_URI: optionalNonPlaceholder,
   TENANT_DATABASE_URL: optionalNonPlaceholder,
   PLATFORM_DATABASE_URL: optionalNonPlaceholder,
   CLIENT_WEB_ORIGIN: z.url().default('http://127.0.0.1:5173'),
@@ -27,8 +31,12 @@ export interface AppEnv {
   NODE_ENV: 'development' | 'test' | 'production';
   PORT: number;
   HOST: string;
+  AUTH_PROVIDER: 'supabase' | 'oidc';
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
+  OIDC_ISSUER?: string;
+  OIDC_AUDIENCE?: string;
+  OIDC_JWKS_URI?: string;
   TENANT_DATABASE_URL?: string;
   PLATFORM_DATABASE_URL?: string;
   CLIENT_WEB_ORIGIN: string;
@@ -47,6 +55,13 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     }
   }
 
+  if (parsed.OIDC_JWKS_URI) {
+    const jwksUrl = new URL(parsed.OIDC_JWKS_URI);
+    if (jwksUrl.protocol !== 'https:') {
+      throw new Error('OIDC_JWKS_URI must use HTTPS');
+    }
+  }
+
   if (
     parsed.TENANT_DATABASE_URL &&
     parsed.PLATFORM_DATABASE_URL &&
@@ -55,11 +70,14 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     throw new Error('TENANT_DATABASE_URL and PLATFORM_DATABASE_URL must use separate database roles');
   }
 
-  const authConfigured = Boolean(parsed.SUPABASE_URL && parsed.SUPABASE_PUBLISHABLE_KEY);
+  const authConfigured =
+    parsed.AUTH_PROVIDER === 'oidc'
+      ? Boolean(parsed.OIDC_ISSUER && parsed.OIDC_AUDIENCE && parsed.OIDC_JWKS_URI)
+      : Boolean(parsed.SUPABASE_URL && parsed.SUPABASE_PUBLISHABLE_KEY);
   const databaseConfigured = Boolean(parsed.TENANT_DATABASE_URL && parsed.PLATFORM_DATABASE_URL);
 
   if (parsed.NODE_ENV === 'production' && (!authConfigured || !databaseConfigured)) {
-    throw new Error('Production mode requires SUPABASE_* and *_DATABASE_URL configuration');
+    throw new Error('Production mode requires auth provider and *_DATABASE_URL configuration');
   }
 
   return {
