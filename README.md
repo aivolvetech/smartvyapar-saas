@@ -2,64 +2,73 @@
 
 **Retail & Distribution Management System** — A Product of **AIVOLVE Tech**.
 
-> **Status**: Milestone 01 — Project Initialization & Security Hardening (`v0.1.0`).
-> Not yet a production application. No business modules or live financial data are implemented.
+> **Status**: Milestone 05.1 — Enterprise Security Audit, Centralized Entitlements & Hardening (`v0.1.0`).
+> Not yet a production application. Commercial business modules (Sales Orders, Inventory, POS, GST Accounting) ship in future milestones after governance and security controls.
 
 ## Repository Structure
 
 | Path | Package / Purpose | Status |
 |---|---|---|
-| `apps/api` | `@sv/api` — NestJS v11 modular monolith REST API + OpenAPI (`/v1/docs`) | Implemented (Foundation) |
-| `apps/client-web` | `@sv/client-web` — React + TS + Vite Client SaaS Portal (`:5173`) | Implemented (Foundation) |
-| `apps/platform-admin` | `@sv/platform-admin` — React + TS + Vite Platform Super Admin Portal (`:5174`) | Implemented (Foundation) |
+| `apps/api` | `@sv/api` — NestJS v11 modular monolith REST API + OpenAPI (`/v1/docs`) + Better Auth (`/api/auth/*`) | Implemented (M05.1 Hardened) |
+| `apps/client-web` | `@sv/client-web` — React + TS + Vite Client SaaS Portal (`:5173`) | Implemented (Auth, Orgs, RBAC, Licensing) |
+| `apps/platform-admin` | `@sv/platform-admin` — React + TS + Vite Platform Super Admin Portal (`:5174`) | Implemented (Governance, Plans, Licensing) |
 | `packages/shared-types` | `@sv/shared-types` — Shared DTOs and domain types | Implemented |
-| `packages/authorization` | `@sv/authorization` — Deny-by-default policy engine (`decide`, `canDelegate`, `canPlatformAdmin`) | Implemented |
+| `packages/authorization` | `@sv/authorization` — Deny-by-default 8-condition entitlement engine (`evaluateEntitlementAccess`, `decide`, `canPlatformRole`, `canTenantAdmin`) | Implemented (M05.1 Hardened) |
 | `packages/api-client` | `@sv/api-client` — Typed fetch client for frontends | Implemented |
+| `packages/auth-client` | `@sv/auth-client` — Vendor-neutral auth abstraction (Better Auth / OIDC / Supabase) | Implemented |
 | `packages/ui` | `@sv/ui` — Shared React UI components and styles | Implemented |
-| `packages/database` | `@sv/database` — PostgreSQL RLS pool/tx helpers, Prisma schema, SQL migrations | Implemented |
-| `infrastructure/` | Dockerfiles and `docker-compose.yml` | Implemented (Foundation) |
-| `tests/` | Unit tests for authorization policy and environment validation | Implemented |
-| `docs/` | Architecture, security, threat model, database, and roadmap docs | Implemented |
+| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`009` | Implemented (M05.1 Hardened) |
+| `infrastructure/` | Dockerfiles and `docker-compose.db.yml` | Implemented |
+| `tests/` | Unit (`test:unit`) and credential-gated live Neon / E2E tests (`test:live`) | Implemented (M05.1 Verified) |
+| `docs/` | Architecture, security, threat model, database, entitlement matrix, and roadmap docs | Implemented |
 
 ## Quick Start (Local Development)
 
-1. **Prerequisites**: Node.js `>=22`, npm `>=10`.
+1. **Prerequisites**: Node.js `>=22`, npm `>=10`, PostgreSQL 18 (e.g., Neon `smartvyapar-dev` or local Docker).
 2. **Install dependencies**:
    ```bash
    npm install
    ```
-3. **Configure environment** (optional for health-only boot; required for Auth & DB):
+3. **Configure environment**:
    - Copy `apps/api/.env.example` → `apps/api/.env`
    - Copy `apps/client-web/.env.example` → `apps/client-web/.env`
    - Copy `apps/platform-admin/.env.example` → `apps/platform-admin/.env`
-   - Provision restricted PostgreSQL roles (`sv_tenant_api`, `sv_platform_api`) and apply `packages/database/migrations/001_foundation.sql` as migration owner.
+   - Provision restricted PostgreSQL roles (`000_roles_and_privileges.sql`), apply migrations `001`–`009` (`npm run db:migrate`), and optionally load development seed data (`ALLOW_DEV_SEED=true npm run seed:dev`).
 4. **Verify & Build**:
    ```bash
    npm run security:secrets
    npm run lint
    npm run build
    npm run typecheck
-   npm test
+   npm run test:unit
+   ```
+   To run live PostgreSQL & Better Auth integration tests with local `.env`:
+   ```bash
+   node --env-file=apps/api/.env --test tests/db-integration.test.mjs tests/e2e-flows.test.mjs tests/m05-1-live-security.test.mjs
    ```
 5. **Run Applications**:
    - All together: `npm run dev:all`
-   - Or in separate terminals:
+   - Individual portals:
      - API: `npm run dev:api` (`http://127.0.0.1:3100/v1/health`, readiness `/v1/health/ready`, OpenAPI at `/v1/docs`)
-     - Client Web: `npm run dev:client` (`http://127.0.0.1:5173`)
-     - Platform Admin: `npm run dev:platform` (`http://127.0.0.1:5174`)
+     - Client Web: `http://127.0.0.1:5173`
+     - Platform Admin: `http://127.0.0.1:5174`
 
 ## Documentation Index
 
-- [AGENTS.md](file:///D:/smartvyapar-saas/AGENTS.md) — Permanent engineering & security rules
-- [PROJECT-VISION.md](file:///D:/smartvyapar-saas/docs/PROJECT-VISION.md)
-- [ARCHITECTURE.md](file:///D:/smartvyapar-saas/docs/ARCHITECTURE.md)
-- [SECURITY-ARCHITECTURE.md](file:///D:/smartvyapar-saas/docs/SECURITY-ARCHITECTURE.md)
-- [THREAT-MODEL.md](file:///D:/smartvyapar-saas/docs/THREAT-MODEL.md)
-- [DATABASE-DESIGN.md](file:///D:/smartvyapar-saas/docs/DATABASE-DESIGN.md)
-- [PERMISSION-MODEL.md](file:///D:/smartvyapar-saas/docs/PERMISSION-MODEL.md)
-- [LICENSE-ENGINE.md](file:///D:/smartvyapar-saas/docs/LICENSE-ENGINE.md)
-- [CUSTOMIZATION-ENGINE.md](file:///D:/smartvyapar-saas/docs/CUSTOMIZATION-ENGINE.md)
-- [DEVELOPMENT-ROADMAP.md](file:///D:/smartvyapar-saas/docs/DEVELOPMENT-ROADMAP.md)
-- [SECURITY-TEST-REPORT.md](file:///D:/smartvyapar-saas/docs/SECURITY-TEST-REPORT.md)
-- [SECURITY-ACCEPTANCE.md](file:///D:/smartvyapar-saas/docs/SECURITY-ACCEPTANCE.md)
-- [ENGINEERING-MEMORY.md](file:///D:/smartvyapar-saas/docs/ENGINEERING-MEMORY.md)
+- [AGENTS.md](./AGENTS.md) — Permanent engineering & security rules
+- [docs/ENGINEERING-MEMORY.md](./docs/ENGINEERING-MEMORY.md) — Milestone progress & architecture decisions
+- [docs/ENTITLEMENT-ENFORCEMENT-MATRIX.md](./docs/ENTITLEMENT-ENFORCEMENT-MATRIX.md) — M05.1 endpoint entitlement & recovery matrix
+- [docs/M05.1-SECURITY-HARDENING-REPORT.md](./docs/M05.1-SECURITY-HARDENING-REPORT.md) — Independent audit findings & remediation evidence
+- [docs/LICENSE-ENGINE.md](./docs/LICENSE-ENGINE.md) — Configurable license types, capacity & allocation rules
+- [docs/SUBSCRIPTION-ENGINE.md](./docs/SUBSCRIPTION-ENGINE.md) — Subscription lifecycle, transitions & reconciliation
+- [docs/FEATURE-ENTITLEMENT-MODEL.md](./docs/FEATURE-ENTITLEMENT-MODEL.md) — 27-feature catalog & dependency governance
+- [docs/SECURITY-TEST-REPORT.md](./docs/SECURITY-TEST-REPORT.md) — Automated & live PostgreSQL verification results
+- [docs/SECURITY-ARCHITECTURE.md](./docs/SECURITY-ARCHITECTURE.md) — Zero-trust defense-in-depth architecture
+- [docs/SECURITY-ACCEPTANCE.md](./docs/SECURITY-ACCEPTANCE.md) — Production security gates
+- [docs/DATABASE-DESIGN.md](./docs/DATABASE-DESIGN.md) — Multi-schema database architecture
+- [docs/PERMISSION-MODEL.md](./docs/PERMISSION-MODEL.md) — Salesforce-inspired RBAC & field-level security
+- [docs/DEVELOPMENT-ROADMAP.md](./docs/DEVELOPMENT-ROADMAP.md) — Multi-milestone delivery roadmap
+- [docs/THREAT-MODEL.md](./docs/THREAT-MODEL.md) — Multi-tenant SaaS threat model
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — System architecture overview
+- [docs/PROJECT-VISION.md](./docs/PROJECT-VISION.md) — Smart Vyapar RDMS enterprise vision
+- [docs/CUSTOMIZATION-ENGINE.md](./docs/CUSTOMIZATION-ENGINE.md) — Metadata-driven customization plan

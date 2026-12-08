@@ -67,7 +67,12 @@ export function createBetterAuthInstance(env: AppEnv) {
     rateLimit: {
       enabled: true,
       window: 60,
-      max: 20
+      max: 120,
+      customRules: {
+        '/sign-in/*': { window: 60, max: 15 },
+        '/two-factor/*': { window: 60, max: 10 },
+        '/get-session': false
+      }
     },
     advanced: {
       database: {

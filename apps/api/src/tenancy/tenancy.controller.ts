@@ -6,10 +6,10 @@ import {
   Inject,
   Param,
   Patch,
+  Query,
   Req
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { decide } from '@sv/authorization';
 import type {
   SalesAccessProbeResponse,
   TenantContext,
@@ -19,6 +19,7 @@ import type {
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -42,11 +43,18 @@ export class TenancyController {
   async listTenants(@Req() req: Request): Promise<TenantSummary[]> {
     const identity = await this.authService.verifyRequest(req);
     return this.databaseService.withTenant(identity.id, null, async (client) => {
+      const userActive = (
+        await client.query<{ ok: boolean }>('SELECT sv_auth.is_user_active($1) AS ok', [identity.id])
+      ).rows[0]?.ok;
+      if (!userActive) {
+        throw new ForbiddenException('Active user account required');
+      }
+
       const result = await client.query<TenantSummary>(
         `SELECT t.id, t.name, m.role
          FROM sv_control.tenant t
          JOIN sv_control.membership m ON m.tenant_id = t.id
-         WHERE m.user_id = $1 AND m.active
+         WHERE m.user_id = $1 AND m.active AND t.status IN ('ACTIVE', 'TRIAL')
          ORDER BY t.name`,
         [identity.id]
       );
@@ -55,24 +63,15 @@ export class TenancyController {
   }
 
   @Get(':id/context')
-  @ApiOperation({ summary: 'Fetch tenant membership, license, entitlements, and UI preference' })
+  @ApiOperation({ summary: 'Fetch verified tenant membership, license, entitlements, and UI preference' })
   async getContext(@Req() req: Request, @Param('id') rawId: string): Promise<TenantContext> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      const member = (
-        await client.query<{ role: TenantContext['role']; grants: string[] }>(
-          `SELECT role, grants
-           FROM sv_control.membership
-           WHERE tenant_id = $1 AND user_id = $2 AND active`,
-          [tenantId, identity.id]
-        )
-      ).rows[0];
-
-      if (!member) {
-        throw new ForbiddenException();
-      }
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
 
       const license =
         (
@@ -104,8 +103,8 @@ export class TenancyController {
 
       return {
         tenantId,
-        role: member.role,
-        grants: member.grants,
+        role: ctx.role,
+        grants: ctx.grants,
         license,
         features,
         uiMode: pref?.ui_mode ?? 'CLASSIC'
@@ -125,25 +124,10 @@ export class TenancyController {
     const data = validateInput(preferenceSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      const memberCount = (
-        await client.query(
-          `SELECT 1 FROM sv_control.membership
-           WHERE tenant_id = $1 AND user_id = $2 AND active`,
-          [tenantId, identity.id]
-        )
-      ).rowCount;
-
-      const licenseCount = (
-        await client.query(
-          `SELECT 1 FROM sv_control.license
-           WHERE tenant_id = $1 AND status = 'ACTIVE' AND expires_at > now()`,
-          [tenantId]
-        )
-      ).rowCount;
-
-      if (!memberCount || !licenseCount) {
-        throw new ForbiddenException();
-      }
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        declaredChannel: extractDeclaredChannel(req)
+      });
 
       await client.query(
         `INSERT INTO sv_data.user_preference(tenant_id, user_id, ui_mode)
@@ -158,66 +142,41 @@ export class TenancyController {
   }
 
   @Get(':id/sales/access')
-  @ApiOperation({ summary: 'Deny-by-default authorization probe for future sales module' })
+  @ApiOperation({ summary: 'Centralized deny-by-default authorization probe for sales module & channel/scope checks' })
   async probeSalesAccess(
     @Req() req: Request,
-    @Param('id') rawId: string
+    @Param('id') rawId: string,
+    @Query() query: Record<string, unknown>
   ): Promise<SalesAccessProbeResponse> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const branchId =
+      typeof query['branchId'] === 'string' && query['branchId'].length > 0
+        ? validateInput(uuidSchema, query['branchId'])
+        : null;
+    const warehouseId =
+      typeof query['warehouseId'] === 'string' && query['warehouseId'].length > 0
+        ? validateInput(uuidSchema, query['warehouseId'])
+        : null;
+    const write = query['write'] === 'true';
+    const channelParam =
+      typeof query['channel'] === 'string' &&
+      ['WEB', 'API', 'DESKTOP', 'MOBILE'].includes(query['channel'].toUpperCase())
+        ? (query['channel'].toUpperCase() as 'WEB' | 'API' | 'DESKTOP' | 'MOBILE')
+        : undefined;
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      const membership = (
-        await client.query<{
-          tenantId: string;
-          userId: string;
-          active: boolean;
-          grants: string[];
-        }>(
-          `SELECT tenant_id AS "tenantId", user_id AS "userId", active, grants
-           FROM sv_control.membership
-           WHERE tenant_id = $1 AND user_id = $2`,
-          [tenantId, identity.id]
-        )
-      ).rows[0];
-
-      const license = (
-        await client.query<{
-          tenantId: string;
-          status: 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
-          expiresAt: string;
-        }>(
-          `SELECT tenant_id AS "tenantId", status, expires_at AS "expiresAt"
-           FROM sv_control.license
-           WHERE tenant_id = $1`,
-          [tenantId]
-        )
-      ).rows[0];
-
-      const feature = (
-        await client.query<{ tenantId: string; enabled: boolean }>(
-          `SELECT tenant_id AS "tenantId", enabled
-           FROM sv_control.entitlement
-           WHERE tenant_id = $1 AND feature_code = 'sales'`,
-          [tenantId]
-        )
-      ).rows[0];
-
-      const decision = decide({
-        identity,
-        membership: membership ?? null,
-        license: license
-          ? { ...license, expiresAt: new Date(license.expiresAt).toISOString() }
-          : null,
-        feature: feature ?? null,
-        permission: 'sales.read',
-        grants: membership?.grants ?? [],
-        targetTenantId: tenantId
+      await verifyTenantContext(client, identity, tenantId, {
+        write,
+        featureCode: 'sales',
+        moduleCode: 'sales_orders',
+        requireModuleImplemented: false,
+        requiredPermission: write ? 'sales.create' : 'sales.read',
+        channel: channelParam,
+        declaredChannel: extractDeclaredChannel(req),
+        targetBranchId: branchId,
+        targetWarehouseId: warehouseId
       });
-
-      if (decision !== 'ALLOW') {
-        throw new ForbiddenException();
-      }
 
       return {
         allowed: true,

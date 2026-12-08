@@ -40,11 +40,31 @@ VALUES
   ('20000000-0000-4000-8000-000000000002', 'Asia/Kolkata', 'INR', 'en-IN', 4)
 ON CONFLICT (tenant_id) DO NOTHING;
 
-INSERT INTO sv_control.license (tenant_id, status, seats, expires_at)
-VALUES
-  ('20000000-0000-4000-8000-000000000001', 'ACTIVE', 10, now() + interval '365 days'),
-  ('20000000-0000-4000-8000-000000000002', 'ACTIVE', 5, now() + interval '365 days')
+INSERT INTO sv_control.license (tenant_id, status, seats, license_type_id, expires_at)
+SELECT v.tenant_id, v.status, v.seats, lt.id, v.expires_at
+FROM (VALUES
+  ('20000000-0000-4000-8000-000000000001'::uuid, 'ACTIVE', 10, now() + interval '365 days'),
+  ('20000000-0000-4000-8000-000000000002'::uuid, 'ACTIVE', 5, now() + interval '365 days')
+) AS v(tenant_id, status, seats, expires_at)
+JOIN sv_control.license_type lt ON lt.code = 'full_business_user'
 ON CONFLICT (tenant_id) DO NOTHING;
+
+INSERT INTO sv_control.subscription (tenant_id, plan_id, status, billing_cycle, starts_at, ends_at)
+SELECT t.id, sp.id, 'ACTIVE', 'ANNUAL', now() - interval '1 day', now() + interval '365 days'
+FROM (VALUES
+  ('20000000-0000-4000-8000-000000000001'::uuid, 'enterprise'),
+  ('20000000-0000-4000-8000-000000000002'::uuid, 'starter')
+) AS t(id, plan_code)
+JOIN sv_control.subscription_plan sp ON sp.code = t.plan_code
+WHERE NOT EXISTS (SELECT 1 FROM sv_control.subscription s WHERE s.tenant_id = t.id);
+
+INSERT INTO sv_control.tenant_license_allocation (tenant_id, license_type_id, allocated_seats, active)
+SELECT l.tenant_id, lt.id, l.seats, true
+FROM sv_control.license l
+CROSS JOIN sv_control.license_type lt
+WHERE l.tenant_id IN ('20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002')
+  AND lt.code IN ('full_business_user', 'sales_user', 'read_only_user')
+ON CONFLICT (tenant_id, license_type_id) DO NOTHING;
 
 INSERT INTO sv_control.entitlement (tenant_id, feature_code, enabled)
 VALUES
@@ -68,11 +88,14 @@ VALUES
   ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', true, 'OWNER', ARRAY['sales.read','admin.users'])
 ON CONFLICT (tenant_id, user_id) DO NOTHING;
 
-INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, assigned_by)
-VALUES
-  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'ACTIVE', '30000000-0000-4000-8000-000000000001'),
-  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', 'ACTIVE', '30000000-0000-4000-8000-000000000001'),
-  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', 'ACTIVE', '30000000-0000-4000-8000-000000000003')
+INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
+SELECT v.tenant_id, v.user_id, 'ACTIVE', lt.id, now() + interval '365 days', v.assigned_by
+FROM (VALUES
+  ('20000000-0000-4000-8000-000000000001'::uuid, '30000000-0000-4000-8000-000000000001'::uuid, '30000000-0000-4000-8000-000000000001'::uuid),
+  ('20000000-0000-4000-8000-000000000001'::uuid, '30000000-0000-4000-8000-000000000002'::uuid, '30000000-0000-4000-8000-000000000001'::uuid),
+  ('20000000-0000-4000-8000-000000000002'::uuid, '30000000-0000-4000-8000-000000000003'::uuid, '30000000-0000-4000-8000-000000000003'::uuid)
+) AS v(tenant_id, user_id, assigned_by)
+JOIN sv_control.license_type lt ON lt.code = 'full_business_user'
 ON CONFLICT DO NOTHING;
 
 -- Organizations, Branches, Warehouses

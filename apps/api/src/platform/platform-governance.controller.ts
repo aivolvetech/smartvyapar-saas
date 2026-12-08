@@ -135,8 +135,17 @@ export class PlatformGovernanceController {
       }
 
       const plan = (
-        await client.query<{ id: string; max_seats: number; code: string }>(
-          `SELECT id, max_seats, code FROM sv_control.subscription_plan WHERE id = $1 AND active = true`,
+        await client.query<{
+          id: string;
+          max_seats: number;
+          max_organizations: number;
+          max_branches: number;
+          max_warehouses: number;
+          storage_limit_mb: number;
+          code: string;
+        }>(
+          `SELECT id, max_seats, max_organizations, max_branches, max_warehouses, storage_limit_mb, code
+           FROM sv_control.subscription_plan WHERE id = $1 AND active = true`,
           [data.planId]
         )
       ).rows[0];
@@ -178,16 +187,57 @@ export class PlatformGovernanceController {
         [tenant.id, data.timezone, data.currencyCode]
       );
 
-      await client.query(
-        `INSERT INTO sv_control.subscription (tenant_id, plan_id, status, starts_at, ends_at)
-         VALUES ($1, $2, 'ACTIVE', now(), $3)`,
-        [tenant.id, data.planId, data.expiresAt]
-      );
+      const subRow = (
+        await client.query<{ id: string }>(
+          `INSERT INTO sv_control.subscription (tenant_id, plan_id, status, billing_cycle, starts_at, ends_at)
+           VALUES ($1, $2, 'ACTIVE', 'MONTHLY', now(), $3)
+           RETURNING id`,
+          [tenant.id, data.planId, data.expiresAt]
+        )
+      ).rows[0]!;
 
       await client.query(
-        `INSERT INTO sv_control.license (tenant_id, status, seats, expires_at) VALUES ($1, 'ACTIVE', $2, $3)`,
-        [tenant.id, data.seats, data.expiresAt]
+        `INSERT INTO sv_control.subscription_history
+           (tenant_id, subscription_id, action, new_plan_id, new_status, actor, reason)
+         VALUES ($1, $2, 'CREATED', $3, 'ACTIVE', $4, 'Initial tenant onboarding')`,
+        [tenant.id, subRow.id, data.planId, identity.id]
       );
+
+      const defaultLt = (
+        await client.query<{ id: string }>(
+          `SELECT id FROM sv_control.license_type WHERE code = 'full_business_user' LIMIT 1`
+        )
+      ).rows[0];
+
+      await client.query(
+        `INSERT INTO sv_control.license (tenant_id, status, seats, license_type_id, expires_at)
+         VALUES ($1, 'ACTIVE', $2, $3, $4)`,
+        [tenant.id, data.seats, defaultLt?.id ?? null, data.expiresAt]
+      );
+
+      if (defaultLt) {
+        await client.query(
+          `INSERT INTO sv_control.tenant_license_allocation (tenant_id, license_type_id, allocated_seats, active)
+           VALUES ($1, $2, $3, true) ON CONFLICT DO NOTHING`,
+          [tenant.id, defaultLt.id, data.seats]
+        );
+      }
+
+      for (const [metric, used, limit] of [
+        ['active_users', 0, data.seats],
+        ['organizations', 1, plan.max_organizations],
+        ['branches', 0, plan.max_branches],
+        ['warehouses', 0, plan.max_warehouses],
+        ['file_storage_mb', 0, plan.storage_limit_mb]
+      ] as Array<[string, number, number]>) {
+        await client.query(
+          `INSERT INTO sv_control.tenant_quota_usage (tenant_id, metric_code, used_count, limit_value)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, metric_code)
+           DO UPDATE SET used_count = excluded.used_count, limit_value = excluded.limit_value`,
+          [tenant.id, metric, used, limit]
+        );
+      }
 
       for (const code of data.featureCodes) {
         await client.query(

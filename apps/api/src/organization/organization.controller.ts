@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
-import { verifyTenantContext } from '../common/tenant-guard.helper.js';
+import { assertAndConsumeQuota } from '../common/quota.helper.js';
+import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -109,7 +110,9 @@ export class OrganizationController {
     const { limit, offset, search } = parsePagination(query);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       const result = await client.query<OrganizationDto>(
         `SELECT id, tenant_id, code, name, legal_name, tax_id, active, created_at
          FROM sv_data.organization
@@ -135,7 +138,13 @@ export class OrganizationController {
     const data = validateInput(createOrgSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await assertAndConsumeQuota(client, tenantId, 'organizations', 1);
       const created = (
         await client.query<OrganizationDto>(
           `INSERT INTO sv_data.organization (tenant_id, code, name, legal_name, tax_id)
@@ -172,7 +181,24 @@ export class OrganizationController {
     const data = validateInput(updateOrgSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const existing = (
+        await client.query<{ active: boolean }>(
+          `SELECT active FROM sv_data.organization WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [tenantId, orgId]
+        )
+      ).rows[0];
+      if (!existing) {
+        throw new BadRequestException('Unknown organization');
+      }
+      if (data.active !== undefined && data.active !== existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'organizations', data.active ? 1 : -1);
+      }
       const updated = (
         await client.query<OrganizationDto>(
           `UPDATE sv_data.organization
@@ -196,7 +222,9 @@ export class OrganizationController {
     const tenantId = validateInput(uuidSchema, rawId);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<BranchDto>(
           `SELECT id, tenant_id, organization_id, code, name, active, created_at
@@ -219,7 +247,13 @@ export class OrganizationController {
     const data = validateInput(createBranchSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await assertAndConsumeQuota(client, tenantId, 'branches', 1);
       return (
         await client.query<BranchDto>(
           `INSERT INTO sv_data.branch (tenant_id, organization_id, code, name)
@@ -237,7 +271,9 @@ export class OrganizationController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query(
           `SELECT id, tenant_id, organization_id, branch_id, code, name, active
@@ -255,7 +291,12 @@ export class OrganizationController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createDeptSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query(
           `INSERT INTO sv_data.department (tenant_id, organization_id, branch_id, code, name)
@@ -273,7 +314,9 @@ export class OrganizationController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<WarehouseDto>(
           `SELECT id, tenant_id, organization_id, branch_id, code, name, active, created_at
@@ -295,7 +338,13 @@ export class OrganizationController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createWarehouseSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await assertAndConsumeQuota(client, tenantId, 'warehouses', 1);
       return (
         await client.query<WarehouseDto>(
           `INSERT INTO sv_data.warehouse (tenant_id, organization_id, branch_id, code, name)
@@ -313,7 +362,9 @@ export class OrganizationController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query(
           `SELECT id, tenant_id, organization_id, code, starts_on, ends_on, status
@@ -331,7 +382,12 @@ export class OrganizationController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createFySchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query(
           `INSERT INTO sv_data.financial_year (tenant_id, organization_id, code, starts_on, ends_on)
@@ -356,7 +412,12 @@ export class OrganizationController {
     const orgId = validateInput(uuidSchema, rawOrgId);
     const data = validateInput(orgSettingsSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query(
           `UPDATE sv_data.organization_settings
@@ -394,7 +455,44 @@ export class OrganizationController {
     const data = validateInput(userAssignmentsSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      const targetMember = await client.query(
+        `SELECT 1 FROM sv_control.membership WHERE tenant_id = $1 AND user_id = $2 AND active`,
+        [tenantId, userId]
+      );
+      if (!targetMember.rowCount) {
+        throw new BadRequestException('Target user must be an active member of this tenant');
+      }
+
+      if (data.profileId) {
+        const capCheck = (
+          await client.query<{ perm_count: number; max_permissions: number | null }>(
+            `SELECT
+               (SELECT count(*)::int FROM sv_data.profile_permission WHERE tenant_id = $1 AND profile_id = $2 AND allowed = true) AS perm_count,
+               (SELECT lt.max_permissions
+                FROM sv_control.license_assignment la
+                JOIN sv_control.license_type lt ON lt.id = la.license_type_id
+                WHERE la.tenant_id = $1 AND la.user_id = $3 AND la.status = 'ACTIVE'
+                LIMIT 1) AS max_permissions`,
+            [tenantId, data.profileId, userId]
+          )
+        ).rows[0];
+        if (
+          capCheck &&
+          capCheck.max_permissions !== null &&
+          capCheck.perm_count > capCheck.max_permissions
+        ) {
+          throw new BadRequestException(
+            `Profile permissions (${capCheck.perm_count}) exceed user's license maximum (${capCheck.max_permissions})`
+          );
+        }
+      }
 
       if (data.profileId !== undefined || data.roleId !== undefined) {
         await client.query(

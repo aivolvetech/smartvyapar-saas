@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [feature/enterprise-saas-foundation, main, 'feature/**']
   pull_request:
-    branches: [main]
+    branches: [feature/enterprise-saas-foundation, main]
 
 permissions:
   contents: read
@@ -37,8 +37,15 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit & static security tests
+        run: npm run test:unit
+
+      - name: Run credential-gated live integration & E2E tests (reports skips if unconfigured)
+        run: |
+          if [ -z "${TENANT_DATABASE_URL:-}" ] || [ -z "${PLATFORM_DATABASE_URL:-}" ]; then
+            echo "::notice title=Live Integration Tests Skipped::Credential-dependent live PostgreSQL and Better Auth E2E tests require runtime environment secrets (intentionally not stored in GitHub Actions)."
+          fi
+          npm run test:live
 
       - name: Production dependency audit (high/critical)
         run: npm audit --omit=dev --audit-level=high

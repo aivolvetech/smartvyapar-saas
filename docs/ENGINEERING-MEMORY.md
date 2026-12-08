@@ -1,44 +1,30 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 05 — License, Subscription & Entitlement Engine (`v0.1.0`)
+- **Milestone**: 05.1 — Independent Security Audit, Centralized Entitlements & Hardening (`v0.1.0`)
 - **Date**: 2026-12-08
 
-## Implemented Functionality
-- Configurable `license_type` (8 types), `subscription` lifecycle + `subscription_history`, `license_history`, `upgrade_request`, and `tenant_quota_usage` (`008_m05_license_subscription_engine.sql`).
-- Centralized 8-condition `evaluateEntitlementAccess()` & `canAllocateQuota()` in `@sv/authorization`.
-- `PlatformLicensingController` & `TenantLicensingController` + extended Platform Admin and Client Admin UIs.
-- Live Neon `smartvyapar-dev` integration verified: `000`–`005` migrations applied, `sv_migrator`/`sv_auth_api`/`sv_tenant_api`/`sv_platform_api`/`sv_worker_api` provisioned, `dev_seed.sql` loaded, Better Auth 1.7.30 active at `/api/auth/*`, and `64/64` tests passing (0 failed, 0 skipped).
-- Interactive `npm run admin:bootstrap` script ready for `SUPER_ADMIN` creation.
-- Fixed P0 MFA assurance bug in `BetterAuthIdentityProvider`: `aal2` now requires explicit session-level MFA assurance (`session.aal`, `session.twoFactorVerified`, or `session.mfaVerifiedAt`), never `user.twoFactorEnabled`.
-- Reusable idempotent migration runner (`scripts/db-migrate.mjs`) with `sv_control.schema_migrations` checksum tracking, bootstrap runner (`scripts/db-bootstrap.mjs`), and disposable Docker PostgreSQL compose (`infrastructure/docker-compose.db.yml`).
-- Fixed `BetterAuthIdentityProvider` HTTP-only cookie forwarding and `emailVerified` enforcement.
-- Better Auth server (`better-auth` + `twoFactor` plugin) mounted at `/api/auth/*`, plus `jose`-powered `OidcJwtIdentityProvider` and optional `SupabaseIdentityProvider`.
-- Platform Control Center (`PlatformController`, `PlatformGovernanceController`, 12-section `apps/platform-admin` UI, and 7-step atomic idempotent Onboarding Wizard).
-- 27-feature commercial catalog with dependency checks, 4 subscription plans (`Starter`, `Professional`, `Enterprise`, `Custom`), 6 granular platform operator roles, validated tenant lifecycle transitions, and time-limited metadata-only support sessions.
-- Identity lifecycle (`IdentityController`), Organization/Branch/Warehouse/Department/FY CRUD (`OrganizationController`), and Salesforce-style Profiles/Roles/Field-Security/Permission-Sets (`AccessController` + `evaluateEffectiveAccess()`).
-- Client Portal `AdminConsole` and Platform Admin auth/MFA/recovery screens.
-- npm workspaces monorepo (`apps/api`, `apps/client-web`, `apps/platform-admin`, `packages/*`) with Node.js 22 LTS pinned in `.nvmrc` and CI.
-- Vendor-neutral backend `IdentityProvider` abstraction (`BetterAuthIdentityProvider`, `SupabaseIdentityProvider`, and `OidcJwtIdentityProvider` with `RS256`/`ES256` JWKS verification).
-- Vendor-neutral frontend `@sv/auth-client` package decoupling both React portals from direct auth SDK imports.
-- M02 Database Foundation: `000_roles_and_privileges.sql`, `002_m02_enterprise_foundation.sql`, and Prisma `schema.prisma` covering `sv_control`, `sv_auth`, and `sv_data` (Platform, Organization, Identity, Authorization, System entities) with `FORCE ROW LEVEL SECURITY` and composite tenant FKs.
-- Transaction primitives (`executeIdempotent`, `allocateDocumentNumber`, `assertValidMonetaryDecimal`) and guarded dev-only seed (`scripts/seed-dev.mjs`).
-- Centralized branding (`DEFAULT_BRANDING` / `resolveBranding()` in `@sv/shared-types`): **Smart Vyapar RDMS** (*Retail & Distribution Management System*), **AIVOLVE Tech**.
-- NestJS v11 API on port `3100` with `/v1/health` (200 liveness), `/v1/health/ready` (503 when unconfigured/unreachable), `/v1/docs` (OpenAPI), `/v1/tenants/*`, `/v1/platform/tenants/*`, `helmet` CSP, `ThrottlerGuard`, `AllExceptionsFilter`, strict CORS, and `zod@^4.6.7` env/input validation.
-- React 18 + Vite frontends for Client Web (`:5173`) and Platform Admin (`:5174`), plus `npm run dev:all` runner.
-- Pure deny-by-default `@sv/authorization` policy engine (`decide`, `canDelegate`, `canPlatformAdmin`, `canTenantAdmin`).
-- PostgreSQL RLS migration (`001_foundation.sql`) with `FORCE ROW LEVEL SECURITY` on all control and data tables, `REVOKE UPDATE, DELETE, TRUNCATE` on `sv_control.audit`, and Prisma schema (`schema.prisma`).
-- CI workflow (`.github/workflows/ci.yml`) with production and full `npm audit --audit-level=high` gates, Dockerfiles (`infrastructure/`), and secret scanner (`scripts/scan-secrets.mjs`).
+## Implemented Functionality (M01 – M05.1)
+- **M05.1 Security Hardening (`009_m05_1_security_hardening.sql`)**:
+  - Centralized 12-point server-side enforcement in [`verifyTenantContext`](./../apps/api/src/common/tenant-guard.helper.ts) & [`evaluateEntitlementAccess`](./../packages/authorization/src/index.ts): active user (`sv_auth.is_user_active`), active membership, tenant lifecycle (`ACTIVE`/`TRIAL`), valid subscription, active non-expired `license_assignment`, active `license_type` (`is_read_only`, `max_permissions`, `allowed_modules`, `api_access`, `desktop_access`, `mobile_access`), feature entitlement, object/field permissions, and branch/warehouse scope.
+  - Applied `verifyTenantContext` across every protected tenant endpoint (`TenancyController`, `TenantLicensingController`, `OrganizationController`, `AccessController`, `IdentityController`) with narrowly scoped exceptions documented for `POST /v1/invitations/accept` (onboarding) and `POST /v1/tenants/:id/upgrade-requests` (`SUBSCRIPTION_RECOVERY` requiring `OWNER`/`ADMIN` + `aal2` MFA).
+  - Added `sv_control.tenant_license_allocation` pool (`PUT /v1/platform/tenants/:id/license-allocations`), `PATCH /v1/platform/license-types/:typeId`, and safe non-null backfill for `license_type_id`, `expires_at`, subscriptions, and quota counts.
+  - Enforced append-only immutability on `audit`, `license_history`, `subscription_history`, and `tenant_status_history` (`REVOKE UPDATE, DELETE, TRUNCATE` + `prevent_history_mutation()` trigger + verified-actor `tenant_license_history_insert` RLS policy).
+  - Implemented transaction-safe atomic quota function `sv_control.consume_tenant_quota` + `assertAndConsumeQuota()` wired into `active_users`, `organizations`, `branches`, and `warehouses` (`custom_objects`, `custom_fields`, `api_requests`, `file_storage_mb`, `automation_executions` reserved for future milestones).
+  - Hardened `PlatformLicensingController` subscription state machine (`isValidSubscriptionTransition`), `graceEndsAt` checks, renewal future-date checks, and downgrade capacity/quota/feature reconciliation without silently revoking licenses.
+  - Fixed Better Auth `/get-session` rate-limit false positives via `rateLimit.customRules` and resolved self-referencing RLS recursion on `sv_control.membership` via `sv_control.is_active_tenant_admin()`.
+  - Updated `.github/workflows/ci.yml` PR branch target to `[feature/enterprise-saas-foundation, main]`, split `test:unit` (59/59 passed) and `test:live` (12/12 passed on live Neon PostgreSQL 18 + Better Auth), and updated docs (`README.md`, `AGENTS.md`, `ENTITLEMENT-ENFORCEMENT-MATRIX.md`, `M05.1-SECURITY-HARDENING-REPORT.md`).
+- **M05 License, Subscription & Entitlement Engine (`008_m05_license_subscription_engine.sql`)**: Configurable `license_type` (8 types), `subscription` lifecycle, `upgrade_request`, `tenant_quota_usage`, and admin UIs.
+- **M04.2 Live Neon PostgreSQL 18 + Better Auth Integration**: `sv_migrator`, `sv_auth_api`, `sv_tenant_api`, `sv_platform_api`, `sv_worker_api` provisioned; `ba_*` tables synced; session-level TOTP `aal2` enforcement verified; `admin:bootstrap` interactive SUPER_ADMIN CLI ready.
+- **M04 Platform Control Center (`004_m04_platform_control_center.sql`)**: 27-feature catalog with dependency checks, 4 subscription plans, 6 platform operator roles, validated tenant transitions, 7-step atomic idempotent Onboarding Wizard, and audited metadata-only support sessions.
+- **M03 Identity, Organizations & Salesforce RBAC (`003_m03_auth_and_access.sql`)**: Invitation-only `IdentityController`, Org/Branch/Warehouse/Department/FY CRUD (`OrganizationController`), Profiles/Roles/Hierarchy/Field-Security/Permission-Sets (`AccessController`).
+- **M01–M02 Enterprise SaaS Foundation (`000`–`002`)**: NestJS v11 API (`:3100`), React 18 portals (`:5173`, `:5174`), `FORCE ROW LEVEL SECURITY` multi-schema PostgreSQL foundation, `executeIdempotent`, `allocateDocumentNumber`, and vendor-neutral auth (`BetterAuth`, `OIDC`, `Supabase`).
 
 ## Key Architectural Decisions
-1. **Modular Monolith**: Kept tenancy and platform control-plane inside `apps/api` with shared workspace packages (`shared-types`, `authorization`, `api-client`, `ui`, `database`) rather than premature microservices.
-2. **Fail-Closed Unconfigured Mode**: When Supabase/DB credentials are absent in development, `/v1/health` and `/v1/health/ready` report `unconfigured` honestly while all auth/DB routes return `503 Service Unavailable`. Production mode refuses to boot without credentials.
-3. **Separate DB Roles**: Enforced `sv_tenant_api` and `sv_platform_api` separation at both env validation and DB startup.
+1. **Modular Monolith & Dual Restricted Pools**: Single NestJS API process with separate restricted pools (`sv_tenant_api` with RLS, `sv_platform_api` strictly barred from `sv_data`), transactional `set_config` GUCs, and Better Auth mounted prior to `express.json()`.
+2. **Fail-Closed Entitlements & Non-Silent Downgrades**: Protected tenant routes evaluate every boundary inside DB transactions; platform plan downgrades block with `409 Conflict` when active licenses or quota usage exceed target limits rather than silently revoking customer access.
+3. **Credential-Separated CI**: Ordinary unit/static security tests run on every PR to `feature/enterprise-saas-foundation` without secrets; Neon/Better Auth E2E integration tests run cleanly on developer workstations (`test:live`) and explicitly report skipped status in CI without storing DB secrets in GitHub Actions.
 
-## Known Risks & Blockers
-- **Database & Auth Verification Blocked**: Live PostgreSQL RLS enforcement and Supabase Auth/MFA require provisioning a dev Supabase project.
-- **Remote Git History**: `origin/main` on `https://github.com/aivolvetech/smartvyapar-saas` currently holds desktop repository commit `6bf713f`. Dedicated branch `feature/enterprise-saas-foundation` is used locally without overwriting `main`.
-
-## Pending Work (Next: Milestone 02)
-- Provision dev Supabase project, apply `001_foundation.sql`, and execute live RLS & cross-tenant integration tests.
-- Implement tenant onboarding, user invitations, seat allocation, and tenant admin MFA enforcement.
+## Planned (Next: Milestone 06+)
+- ERP/RDMS business modules (Sales Orders/Invoices, Purchases, Inventory/Warehouse stock movements, GST Accounting, POS), webhook/billing automation, and runtime metering for reserved quotas (`custom_objects`, `custom_fields`, `api_requests`, `file_storage_mb`, `automation_executions`).
+- Full external OWASP ASVS Level 2 penetration test and production environment deployment approval.

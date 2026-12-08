@@ -44,12 +44,14 @@ export class AuthService {
       if (token.length > 8192 || token.split('.').length !== 3) {
         throw new UnauthorizedException();
       }
-      return this.provider.verifyBearerToken(token);
+      const identity = await this.provider.verifyBearerToken(token);
+      return { ...identity, authMethod: 'bearer' };
     }
 
     // Support HTTP-only Better Auth cookie sessions forwarded via Cookie header
     if (this.provider instanceof BetterAuthIdentityProvider && req.headers.cookie) {
-      return this.provider.verifyCookieHeader(req.headers.cookie);
+      const identity = await this.provider.verifyCookieHeader(req.headers.cookie);
+      return { ...identity, authMethod: 'cookie' };
     }
 
     throw new UnauthorizedException();

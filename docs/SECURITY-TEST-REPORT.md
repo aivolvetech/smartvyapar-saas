@@ -1,39 +1,40 @@
-# Security Test Report — Milestone 01 (Post-Hardening)
+# Security Test Report — M05.1 Hardening
 
-## Executed & Verified
-1. **Dependency Audit (`npm audit --omit=dev` and `npm audit`)**:
-   - Remediated all 5 high-severity vulnerabilities (`zod` upgraded to `^4.6.7`, `prisma` pinned to `~6.12.0`).
-   - Result: **0 vulnerabilities** across both production and full dependency trees.
-2. **Authorization Policy Unit Tests (`tests/authorization.test.mjs`)**:
-   - Verified deny-by-default across 16 `decide()` scenarios, `canDelegate()` escalation/seat boundaries, and `canPlatformAdmin()` `aal2` MFA + identity checks.
-3. **Environment Validation Tests (`tests/env-validation.test.mjs`)**:
-   - Verified non-HTTPS `SUPABASE_URL` rejection, identical tenant/platform DB URL rejection, placeholder handling, standardized port `3100`, and production fail-closed startup.
-4. **Security Regression Tests (`tests/security-regression.test.mjs`)**:
-   - Verified `canTenantAdmin()` `aal2` MFA & role enforcement, `withTenantScope()` UUID validation, `AllExceptionsFilter` error sanitization, `DEFAULT_BRANDING` resolution, and `GET /v1/health/ready` returning **HTTP 503** when dependencies are unconfigured.
-5. **M02 Database Foundation & Transaction Tests (`tests/m02-database-foundation.test.mjs`)**:
-   - Verified `assertValidMonetaryDecimal()` exact decimal enforcement, `executeIdempotent()` replay and payload-mismatch conflict rejection, `allocateDocumentNumber()` formatting, `assertDevelopmentSeedingAllowed()` production guard, `BetterAuthIdentityProvider` selection, and M02 SQL migration RLS/secret_ref invariants.
-6. **M03 Authentication, RBAC & Field Security Tests (`tests/m03-access-security.test.mjs`)**:
-   - Verified `evaluateEffectiveAccess()` across disabled users, suspended tenants, cross-tenant, unauthorized branches/warehouses, and field-level read/edit restrictions.
-   - Verified `detectRoleHierarchyCycle()` blocks self-loops and multi-hop cycles.
-   - Verified `BetterAuth` minimum 32-char secret enforcement and fail-closed unconfigured behavior.
-7. **M04 Platform Control Center Security Tests (`tests/m04-platform-security.test.mjs`)**:
-   - Verified `canPlatformRole()` mandatory `aal2` MFA and granular operator role matrix (`SUPER_ADMIN`, `BILLING_ADMIN`, `READ_ONLY`).
-   - Verified `isValidTenantTransition()` lifecycle state machine and terminal `ARCHIVED` state protection.
-   - Verified `004_m04_platform_control_center.sql` 27-feature catalog, `SECURITY DEFINER` `SET search_path = pg_catalog`, `FORCE ROW LEVEL SECURITY`, and zero `sv_data` SELECT grants for `sv_platform_api`.
-8. **M04.1 / M04.2 Migration Tracking & Better Auth MFA Assurance Tests (`tests/m04-1-verification.test.mjs`)**:
-   - Verified `000`–`004` strict migration ordering and duplicate-prefix rejection.
-   - Verified `BetterAuthIdentityProvider` rejects unverified emails, expired sessions, and revoked sessions.
-   - Verified `user.twoFactorEnabled: true` alone does NOT grant `aal2` (blocks pre-MFA/password-only admin bypass); only explicit session-level MFA assurance (`session.aal === 'aal2'` / `session.twoFactorVerified === true` / `session.mfaVerifiedAt`) grants `aal2`.
-9. **Secret Scanning (`npm run security:secrets`)**:
-   - Verified 0 committed secrets and 0 non-example `.env` files.
+**Date**: 2026-12-08
+**Branch**: `feature/enterprise-saas-foundation`
 
-## Executed & Verified (Live Neon PostgreSQL 18 + Better Auth)
-- **Live PostgreSQL RLS & Role Tests (`tests/db-integration.test.mjs`)**: **6/6 passed** against Neon `smartvyapar-dev` using `sv_tenant_api` and `sv_platform_api`.
-- **Live Better Auth & Portal E2E Tests (`tests/e2e-flows.test.mjs`)**: **4/4 passed** (public sign-up disabled, valid login, `aal1` pre-MFA denial `403`, live TOTP MFA `aal2` dashboard `200`, session revocation `401`).
-- **M05 License, Subscription & Entitlement Tests (`tests/m05-license-subscription.test.mjs`)**: Verified 8-condition `evaluateEntitlementAccess()`, `canAllocateQuota()`, `sv_tenant_api` blocked from modifying `subscription`/`license`, cross-tenant `license_assignment` blocked by RLS, and concurrent seat duplicate prevention.
+## 1. Static & Unit Security Verification (`npm run test:unit` — 59/59 Passed, 0 Failed, 0 Skipped)
 
-## Remaining Pre-Production Gates
-- Full OWASP ASVS Level 2 external penetration test and live TOTP 2FA challenge verification via interactive `SUPER_ADMIN` login.
-- **OWASP ASVS Level 2 Full Verification & Penetration Testing**: Scheduled for pre-production milestones.
+1. **Authorization Policy (`tests/authorization.test.mjs`)**: 23/23 passed (`decide()`, `canDelegate()`, `canPlatformAdmin()`).
+2. **Environment Validation (`tests/env-validation.test.mjs`)**: 5/5 passed (HTTPS enforcement, distinct DB roles, fail-closed production boot).
+3. **Database Foundation & Primitives (`tests/m02-database-foundation.test.mjs`)**: 6/6 passed (monetary decimal precision, `executeIdempotent`, `allocateDocumentNumber`, production seed guard, M02 RLS invariants).
+4. **RBAC & Field-Level Security (`tests/m03-access-security.test.mjs`)**: 5/5 passed (`evaluateEffectiveAccess`, cycle detection, Better Auth secret >=32 chars).
+5. **Migration Order & MFA Assurance (`tests/m04-1-verification.test.mjs`)**: 4/4 passed (`000`–`009` ordering, duplicate-prefix rejection, `user.twoFactorEnabled` non-bypass, unverified/expired/revoked session rejection).
+6. **Platform Governance (`tests/m04-platform-security.test.mjs`)**: 3/3 passed (`canPlatformRole` matrix, tenant lifecycle state machine, M04 SQL invariants).
+7. **M05.1 License & Subscription Engine (`tests/m05-license-subscription.test.mjs`)**: 4/4 passed (`evaluateEntitlementAccess` all 8 conditions + read-only/channel/max-permissions/inactive license types, `isValidSubscriptionTransition`, `canAllocateQuota`, `009` SQL immutability & atomic quota invariants).
+8. **Security Regressions & Vendor-Neutral Auth (`tests/security-regression.test.mjs`, `tests/vendor-neutral-auth.test.mjs`)**: 9/9 passed (`canTenantAdmin` `aal2`, `withTenantScope` UUID guard, exception sanitization, `/v1/health/ready` 503 when unconfigured, `OidcJwtIdentityProvider` RS256 verification).
 
-> **Disclaimer**: Passing starter unit and regression tests does NOT certify production readiness or full OWASP ASVS Level 2 compliance.
+## 2. Live Neon PostgreSQL 18 & Better Auth E2E (`npm run test:live` — 12/12 Passed, 0 Failed, 0 Skipped)
+
+Executed against Neon project `neon-celeste-desert` (`smartvyapar-dev`, PostgreSQL 18) with restricted roles (`sv_tenant_api`, `sv_platform_api`, `sv_auth_api`):
+
+1. **Direct PostgreSQL Role, RLS & Immutability (`tests/db-integration.test.mjs` — 6/6 passed)**:
+   - Restricted role privilege check (`NO SUPERUSER`, `NOBYPASSRLS`, no table ownership).
+   - Cross-tenant `SELECT` / `INSERT` / `UPDATE` / `DELETE` isolation & missing-context fail-closed check.
+   - `sv_platform_api` blocked from accessing `sv_data` customer tables.
+   - Concurrent document sequence allocation uniqueness across 5 parallel transactions.
+   - Immutable `sv_control.audit` rejection and DDL restriction.
+2. **Better Auth & Admin MFA E2E (`tests/e2e-flows.test.mjs` — 4/4 passed)**:
+   - Public sign-up disabled, valid credential login, `aal1` pre-MFA operator denied HTTP `403`, live TOTP MFA `aal2` granted HTTP `200`, session revocation immediately returns HTTP `401`.
+3. **M05.1 Hardening & Concurrency Suite (`tests/m05-1-live-security.test.mjs` — 2/2 passed)**:
+   - **Audit & commercial history immutability**: Verified PostgreSQL error `42501` against `sv_platform_api` (`UPDATE`/`DELETE` revoked) AND `neondb_owner` (`prevent_history_mutation()` trigger), plus `42501` RLS rejection for forged `sv_tenant_api` actor/action inserts.
+   - **Final-seat concurrency**: Two simultaneous `POST /licenses/assign` calls for `candA` and `candB` against a 1-available-seat tenant -> strictly 1 `201` success, 1 `409 Conflict`, exact `2` active assignments, `active_users` quota `= 2`, and `ASSIGNED` history incremented by `1`.
+   - **Concurrent transfers, revocations & branch quotas**: Exact 1 success / 1 rejection (`400`/`409`) under parallel API contention.
+   - **All mandatory security regressions verified**: Revoked/expired user license denial (`403`), active/expired `TRIAL`, valid/expired `GRACE_PERIOD`, `EXPIRED` + scoped recovery `POST /upgrade-requests`, `SUSPENDED` denial, inactive license type (`403`/`400`), unallocated license type (`403`), `read_only_user` write rejection (`403`) + API channel rejection even with `x-sv-client-channel: WEB`, cross-tenant transfer rejection (`403`), capacity overflow (`409`), incompatible downgrade rejection (`409` with zero silent license revocations) + reconciled downgrade, tenant isolation (`403`), administrator `aal1` MFA denial (`403`), and session revocation (`401`).
+
+## 3. Dependency, Secret & Schema Gates
+
+- `npm run security:secrets`: `0 findings`.
+- `npm audit --omit=dev --audit-level=high`: `0 vulnerabilities`.
+- `npm audit --audit-level=high`: `0 vulnerabilities`.
+- `npm run lint`, `npm run build`, `npm run typecheck`, `npx prisma validate`: All passed cleanly.

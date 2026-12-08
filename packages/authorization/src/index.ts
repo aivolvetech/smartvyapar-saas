@@ -345,6 +345,36 @@ export type SubscriptionStatus =
   | 'EXPIRED'
   | 'CANCELLED';
 
+const VALID_SUBSCRIPTION_TRANSITIONS: Record<SubscriptionStatus, readonly SubscriptionStatus[]> = {
+  TRIAL: ['ACTIVE', 'GRACE_PERIOD', 'EXPIRED', 'SUSPENDED', 'CANCELLED'],
+  ACTIVE: ['ACTIVE', 'GRACE_PERIOD', 'PAST_DUE', 'SUSPENDED', 'EXPIRED', 'CANCELLED'],
+  GRACE_PERIOD: ['ACTIVE', 'PAST_DUE', 'SUSPENDED', 'EXPIRED', 'CANCELLED'],
+  PAST_DUE: ['ACTIVE', 'GRACE_PERIOD', 'SUSPENDED', 'EXPIRED', 'CANCELLED'],
+  SUSPENDED: ['ACTIVE', 'EXPIRED', 'CANCELLED'],
+  EXPIRED: ['ACTIVE', 'GRACE_PERIOD', 'CANCELLED'],
+  CANCELLED: []
+};
+
+export function isValidSubscriptionTransition(
+  fromStatus: SubscriptionStatus,
+  toStatus: SubscriptionStatus
+): boolean {
+  return VALID_SUBSCRIPTION_TRANSITIONS[fromStatus]?.includes(toStatus) ?? false;
+}
+
+export interface LicenseTypePolicy {
+  id: string;
+  code?: string;
+  active: boolean;
+  allowedModules: readonly string[];
+  maxPermissions: number;
+  userCapacity: number;
+  apiAccess: boolean;
+  desktopAccess: boolean;
+  mobileAccess: boolean;
+  isReadOnly: boolean;
+}
+
 export interface EntitlementAccessInput extends EffectiveAccessInput {
   subscription: {
     tenantId: string;
@@ -359,6 +389,8 @@ export interface EntitlementAccessInput extends EffectiveAccessInput {
     expiresAt?: string | null;
     allowedModules?: readonly string[];
   } | null;
+  licenseType?: LicenseTypePolicy | null;
+  channel?: 'WEB' | 'API' | 'DESKTOP' | 'MOBILE';
   moduleCode?: string;
   moduleImplemented: boolean;
 }
@@ -367,6 +399,9 @@ export type EntitlementAccessDecision =
   | EffectiveAccessDecision
   | 'DENIED_SUBSCRIPTION'
   | 'DENIED_USER_LICENSE'
+  | 'DENIED_LICENSE_TYPE_INACTIVE'
+  | 'DENIED_LICENSE_MAX_PERMISSIONS'
+  | 'DENIED_CHANNEL_ACCESS'
   | 'DENIED_MODULE_NOT_IN_LICENSE'
   | 'DENIED_MODULE_UNIMPLEMENTED';
 
@@ -375,14 +410,21 @@ export type EntitlementAccessDecision =
  * 1. Active user
  * 2. Active tenant membership
  * 3. Valid tenant subscription (TRIAL/ACTIVE/GRACE_PERIOD within validity)
- * 4. Valid user license assignment (active, non-expired, includes module)
+ * 4. Valid user license assignment & configurable license type (active, non-expired, read-only, capacity, max permissions, channel & module restrictions)
  * 5. Enabled tenant feature
  * 6. Available product module (implementation_available = true)
- * 7. Required user permissions
- * 8. Authorized record & organizational scope
+ * 7. Required user permissions (bounded by maxPermissions)
+ * 8. Authorized record & organizational scope (branches, warehouses, fields)
  */
 export function evaluateEntitlementAccess(input: EntitlementAccessInput): EntitlementAccessDecision {
   const now = input.now ?? Date.now();
+
+  if (!input.userActive) {
+    return 'DENIED_USER_INACTIVE';
+  }
+  if (!input.tenantActive) {
+    return 'DENIED_TENANT_INACTIVE';
+  }
 
   if (!input.subscription || input.subscription.tenantId !== input.targetTenantId) {
     return 'DENIED_SUBSCRIPTION';
@@ -403,12 +445,41 @@ export function evaluateEntitlementAccess(input: EntitlementAccessInput): Entitl
     !ul.active ||
     ul.tenantId !== input.targetTenantId ||
     ul.userId !== input.identity?.id ||
-    (ul.expiresAt && (!Number.isFinite(Date.parse(ul.expiresAt)) || Date.parse(ul.expiresAt) <= now))
+    !ul.expiresAt ||
+    !Number.isFinite(Date.parse(ul.expiresAt)) ||
+    Date.parse(ul.expiresAt) <= now
   ) {
     return 'DENIED_USER_LICENSE';
   }
 
-  if (input.moduleCode && ul.allowedModules && !ul.allowedModules.includes(input.moduleCode)) {
+  const lt = input.licenseType;
+  if (lt !== undefined) {
+    if (!lt || !lt.active || lt.userCapacity < 1) {
+      return 'DENIED_LICENSE_TYPE_INACTIVE';
+    }
+    if (lt.isReadOnly && input.write) {
+      return 'DENIED_READ_ONLY';
+    }
+    if (input.channel === 'API' && !lt.apiAccess) {
+      return 'DENIED_CHANNEL_ACCESS';
+    }
+    if (input.channel === 'DESKTOP' && !lt.desktopAccess) {
+      return 'DENIED_CHANNEL_ACCESS';
+    }
+    if (input.channel === 'MOBILE' && !lt.mobileAccess) {
+      return 'DENIED_CHANNEL_ACCESS';
+    }
+    const effectiveGrantCount = new Set([
+      ...input.profilePermissions,
+      ...input.permissionSetGrants
+    ]).size;
+    if (effectiveGrantCount > lt.maxPermissions) {
+      return 'DENIED_LICENSE_MAX_PERMISSIONS';
+    }
+    if (input.moduleCode && !lt.allowedModules.includes(input.moduleCode)) {
+      return 'DENIED_MODULE_NOT_IN_LICENSE';
+    }
+  } else if (input.moduleCode && ul.allowedModules && !ul.allowedModules.includes(input.moduleCode)) {
     return 'DENIED_MODULE_NOT_IN_LICENSE';
   }
 

@@ -17,7 +17,8 @@ import type { InvitationDto, TenantUserDto } from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
-import { verifyTenantContext } from '../common/tenant-guard.helper.js';
+import { assertAndConsumeQuota } from '../common/quota.helper.js';
+import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -61,7 +62,9 @@ export class IdentityController {
     const tenantId = validateInput(uuidSchema, rawId);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       const result = await client.query<TenantUserDto>(
         `SELECT m.user_id,
                 COALESCE(u.email, '') AS email,
@@ -90,7 +93,11 @@ export class IdentityController {
     const tenantId = validateInput(uuidSchema, rawId);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       const result = await client.query<InvitationDto>(
         `SELECT id, tenant_id, email, role, status, expires_at, created_at
          FROM sv_auth.user_invitation
@@ -117,7 +124,9 @@ export class IdentityController {
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
         write: true,
-        admin: true
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
       });
 
       if (data.role === 'OWNER' && ctx.role !== 'OWNER') {
@@ -173,7 +182,12 @@ export class IdentityController {
     const invitationId = validateInput(uuidSchema, rawInvId);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       await client.query(
         `UPDATE sv_auth.user_invitation
          SET status = 'REVOKED'
@@ -229,18 +243,57 @@ export class IdentityController {
       ]);
 
       const seatStats = (
-        await client.query<{ seats: number; assigned: number }>(
-          `SELECT l.seats,
-                  (SELECT count(*)::int FROM sv_control.membership m WHERE m.tenant_id = $1 AND m.active) AS assigned
-           FROM sv_control.license l
-           WHERE l.tenant_id = $1 AND l.status = 'ACTIVE' AND l.expires_at > now()`,
+        await client.query<{
+          seats: number;
+          expires_at: string;
+          default_license_type_id: string | null;
+          default_validity_days: number | null;
+          assigned: number;
+          sub_status: string | null;
+          sub_ends_at: string | null;
+          sub_grace_ends_at: string | null;
+          tenant_status: string;
+        }>(
+          `SELECT l.seats, l.expires_at, l.license_type_id AS default_license_type_id,
+                  lt.default_validity_days,
+                  (SELECT count(*)::int FROM sv_control.license_assignment la WHERE la.tenant_id = $1 AND la.status = 'ACTIVE') AS assigned,
+                  sub.status AS sub_status, sub.ends_at AS sub_ends_at, sub.grace_ends_at AS sub_grace_ends_at,
+                  t.status AS tenant_status
+           FROM sv_control.tenant t
+           JOIN sv_control.license l ON l.tenant_id = t.id
+           LEFT JOIN sv_control.license_type lt ON lt.id = l.license_type_id AND lt.active = true
+           LEFT JOIN LATERAL (
+             SELECT status, ends_at, grace_ends_at FROM sv_control.subscription
+             WHERE tenant_id = t.id ORDER BY created_at DESC LIMIT 1
+           ) sub ON true
+           WHERE t.id = $1 AND l.status = 'ACTIVE' AND l.expires_at > now()`,
           [invitation.tenant_id]
         )
       ).rows[0];
 
-      if (!seatStats || seatStats.assigned >= seatStats.seats) {
-        throw new ConflictException('Tenant license seats exhausted or inactive');
+      const nowMs = Date.now();
+      const subOk =
+        seatStats &&
+        (seatStats.tenant_status === 'ACTIVE' || seatStats.tenant_status === 'TRIAL') &&
+        (((seatStats.sub_status === 'ACTIVE' || seatStats.sub_status === 'TRIAL') &&
+          seatStats.sub_ends_at &&
+          Date.parse(seatStats.sub_ends_at) > nowMs) ||
+          (seatStats.sub_status === 'GRACE_PERIOD' &&
+            seatStats.sub_grace_ends_at &&
+            Date.parse(seatStats.sub_grace_ends_at) > nowMs));
+
+      if (!seatStats || !subOk || !seatStats.default_license_type_id || seatStats.assigned >= seatStats.seats) {
+        throw new ConflictException('Tenant subscription inactive, or license seats exhausted');
       }
+
+      const resolvedExpiry = new Date(
+        Math.min(
+          Date.parse(seatStats.expires_at),
+          nowMs + (seatStats.default_validity_days ?? 365) * 86_400_000
+        )
+      ).toISOString();
+
+      await assertAndConsumeQuota(client, invitation.tenant_id, 'active_users', 1);
 
       await client.query(
         `INSERT INTO sv_auth.user (id, email, display_name, status)
@@ -257,10 +310,16 @@ export class IdentityController {
       );
 
       await client.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, assigned_by)
-         VALUES ($1, $2, 'ACTIVE', $2)
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
+         VALUES ($1, $2, 'ACTIVE', $3, $4, $2)
          ON CONFLICT DO NOTHING`,
-        [invitation.tenant_id, identity.id]
+        [invitation.tenant_id, identity.id, seatStats.default_license_type_id, resolvedExpiry]
+      );
+
+      await client.query(
+        `INSERT INTO sv_control.license_history (tenant_id, user_id, license_type_id, action, actor, reason)
+         VALUES ($1, $2, $3, 'ASSIGNED', $2, 'Invitation accepted onboarding')`,
+        [invitation.tenant_id, identity.id, seatStats.default_license_type_id]
       );
 
       await client.query(
@@ -296,7 +355,12 @@ export class IdentityController {
     }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
 
       await client.query(
         `UPDATE sv_control.membership
@@ -306,12 +370,21 @@ export class IdentityController {
       );
 
       if (!data.active) {
-        await client.query(
+        const rev = await client.query<{ license_type_id: string | null }>(
           `UPDATE sv_control.license_assignment
            SET status = 'REVOKED', revoked_at = now()
-           WHERE tenant_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
+           WHERE tenant_id = $1 AND user_id = $2 AND status = 'ACTIVE'
+           RETURNING license_type_id`,
           [tenantId, targetUserId]
         );
+        if (rev.rowCount) {
+          await assertAndConsumeQuota(client, tenantId, 'active_users', -1);
+          await client.query(
+            `INSERT INTO sv_control.license_history (tenant_id, user_id, license_type_id, action, actor, reason)
+             VALUES ($1, $2, $3, 'REVOKED', $4, 'Membership suspended')`,
+            [tenantId, targetUserId, rev.rows[0]?.license_type_id ?? null, identity.id]
+          );
+        }
       }
 
       await client.query(
@@ -340,18 +413,32 @@ export class IdentityController {
     }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
 
       await client.query(
         `UPDATE sv_control.membership SET active = false WHERE tenant_id = $1 AND user_id = $2`,
         [tenantId, targetUserId]
       );
-      await client.query(
+      const rev = await client.query<{ license_type_id: string | null }>(
         `UPDATE sv_control.license_assignment
          SET status = 'REVOKED', revoked_at = now()
-         WHERE tenant_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
+         WHERE tenant_id = $1 AND user_id = $2 AND status = 'ACTIVE'
+         RETURNING license_type_id`,
         [tenantId, targetUserId]
       );
+      if (rev.rowCount) {
+        await assertAndConsumeQuota(client, tenantId, 'active_users', -1);
+        await client.query(
+          `INSERT INTO sv_control.license_history (tenant_id, user_id, license_type_id, action, actor, reason)
+           VALUES ($1, $2, $3, 'REVOKED', $4, 'Membership removed')`,
+          [tenantId, targetUserId, rev.rows[0]?.license_type_id ?? null, identity.id]
+        );
+      }
       return { ok: true };
     });
   }

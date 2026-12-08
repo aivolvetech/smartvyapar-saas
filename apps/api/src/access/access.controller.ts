@@ -5,7 +5,7 @@ import type { PermissionSetDto, ProfileDto, RoleDto } from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
-import { verifyTenantContext } from '../common/tenant-guard.helper.js';
+import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -82,7 +82,9 @@ export class AccessController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (await client.query('SELECT code, object_name, action, description FROM sv_control.permission ORDER BY code')).rows;
     });
   }
@@ -93,7 +95,9 @@ export class AccessController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<ProfileDto>(
           `SELECT id, code, name, description FROM sv_data.profile WHERE tenant_id = $1 ORDER BY name`,
@@ -114,7 +118,12 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createProfileSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<ProfileDto>(
           `INSERT INTO sv_data.profile (tenant_id, code, name, description)
@@ -127,7 +136,7 @@ export class AccessController {
   }
 
   @Put('profiles/:profileId/permissions')
-  @ApiOperation({ summary: 'Set object/action permissions on a profile' })
+  @ApiOperation({ summary: 'Set object/action permissions on a profile (bounded by license type max_permissions)' })
   async setProfilePermissions(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -140,7 +149,41 @@ export class AccessController {
     const data = validateInput(profilePermissionsSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      const allowedRequested = data.permissions.filter((p) => p.allowed).map((p) => p.code);
+      const maxCapRow = (
+        await client.query<{ min_max_perms: number | null }>(
+          `SELECT COALESCE(
+             MIN(lt.max_permissions),
+             (SELECT lt2.max_permissions
+              FROM sv_control.license l
+              JOIN sv_control.license_type lt2 ON lt2.id = l.license_type_id
+              WHERE l.tenant_id = $1)
+           ) AS min_max_perms
+           FROM sv_data.user_access_assignment ua
+           JOIN sv_control.license_assignment la
+             ON la.tenant_id = ua.tenant_id AND la.user_id = ua.user_id AND la.status = 'ACTIVE'
+           JOIN sv_control.license_type lt ON lt.id = la.license_type_id
+           WHERE ua.tenant_id = $1 AND ua.profile_id = $2`,
+          [tenantId, profileId]
+        )
+      ).rows[0];
+      if (
+        maxCapRow?.min_max_perms !== null &&
+        maxCapRow?.min_max_perms !== undefined &&
+        new Set(allowedRequested).size > maxCapRow.min_max_perms
+      ) {
+        throw new BadRequestException(
+          `Permission count exceeds assigned license maximum (${maxCapRow.min_max_perms})`
+        );
+      }
+
       for (const perm of data.permissions) {
         await client.query(
           `INSERT INTO sv_data.profile_permission (tenant_id, profile_id, permission_code, allowed)
@@ -168,7 +211,12 @@ export class AccessController {
     const data = validateInput(fieldPermissionsSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       for (const field of data.fields) {
         await client.query(
           `INSERT INTO sv_data.field_permission (tenant_id, profile_id, object_name, field_name, can_read, can_edit)
@@ -188,7 +236,9 @@ export class AccessController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<RoleDto>(
           `SELECT id, code, name, is_system FROM sv_data.role WHERE tenant_id = $1 ORDER BY name`,
@@ -209,7 +259,12 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createRoleSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<RoleDto>(
           `INSERT INTO sv_data.role (tenant_id, code, name)
@@ -233,7 +288,12 @@ export class AccessController {
     const data = validateInput(roleHierarchySchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       const existing = (
         await client.query<{ parentRoleId: string; childRoleId: string }>(
           `SELECT parent_role_id AS "parentRoleId", child_role_id AS "childRoleId"
@@ -265,7 +325,9 @@ export class AccessController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId);
+      await verifyTenantContext(client, identity, tenantId, {
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<PermissionSetDto>(
           `SELECT id, code, name FROM sv_data.permission_set WHERE tenant_id = $1 ORDER BY name`,
@@ -286,7 +348,12 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createPermSetSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
       return (
         await client.query<PermissionSetDto>(
           `INSERT INTO sv_data.permission_set (tenant_id, code, name)
@@ -316,7 +383,19 @@ export class AccessController {
     }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, { write: true, admin: true });
+      await verifyTenantContext(client, identity, tenantId, {
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const member = await client.query(
+        `SELECT 1 FROM sv_control.membership WHERE tenant_id = $1 AND user_id = $2 AND active`,
+        [tenantId, data.userId]
+      );
+      if (!member.rowCount) {
+        throw new BadRequestException('Target user must be an active member of this tenant');
+      }
       await client.query(
         `INSERT INTO sv_data.permission_set_assignment (tenant_id, permission_set_id, user_id)
          VALUES ($1, $2, $3)

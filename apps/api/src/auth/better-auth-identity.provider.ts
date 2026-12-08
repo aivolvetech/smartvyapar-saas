@@ -69,6 +69,10 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
       throw new HttpException('Identity service unavailable', HttpStatus.SERVICE_UNAVAILABLE);
     }
 
+    if (response.status === HttpStatus.TOO_MANY_REQUESTS) {
+      throw new HttpException('Identity rate limit exceeded', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     if (!response.ok) {
       throw new UnauthorizedException();
     }

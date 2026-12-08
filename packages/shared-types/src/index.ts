@@ -42,10 +42,13 @@ export type TenantLifecycleStatus = 'TRIAL' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED'
 
 export type AuthAssuranceLevel = 'aal1' | 'aal2';
 
+export type ClientChannel = 'WEB' | 'API' | 'DESKTOP' | 'MOBILE';
+
 export interface AuthenticatedIdentity {
   id: string;
   aal: AuthAssuranceLevel;
   email?: string;
+  authMethod?: 'cookie' | 'bearer';
 }
 
 export interface TenantSummary {
@@ -307,6 +310,7 @@ export interface LicenseTypeDto {
   api_access: boolean;
   desktop_access: boolean;
   mobile_access: boolean;
+  is_read_only?: boolean;
   active: boolean;
 }
 

@@ -48,8 +48,9 @@ model Tenant {
   onboardingJobs      OnboardingJob[]
   licenseHistory      LicenseHistory[]
   subscriptionHistory SubscriptionHistory[]
-  upgradeRequests     UpgradeRequest[]
-  quotaUsages         TenantQuotaUsage[]
+  upgradeRequests        UpgradeRequest[]
+  quotaUsages            TenantQuotaUsage[]
+  licenseTypeAllocations TenantLicenseAllocation[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -170,13 +171,29 @@ model LicenseType {
   apiAccess           Boolean             @default(false) @map("api_access")
   desktopAccess       Boolean             @default(false) @map("desktop_access")
   mobileAccess        Boolean             @default(false) @map("mobile_access")
+  isReadOnly          Boolean             @default(false) @map("is_read_only")
   active              Boolean             @default(true)
   createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   licenses            License[]
   assignments         LicenseAssignment[]
   history             LicenseHistory[]
+  tenantAllocations   TenantLicenseAllocation[]
 
   @@map("license_type")
+  @@schema("sv_control")
+}
+
+model TenantLicenseAllocation {
+  tenantId       String      @map("tenant_id") @db.Uuid
+  licenseTypeId  String      @map("license_type_id") @db.Uuid
+  allocatedSeats Int         @map("allocated_seats")
+  active         Boolean     @default(true)
+  updatedAt      DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant      @relation(fields: [tenantId], references: [id])
+  licenseType    LicenseType @relation(fields: [licenseTypeId], references: [id])
+
+  @@id([tenantId, licenseTypeId])
+  @@map("tenant_license_allocation")
   @@schema("sv_control")
 }
 
