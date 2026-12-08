@@ -7,6 +7,8 @@ import { parseEnv, type AppEnv } from './config/env.js';
 import { DatabaseService } from './database/database.service.js';
 import { HealthController } from './health/health.controller.js';
 import { IdentityController } from './identity/identity.controller.js';
+import { PlatformLicensingController } from './licensing/platform-licensing.controller.js';
+import { TenantLicensingController } from './licensing/tenant-licensing.controller.js';
 import { OrganizationController } from './organization/organization.controller.js';
 import { PlatformGovernanceController } from './platform/platform-governance.controller.js';
 import { PlatformController } from './platform/platform.controller.js';
@@ -28,6 +30,8 @@ export const APP_ENV = 'APP_ENV';
     TenancyController,
     PlatformController,
     PlatformGovernanceController,
+    PlatformLicensingController,
+    TenantLicensingController,
     IdentityController,
     OrganizationController,
     AccessController

@@ -10,9 +10,10 @@ import type {
   TenantUserDto,
   WarehouseDto
 } from '@sv/shared-types';
+import { SubscriptionConsole } from './SubscriptionConsole.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
-type AdminTab = 'users' | 'orgs' | 'access';
+type AdminTab = 'users' | 'orgs' | 'access' | 'subscription';
 
 export interface AdminConsoleProps {
   tenantId: string;
@@ -124,6 +125,13 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
           onClick={() => setTab('access')}
         >
           Profiles, Roles & Permission Sets ({profiles.length})
+        </button>
+        <button
+          type="button"
+          className={tab === 'subscription' ? 'primary' : ''}
+          onClick={() => setTab('subscription')}
+        >
+          Subscription & Licenses
         </button>
       </div>
 
@@ -445,6 +453,10 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
             </button>
           </div>
         </>
+      )}
+
+      {tab === 'subscription' && (
+        <SubscriptionConsole tenantId={tenantId} users={users} api={api} onMessage={onMessage} />
       )}
     </div>
   );

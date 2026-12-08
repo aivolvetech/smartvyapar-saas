@@ -1,10 +1,13 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 04.2 — Live Neon Database Integration (**PASSED** on `smartvyapar-dev` PostgreSQL 18.7)
+- **Milestone**: 05 — License, Subscription & Entitlement Engine (`v0.1.0`)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
+- Configurable `license_type` (8 types), `subscription` lifecycle + `subscription_history`, `license_history`, `upgrade_request`, and `tenant_quota_usage` (`008_m05_license_subscription_engine.sql`).
+- Centralized 8-condition `evaluateEntitlementAccess()` & `canAllocateQuota()` in `@sv/authorization`.
+- `PlatformLicensingController` & `TenantLicensingController` + extended Platform Admin and Client Admin UIs.
 - Live Neon `smartvyapar-dev` integration verified: `000`–`005` migrations applied, `sv_migrator`/`sv_auth_api`/`sv_tenant_api`/`sv_platform_api`/`sv_worker_api` provisioned, `dev_seed.sql` loaded, Better Auth 1.7.30 active at `/api/auth/*`, and `64/64` tests passing (0 failed, 0 skipped).
 - Interactive `npm run admin:bootstrap` script ready for `SUPER_ADMIN` creation.
 - Fixed P0 MFA assurance bug in `BetterAuthIdentityProvider`: `aal2` now requires explicit session-level MFA assurance (`session.aal`, `session.twoFactorVerified`, or `session.mfaVerifiedAt`), never `user.twoFactorEnabled`.

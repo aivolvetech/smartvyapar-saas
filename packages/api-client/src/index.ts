@@ -4,6 +4,8 @@ import type {
   FeatureCatalogDto,
   HealthResponse,
   InvitationDto,
+  LicenseHistoryDto,
+  LicenseTypeDto,
   OnboardingRequestDto,
   OrganizationDto,
   PermissionSetDto,
@@ -18,11 +20,14 @@ import type {
   SubscriptionPlanDto,
   TenantContext,
   TenantLifecycleStatus,
+  TenantQuotaDto,
+  TenantSubscriptionOverviewDto,
   TenantSummary,
   TenantUserDto,
   UiMode,
   UpdateFeatureRequest,
   UpdateLicenseRequest,
+  UpgradeRequestDto,
   WarehouseDto
 } from '@sv/shared-types';
 
@@ -175,6 +180,61 @@ export function createApiClient(config: ApiClientConfig) {
       if (params?.offset) qs.set('offset', String(params.offset));
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return request<AuditLogDto[]>(`/platform/audit-logs${suffix}`);
-    }
+    },
+    listLicenseTypes: () => request<LicenseTypeDto[]>('/platform/license-types'),
+    createLicenseType: (payload: {
+      code: string;
+      name: string;
+      description?: string;
+      allowedModules: string[];
+      maxPermissions?: number;
+      apiAccess?: boolean;
+      desktopAccess?: boolean;
+      mobileAccess?: boolean;
+    }) => request<LicenseTypeDto>('/platform/license-types', 'POST', payload),
+    listPlatformSubscriptions: () =>
+      request<
+        Array<{
+          id: string;
+          tenant_id: string;
+          tenant_name: string;
+          plan_name: string;
+          status: string;
+          billing_cycle: string;
+          ends_at: string;
+        }>
+      >('/platform/subscriptions'),
+    renewSubscription: (tenantId: string, endsAt: string, reason: string) =>
+      request<{ ok: boolean }>(`/platform/subscriptions/${encodeURIComponent(tenantId)}/renew`, 'POST', {
+        endsAt,
+        reason
+      }),
+    changeSubscriptionPlan: (tenantId: string, planId: string, reason: string) =>
+      request<{ ok: boolean }>(
+        `/platform/subscriptions/${encodeURIComponent(tenantId)}/change-plan`,
+        'POST',
+        { planId, reason }
+      ),
+    listLicenseHistory: (tenantId: string) =>
+      request<LicenseHistoryDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/license-history`),
+    listPlatformQuotas: (tenantId: string) =>
+      request<TenantQuotaDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/quotas`),
+    listUpgradeRequests: () => request<UpgradeRequestDto[]>('/platform/upgrade-requests'),
+    getTenantSubscriptionOverview: (tenantId: string) =>
+      request<TenantSubscriptionOverviewDto>(`/tenants/${encodeURIComponent(tenantId)}/subscription`),
+    assignUserLicense: (
+      tenantId: string,
+      payload: { userId: string; licenseTypeId?: string; expiresAt?: string; reason?: string }
+    ) => request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/assign`, 'POST', payload),
+    revokeUserLicense: (tenantId: string, payload: { userId: string; reason?: string }) =>
+      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/revoke`, 'POST', payload),
+    transferUserLicense: (
+      tenantId: string,
+      payload: { fromUserId: string; toUserId: string; reason?: string }
+    ) => request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/transfer`, 'POST', payload),
+    submitUpgradeRequest: (
+      tenantId: string,
+      payload: { targetPlanId: string; requestedSeats: number; notes?: string }
+    ) => request<UpgradeRequestDto>(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, 'POST', payload)
   };
 }

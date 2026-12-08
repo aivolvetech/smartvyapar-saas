@@ -29,7 +29,8 @@
 
 ## Executed & Verified (Live Neon PostgreSQL 18 + Better Auth)
 - **Live PostgreSQL RLS & Role Tests (`tests/db-integration.test.mjs`)**: **6/6 passed** against Neon `smartvyapar-dev` using `sv_tenant_api` and `sv_platform_api`.
-- **Live Better Auth & Portal E2E Tests (`tests/e2e-flows.test.mjs`)**: **3/3 passed** (public sign-up disabled, valid login, `aal1` pre-MFA denial `403`, session revocation `401`).
+- **Live Better Auth & Portal E2E Tests (`tests/e2e-flows.test.mjs`)**: **4/4 passed** (public sign-up disabled, valid login, `aal1` pre-MFA denial `403`, live TOTP MFA `aal2` dashboard `200`, session revocation `401`).
+- **M05 License, Subscription & Entitlement Tests (`tests/m05-license-subscription.test.mjs`)**: Verified 8-condition `evaluateEntitlementAccess()`, `canAllocateQuota()`, `sv_tenant_api` blocked from modifying `subscription`/`license`, cross-tenant `license_assignment` blocked by RLS, and concurrent seat duplicate prevention.
 
 ## Remaining Pre-Production Gates
 - Full OWASP ASVS Level 2 external penetration test and live TOTP 2FA challenge verification via interactive `SUPER_ADMIN` login.

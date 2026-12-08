@@ -46,6 +46,10 @@ model Tenant {
   integrations        IntegrationConfiguration[]
   supportSessions     SupportSession[]
   onboardingJobs      OnboardingJob[]
+  licenseHistory      LicenseHistory[]
+  subscriptionHistory SubscriptionHistory[]
+  upgradeRequests     UpgradeRequest[]
+  quotaUsages         TenantQuotaUsage[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -112,21 +116,30 @@ model SubscriptionPlan {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   subscriptions     Subscription[]
   planFeatures      PlanFeature[]
+  previousHistory   SubscriptionHistory[] @relation("PreviousPlan")
+  newHistory        SubscriptionHistory[] @relation("NewPlan")
+  upgradeRequests   UpgradeRequest[]
 
   @@map("subscription_plan")
   @@schema("sv_control")
 }
 
 model Subscription {
-  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId  String           @map("tenant_id") @db.Uuid
-  planId    String           @map("plan_id") @db.Uuid
-  status    String
-  startsAt  DateTime         @map("starts_at") @db.Timestamptz(6)
-  endsAt    DateTime         @map("ends_at") @db.Timestamptz(6)
-  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  tenant    Tenant           @relation(fields: [tenantId], references: [id])
-  plan      SubscriptionPlan @relation(fields: [planId], references: [id])
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  planId       String                @map("plan_id") @db.Uuid
+  status       String
+  billingCycle String                @default("MONTHLY") @map("billing_cycle")
+  startsAt     DateTime              @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime              @map("ends_at") @db.Timestamptz(6)
+  graceEndsAt  DateTime?             @map("grace_ends_at") @db.Timestamptz(6)
+  cancelledAt  DateTime?             @map("cancelled_at") @db.Timestamptz(6)
+  autoRenew    Boolean               @default(true) @map("auto_renew")
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime              @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant       Tenant                @relation(fields: [tenantId], references: [id])
+  plan         SubscriptionPlan      @relation(fields: [planId], references: [id])
+  history      SubscriptionHistory[]
 
   @@unique([tenantId, id])
   @@map("subscription")
@@ -145,29 +158,124 @@ model PlatformOperator {
   @@schema("sv_control")
 }
 
+model LicenseType {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String              @unique
+  name                String
+  description         String              @default("")
+  allowedModules      String[]            @default([]) @map("allowed_modules")
+  maxPermissions      Int                 @default(100) @map("max_permissions")
+  defaultValidityDays Int                 @default(365) @map("default_validity_days")
+  userCapacity        Int                 @default(100) @map("user_capacity")
+  apiAccess           Boolean             @default(false) @map("api_access")
+  desktopAccess       Boolean             @default(false) @map("desktop_access")
+  mobileAccess        Boolean             @default(false) @map("mobile_access")
+  active              Boolean             @default(true)
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  licenses            License[]
+  assignments         LicenseAssignment[]
+  history             LicenseHistory[]
+
+  @@map("license_type")
+  @@schema("sv_control")
+}
+
 model License {
-  tenantId  String   @id @map("tenant_id") @db.Uuid
-  status    String
-  seats     Int
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  tenantId      String       @id @map("tenant_id") @db.Uuid
+  status        String
+  seats         Int
+  expiresAt     DateTime     @map("expires_at") @db.Timestamptz(6)
+  licenseTypeId String?      @map("license_type_id") @db.Uuid
+  tenant        Tenant       @relation(fields: [tenantId], references: [id])
+  licenseType   LicenseType? @relation(fields: [licenseTypeId], references: [id])
 
   @@map("license")
   @@schema("sv_control")
 }
 
 model LicenseAssignment {
-  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId   String           @map("tenant_id") @db.Uuid
-  userId     String           @map("user_id") @db.Uuid
-  status     String
-  assignedBy String           @map("assigned_by") @db.Uuid
-  assignedAt DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
-  revokedAt  DateTime?        @map("revoked_at") @db.Timestamptz(6)
-  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  status        String
+  licenseTypeId String?          @map("license_type_id") @db.Uuid
+  expiresAt     DateTime?        @map("expires_at") @db.Timestamptz(6)
+  assignedBy    String           @map("assigned_by") @db.Uuid
+  assignedAt    DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  revokedAt     DateTime?        @map("revoked_at") @db.Timestamptz(6)
+  membership    TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  licenseType   LicenseType?     @relation(fields: [licenseTypeId], references: [id])
 
   @@unique([tenantId, id])
   @@map("license_assignment")
+  @@schema("sv_control")
+}
+
+model LicenseHistory {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  userId        String?      @map("user_id") @db.Uuid
+  licenseTypeId String?      @map("license_type_id") @db.Uuid
+  action        String
+  actor         String       @db.Uuid
+  reason        String       @default("")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant        Tenant       @relation(fields: [tenantId], references: [id])
+  licenseType   LicenseType? @relation(fields: [licenseTypeId], references: [id])
+
+  @@map("license_history")
+  @@schema("sv_control")
+}
+
+model SubscriptionHistory {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  subscriptionId String            @map("subscription_id") @db.Uuid
+  action         String
+  previousPlanId String?           @map("previous_plan_id") @db.Uuid
+  newPlanId      String?           @map("new_plan_id") @db.Uuid
+  previousStatus String?           @map("previous_status")
+  newStatus      String            @map("new_status")
+  actor          String            @db.Uuid
+  reason         String            @default("")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant            @relation(fields: [tenantId], references: [id])
+  subscription   Subscription      @relation(fields: [subscriptionId], references: [id])
+  previousPlan   SubscriptionPlan? @relation("PreviousPlan", fields: [previousPlanId], references: [id])
+  newPlan        SubscriptionPlan? @relation("NewPlan", fields: [newPlanId], references: [id])
+
+  @@map("subscription_history")
+  @@schema("sv_control")
+}
+
+model UpgradeRequest {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  requestedBy    String           @map("requested_by") @db.Uuid
+  targetPlanId   String           @map("target_plan_id") @db.Uuid
+  requestedSeats Int              @map("requested_seats")
+  notes          String           @default("")
+  status         String           @default("PENDING")
+  reviewedBy     String?          @map("reviewed_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant           @relation(fields: [tenantId], references: [id])
+  targetPlan     SubscriptionPlan @relation(fields: [targetPlanId], references: [id])
+
+  @@map("upgrade_request")
+  @@schema("sv_control")
+}
+
+model TenantQuotaUsage {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  metricCode String   @map("metric_code")
+  usedCount  BigInt   @default(0) @map("used_count")
+  limitValue BigInt   @default(0) @map("limit_value")
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@id([tenantId, metricCode])
+  @@map("tenant_quota_usage")
   @@schema("sv_control")
 }
 

@@ -335,3 +335,99 @@ export function evaluateEffectiveAccess(input: EffectiveAccessInput): EffectiveA
 
   return 'ALLOW';
 }
+
+export type SubscriptionStatus =
+  | 'TRIAL'
+  | 'ACTIVE'
+  | 'GRACE_PERIOD'
+  | 'PAST_DUE'
+  | 'SUSPENDED'
+  | 'EXPIRED'
+  | 'CANCELLED';
+
+export interface EntitlementAccessInput extends EffectiveAccessInput {
+  subscription: {
+    tenantId: string;
+    status: SubscriptionStatus;
+    endsAt: string;
+    graceEndsAt?: string | null;
+  } | null;
+  userLicense: {
+    tenantId: string;
+    userId: string;
+    active: boolean;
+    expiresAt?: string | null;
+    allowedModules?: readonly string[];
+  } | null;
+  moduleCode?: string;
+  moduleImplemented: boolean;
+}
+
+export type EntitlementAccessDecision =
+  | EffectiveAccessDecision
+  | 'DENIED_SUBSCRIPTION'
+  | 'DENIED_USER_LICENSE'
+  | 'DENIED_MODULE_NOT_IN_LICENSE'
+  | 'DENIED_MODULE_UNIMPLEMENTED';
+
+/**
+ * Centralized 8-condition entitlement evaluator:
+ * 1. Active user
+ * 2. Active tenant membership
+ * 3. Valid tenant subscription (TRIAL/ACTIVE/GRACE_PERIOD within validity)
+ * 4. Valid user license assignment (active, non-expired, includes module)
+ * 5. Enabled tenant feature
+ * 6. Available product module (implementation_available = true)
+ * 7. Required user permissions
+ * 8. Authorized record & organizational scope
+ */
+export function evaluateEntitlementAccess(input: EntitlementAccessInput): EntitlementAccessDecision {
+  const now = input.now ?? Date.now();
+
+  if (!input.subscription || input.subscription.tenantId !== input.targetTenantId) {
+    return 'DENIED_SUBSCRIPTION';
+  }
+  const subStatus = input.subscription.status;
+  const subEnds = Date.parse(input.subscription.endsAt);
+  const graceEnds = input.subscription.graceEndsAt ? Date.parse(input.subscription.graceEndsAt) : NaN;
+  const subValid =
+    ((subStatus === 'ACTIVE' || subStatus === 'TRIAL') && Number.isFinite(subEnds) && subEnds > now) ||
+    (subStatus === 'GRACE_PERIOD' && Number.isFinite(graceEnds) && graceEnds > now);
+  if (!subValid) {
+    return 'DENIED_SUBSCRIPTION';
+  }
+
+  const ul = input.userLicense;
+  if (
+    !ul ||
+    !ul.active ||
+    ul.tenantId !== input.targetTenantId ||
+    ul.userId !== input.identity?.id ||
+    (ul.expiresAt && (!Number.isFinite(Date.parse(ul.expiresAt)) || Date.parse(ul.expiresAt) <= now))
+  ) {
+    return 'DENIED_USER_LICENSE';
+  }
+
+  if (input.moduleCode && ul.allowedModules && !ul.allowedModules.includes(input.moduleCode)) {
+    return 'DENIED_MODULE_NOT_IN_LICENSE';
+  }
+
+  if (!input.moduleImplemented) {
+    return 'DENIED_MODULE_UNIMPLEMENTED';
+  }
+
+  return evaluateEffectiveAccess(input);
+}
+
+/**
+ * Atomic quota enforcement check.
+ */
+export function canAllocateQuota(usedCount: number, limitValue: number, delta = 1): boolean {
+  if (!Number.isInteger(usedCount) || !Number.isInteger(limitValue) || !Number.isInteger(delta)) {
+    return false;
+  }
+  if (usedCount < 0 || limitValue < 0 || delta < 0) {
+    return false;
+  }
+  return usedCount + delta <= limitValue;
+}

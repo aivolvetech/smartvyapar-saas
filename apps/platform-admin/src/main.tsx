@@ -6,12 +6,14 @@ import {
   resolveBranding,
   type AuditLogDto,
   type FeatureCatalogDto,
+  type LicenseTypeDto,
   type PlatformDashboardDto,
   type PlatformOperatorDto,
   type PlatformTenantDetailDto,
   type PlatformTenantSummary,
   type SubscriptionPlanDto,
-  type TenantLifecycleStatus
+  type TenantLifecycleStatus,
+  type UpgradeRequestDto
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { OnboardingWizard } from './OnboardingWizard.js';
@@ -72,6 +74,19 @@ function PlatformAdminApp() {
   const [selectedTenant, setSelectedTenant] = useState<PlatformTenantDetailDto | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [plans, setPlans] = useState<SubscriptionPlanDto[]>([]);
+  const [licenseTypes, setLicenseTypes] = useState<LicenseTypeDto[]>([]);
+  const [subscriptions, setSubscriptions] = useState<
+    Array<{
+      id: string;
+      tenant_id: string;
+      tenant_name: string;
+      plan_name: string;
+      status: string;
+      billing_cycle: string;
+      ends_at: string;
+    }>
+  >([]);
+  const [upgradeRequests, setUpgradeRequests] = useState<UpgradeRequestDto[]>([]);
   const [features, setFeatures] = useState<FeatureCatalogDto[]>([]);
   const [operators, setOperators] = useState<PlatformOperatorDto[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
@@ -123,13 +138,16 @@ function PlatformAdminApp() {
     setError('');
     setUnauthorized(false);
     try {
-      const [dash, tList, pList, fList, oList, aList] = await Promise.all([
+      const [dash, tList, pList, fList, oList, aList, ltList, subList, uqList] = await Promise.all([
         api.getPlatformDashboard(),
         api.listPlatformTenants(),
         api.listSubscriptionPlans(),
         api.listFeatureCatalog(),
         api.listPlatformOperators(),
-        api.listPlatformAuditLogs({ q: auditSearch })
+        api.listPlatformAuditLogs({ q: auditSearch }),
+        api.listLicenseTypes(),
+        api.listPlatformSubscriptions(),
+        api.listUpgradeRequests()
       ]);
       setDashboard(dash);
       setTenants(tList);
@@ -137,6 +155,9 @@ function PlatformAdminApp() {
       setFeatures(fList);
       setOperators(oList);
       setAuditLogs(aList);
+      setLicenseTypes(ltList);
+      setSubscriptions(subList);
+      setUpgradeRequests(uqList);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Request failed';
       if (msg.includes('Access denied')) {
@@ -459,10 +480,77 @@ function PlatformAdminApp() {
               </>
             )}
 
-            {(section === 'subscriptions' || section === 'licenses' || section === 'usage') && (
+            {section === 'subscriptions' && (
+              <div className="panel scroll">
+                <h1>Subscriptions ({subscriptions.length})</h1>
+                <table>
+                  <thead><tr><th>Tenant</th><th>Plan</th><th>Cycle</th><th>Status</th><th>Ends</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {subscriptions.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.tenant_name}</td>
+                        <td>{s.plan_name}</td>
+                        <td>{s.billing_cycle}</td>
+                        <td>{s.status}</td>
+                        <td>{s.ends_at}</td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void run(async () => {
+                                await api.renewSubscription(
+                                  s.tenant_id,
+                                  new Date(Date.now() + 365 * 86400_000).toISOString(),
+                                  'Platform admin annual renewal'
+                                );
+                                await loadControlPlane();
+                              })
+                            }
+                          >
+                            Renew +1y
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <h2>Client Upgrade Requests ({upgradeRequests.length})</h2>
+                <table>
+                  <thead><tr><th>Tenant</th><th>Seats</th><th>Status</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    {upgradeRequests.map((uq) => (
+                      <tr key={uq.id}>
+                        <td>{uq.tenant_id}</td>
+                        <td>{uq.requested_seats}</td>
+                        <td>{uq.status}</td>
+                        <td>{uq.notes || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {(section === 'licenses' || section === 'usage') && (
               <div className="panel scroll">
                 <h1>{NAV_ITEMS.find((i) => i.id === section)?.label}</h1>
-                <p>Active license utilization across provisioned organizations.</p>
+                <h2>Configurable License Types ({licenseTypes.length})</h2>
+                <table>
+                  <thead><tr><th>Code</th><th>Name</th><th>Modules</th><th>API</th><th>Desktop</th><th>Mobile</th></tr></thead>
+                  <tbody>
+                    {licenseTypes.map((lt) => (
+                      <tr key={lt.id}>
+                        <td>{lt.code}</td>
+                        <td>{lt.name}</td>
+                        <td>{lt.allowed_modules.join(', ')}</td>
+                        <td>{lt.api_access ? 'Yes' : 'No'}</td>
+                        <td>{lt.desktop_access ? 'Yes' : 'No'}</td>
+                        <td>{lt.mobile_access ? 'Yes' : 'No'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <h2>Tenant Seat Capacity</h2>
                 <table>
                   <thead><tr><th>Organization</th><th>Status</th><th>Assigned</th><th>Purchased</th><th>Expires</th></tr></thead>
                   <tbody>

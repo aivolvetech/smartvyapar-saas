@@ -294,3 +294,72 @@ export interface OnboardingRequestDto {
   initialOrgLegalName: string;
   adminEmail: string;
 }
+
+export interface LicenseTypeDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  allowed_modules: string[];
+  max_permissions: number;
+  default_validity_days: number;
+  user_capacity: number;
+  api_access: boolean;
+  desktop_access: boolean;
+  mobile_access: boolean;
+  active: boolean;
+}
+
+export interface LicenseHistoryDto {
+  id: string;
+  tenant_id: string;
+  user_id: string | null;
+  license_type_id: string | null;
+  action: string;
+  actor: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface TenantQuotaDto {
+  tenant_id: string;
+  metric_code: string;
+  used_count: string;
+  limit_value: string;
+  updated_at: string;
+}
+
+export interface UpgradeRequestDto {
+  id: string;
+  tenant_id: string;
+  requested_by: string;
+  target_plan_id: string;
+  requested_seats: number;
+  notes: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  created_at: string;
+}
+
+export interface TenantSubscriptionOverviewDto {
+  subscription: {
+    id: string;
+    plan_id: string;
+    plan_name: string;
+    status: string;
+    billing_cycle: string;
+    starts_at: string;
+    ends_at: string;
+    grace_ends_at: string | null;
+  } | null;
+  license: {
+    status: LicenseStatus;
+    seats: number;
+    assigned: number;
+    available: number;
+    expires_at: string;
+  } | null;
+  licenseTypes: LicenseTypeDto[];
+  enabledFeatures: string[];
+  quotas: TenantQuotaDto[];
+  upgradeRequests: UpgradeRequestDto[];
+}

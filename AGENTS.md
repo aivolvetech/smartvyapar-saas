@@ -18,6 +18,7 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
   - Platform operators must not have unrestricted tenant impersonation; support access must be time-limited, reason-logged, and metadata-scoped.
   - Use transaction-local GUCs (`set_config(..., true)`) inside explicit `BEGIN ... COMMIT` blocks.
 - **No arbitrary code/SQL**: Never execute tenant-supplied SQL, `eval`, `Function`, or dynamic server-side scripts.
+- **Commercial Boundaries**: Client administrators must never directly modify `sv_control.subscription` or `sv_control.license` capacity; use `upgrade_request`.
 - **Identity & Auth**: Never auto-link external identities by email alone; never bypass invitation-only registration; use `better-auth` / `jose` rather than custom crypto/auth protocols.
 - **MFA enforcement**: Platform operators and tenant admins must enforce MFA (`aal2`) for administrative actions.
 - **OWASP ASVS Level 2** is the minimum verification target.
