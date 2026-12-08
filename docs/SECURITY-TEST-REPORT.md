@@ -20,7 +20,10 @@
    - Verified `canPlatformRole()` mandatory `aal2` MFA and granular operator role matrix (`SUPER_ADMIN`, `BILLING_ADMIN`, `READ_ONLY`).
    - Verified `isValidTenantTransition()` lifecycle state machine and terminal `ARCHIVED` state protection.
    - Verified `004_m04_platform_control_center.sql` 27-feature catalog, `SECURITY DEFINER` `SET search_path = pg_catalog`, `FORCE ROW LEVEL SECURITY`, and zero `sv_data` SELECT grants for `sv_platform_api`.
-8. **Secret Scanning (`npm run security:secrets`)**:
+8. **M04.1 Migration Tracking & Better Auth Cookie/MFA Tests (`tests/m04-1-verification.test.mjs`)**:
+   - Verified `000`–`004` strict migration ordering and duplicate-prefix rejection.
+   - Verified `BetterAuthIdentityProvider` rejects unverified emails (`emailVerified: false`), forwards `Cookie` headers properly, and extracts `aal2` when `twoFactorEnabled: true`.
+9. **Secret Scanning (`npm run security:secrets`)**:
    - Verified 0 committed secrets and 0 non-example `.env` files.
 
 ## Blocked / Not Yet Executed (External Dependencies Unavailable)

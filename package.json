@@ -19,6 +19,8 @@
     "format": "prettier --write .",
     "test": "node --test tests/*.test.mjs && npm run test --workspaces --if-present",
     "test:db": "node --test tests/db-integration.test.mjs",
+    "db:bootstrap": "node scripts/db-bootstrap.mjs",
+    "db:migrate": "node scripts/db-migrate.mjs",
     "seed:dev": "node scripts/seed-dev.mjs",
     "security:secrets": "node scripts/scan-secrets.mjs"
   },

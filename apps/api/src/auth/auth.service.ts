@@ -48,8 +48,8 @@ export class AuthService {
     }
 
     // Support HTTP-only Better Auth cookie sessions forwarded via Cookie header
-    if (this.provider.providerName === 'better_auth' && req.headers.cookie) {
-      return this.provider.verifyBearerToken(req.headers.cookie);
+    if (this.provider instanceof BetterAuthIdentityProvider && req.headers.cookie) {
+      return this.provider.verifyCookieHeader(req.headers.cookie);
     }
 
     throw new UnauthorizedException();

@@ -12,6 +12,7 @@ interface BetterAuthSessionResponse {
   user?: {
     id?: unknown;
     email?: unknown;
+    emailVerified?: unknown;
     twoFactorEnabled?: unknown;
     banned?: unknown;
   };
@@ -33,7 +34,15 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
     return Boolean(this.baseUrl);
   }
 
+  async verifyCookieHeader(cookieHeader: string): Promise<AuthenticatedIdentity> {
+    return this.verifyWithHeaders({ Cookie: cookieHeader });
+  }
+
   async verifyBearerToken(token: string): Promise<AuthenticatedIdentity> {
+    return this.verifyWithHeaders({ Authorization: `Bearer ${token}` });
+  }
+
+  private async verifyWithHeaders(headers: Record<string, string>): Promise<AuthenticatedIdentity> {
     if (!this.baseUrl) {
       throw new ServiceUnavailableException('Better Auth provider is not configured');
     }
@@ -41,9 +50,7 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
     let response: Response;
     try {
       response = await fetch(new URL('/api/auth/get-session', this.baseUrl), {
-        headers: {
-          Authorization: `Bearer ${token}`
-        },
+        headers,
         signal: AbortSignal.timeout(5000)
       });
     } catch {
@@ -58,10 +65,12 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
       const payload = (await response.json()) as BetterAuthSessionResponse | null;
       const userId = payload?.user?.id;
       const banned = payload?.user?.banned === true;
+      const emailVerified = payload?.user?.emailVerified !== false;
       const expiresAt = payload?.session?.expiresAt;
 
       if (
         banned ||
+        !emailVerified ||
         typeof userId !== 'string' ||
         !uuidSchema.safeParse(userId).success ||
         (typeof expiresAt === 'string' && Date.parse(expiresAt) <= Date.now())

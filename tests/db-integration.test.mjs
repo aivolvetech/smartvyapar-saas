@@ -93,3 +93,38 @@ test('live PostgreSQL: concurrent number sequence allocation produces unique num
     await tenantPool.end();
   }
 });
+
+test('live PostgreSQL: cross-tenant UPDATE and DELETE are blocked by RLS', { skip: skipReason }, async () => {
+  const tenantPool = new pg.Pool({ connectionString: process.env.TENANT_DATABASE_URL });
+  try {
+    const upd = await withTenantScope(tenantPool, USER_ALPHA, TENANT_A, async (client) => {
+      return (
+        await client.query(
+          `UPDATE sv_data.organization SET name = 'Hijacked' WHERE tenant_id = $1`,
+          [TENANT_B]
+        )
+      ).rowCount;
+    });
+    assert.equal(upd, 0);
+
+    const del = await withTenantScope(tenantPool, USER_ALPHA, TENANT_A, async (client) => {
+      return (
+        await client.query(`DELETE FROM sv_data.organization WHERE tenant_id = $1`, [TENANT_B])
+      ).rowCount;
+    });
+    assert.equal(del, 0);
+  } finally {
+    await tenantPool.end();
+  }
+});
+
+test('live PostgreSQL: runtime roles cannot modify audit logs or alter schema', { skip: skipReason }, async () => {
+  const platformPool = new pg.Pool({ connectionString: process.env.PLATFORM_DATABASE_URL });
+  const tenantPool = new pg.Pool({ connectionString: process.env.TENANT_DATABASE_URL });
+  try {
+    await assert.rejects(() => platformPool.query(`DELETE FROM sv_control.audit`));
+    await assert.rejects(() => tenantPool.query(`ALTER TABLE sv_data.organization ADD COLUMN x text`));
+  } finally {
+    await Promise.all([platformPool.end(), tenantPool.end()]);
+  }
+});

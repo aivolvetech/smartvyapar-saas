@@ -1,10 +1,12 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 04 — Platform Super Admin Control Center (`v0.1.0`)
+- **Milestone**: 04.1 — Live Database Integration & Functional Verification (**BLOCKED** on DB infra)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
+- Reusable idempotent migration runner (`scripts/db-migrate.mjs`) with `sv_control.schema_migrations` checksum tracking, bootstrap runner (`scripts/db-bootstrap.mjs`), and disposable Docker PostgreSQL compose (`infrastructure/docker-compose.db.yml`).
+- Fixed `BetterAuthIdentityProvider` HTTP-only cookie forwarding and `emailVerified` enforcement.
 - Better Auth server (`better-auth` + `twoFactor` plugin) mounted at `/api/auth/*`, plus `jose`-powered `OidcJwtIdentityProvider` and optional `SupabaseIdentityProvider`.
 - Platform Control Center (`PlatformController`, `PlatformGovernanceController`, 12-section `apps/platform-admin` UI, and 7-step atomic idempotent Onboarding Wizard).
 - 27-feature commercial catalog with dependency checks, 4 subscription plans (`Starter`, `Professional`, `Enterprise`, `Custom`), 6 granular platform operator roles, validated tenant lifecycle transitions, and time-limited metadata-only support sessions.
