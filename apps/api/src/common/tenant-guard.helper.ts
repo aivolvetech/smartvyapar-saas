@@ -14,37 +14,69 @@ export interface VerifiedTenantContext {
   userId: string;
   role: TenantRole;
   grants: string[];
+  effectivePermissions: string[];
   licenseStatus: 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';
   subscriptionStatus: SubscriptionStatus;
   licenseTypeId: string;
   licenseTypeCode: string;
   isReadOnly: boolean;
   allowedModules: string[];
+  allowedOrganizations: string[];
   allowedBranches: string[];
   allowedWarehouses: string[];
 }
 
-export interface VerifyTenantContextOptions {
-  write?: boolean;
-  admin?: boolean;
-  requiredPermission?: string;
-  featureCode?: string;
-  moduleCode?: string;
-  requireModuleImplemented?: boolean;
+export interface ScopeEnforcementOptions {
   channel?: ClientChannel;
   declaredChannel?: string;
+  targetOrganizationId?: string | null;
   targetBranchId?: string | null;
   targetWarehouseId?: string | null;
   targetField?: { objectName: string; fieldName: string; mode: 'READ' | 'EDIT' } | null;
-  recoveryMode?: 'SUBSCRIPTION_RECOVERY';
 }
+
+/**
+ * Explicit server-defined access policy union.
+ * Omits ALL fallback/default values: every protected tenant endpoint MUST declare
+ * its explicit policy category, requiredPermission, write flag, and (for commercial routes)
+ * featureCode and moduleCode.
+ */
+export type TenantEndpointPolicy =
+  | ({
+      category: 'CORE_TENANT';
+      requiredPermission: string;
+      write: boolean;
+      admin: false;
+    } & ScopeEnforcementOptions)
+  | ({
+      category: 'CORE_ADMIN';
+      requiredPermission: string;
+      write: boolean;
+      admin: true;
+    } & ScopeEnforcementOptions)
+  | ({
+      category: 'COMMERCIAL_MODULE';
+      requiredPermission: string;
+      featureCode: string;
+      moduleCode: string;
+      requireModuleImplemented: boolean;
+      write: boolean;
+      admin: boolean;
+    } & ScopeEnforcementOptions)
+  | {
+      category: 'SUBSCRIPTION_RECOVERY';
+      requiredPermission: 'admin.subscription';
+      write: true;
+      admin: true;
+      declaredChannel?: string;
+    };
 
 const VALID_CHANNELS = new Set<string>(['WEB', 'API', 'DESKTOP', 'MOBILE']);
 
 /**
- * Extracts informational channel hint from request headers.
- * NEVER trusted to grant or elevate permissions — only used to enforce channel restrictions
- * when a client explicitly identifies as API / DESKTOP / MOBILE.
+ * Extracts optional self-declared channel hint from request headers.
+ * NEVER trusted as authentication or authorization evidence — can only enforce
+ * stricter channel restrictions (API/DESKTOP/MOBILE), never grant or elevate access.
  */
 export function extractDeclaredChannel(req: Request): string | undefined {
   const raw = req.headers['x-sv-client-channel'];
@@ -81,7 +113,9 @@ function decisionMessage(decision: EntitlementAccessDecision): string {
     case 'DENIED_FEATURE':
       return 'Required commercial feature entitlement is not enabled for tenant';
     case 'DENIED_PERMISSION':
-      return 'Insufficient role or profile permission';
+      return 'Insufficient role, profile, or permission-set permission';
+    case 'DENIED_ORGANIZATION_SCOPE':
+      return 'User is not authorized for the target organization';
     case 'DENIED_BRANCH_SCOPE':
       return 'User is not authorized for the target branch';
     case 'DENIED_WAREHOUSE_SCOPE':
@@ -94,18 +128,20 @@ function decisionMessage(decision: EntitlementAccessDecision): string {
 }
 
 /**
- * Centralized fail-closed server-side enforcement across every protected tenant operation:
- * active user, active membership, valid tenant lifecycle, valid subscription,
- * active non-expired user license + active license type + channel/module/read-only/maxPermissions caps,
- * feature entitlement, object/field permissions, branch/warehouse scope, and MFA (aal2) for admin actions.
+ * Centralized fail-closed server-side enforcement across every protected tenant operation.
+ * Zero permission fabrication: requires explicit endpoint policy and evaluates real DB grants
+ * from membership, profile_permission, and permission_set_permission.
  */
 export async function verifyTenantContext(
   client: PoolClient,
   identity: AuthenticatedIdentity,
   tenantId: string,
-  options: VerifyTenantContextOptions = {}
+  policy: TenantEndpointPolicy
 ): Promise<VerifiedTenantContext> {
-  if (options.declaredChannel && !VALID_CHANNELS.has(options.declaredChannel)) {
+  if (!policy.requiredPermission) {
+    throw new ForbiddenException('Explicit endpoint permission policy required');
+  }
+  if (policy.declaredChannel && !VALID_CHANNELS.has(policy.declaredChannel)) {
     throw new ForbiddenException('Unsupported client channel');
   }
 
@@ -187,41 +223,7 @@ export async function verifyTenantContext(
     throw new ForbiddenException(decisionMessage('DENIED_MEMBERSHIP'));
   }
 
-  // Narrowly scoped administrative recovery exception (e.g., submitting an upgrade request
-  // when a subscription expired or entered past_due). Never allowed on ARCHIVED/SUSPENDED tenants
-  // or CANCELLED subscriptions, and requires active MFA-verified OWNER/ADMIN.
-  if (options.recoveryMode === 'SUBSCRIPTION_RECOVERY') {
-    if (row.tenant_status === 'ARCHIVED' || row.tenant_status === 'SUSPENDED') {
-      throw new ForbiddenException(decisionMessage('DENIED_TENANT_INACTIVE'));
-    }
-    if (row.sub_status === 'CANCELLED' || row.sub_status === 'SUSPENDED') {
-      throw new ForbiddenException(decisionMessage('DENIED_SUBSCRIPTION'));
-    }
-    const adminAllowed = canTenantAdmin(
-      identity,
-      { tenantId, userId: identity.id, active: row.active, role: row.role },
-      tenantId
-    );
-    if (!adminAllowed) {
-      throw new ForbiddenException('Tenant administrator MFA (aal2) required');
-    }
-    return {
-      tenantId,
-      userId: identity.id,
-      role: row.role,
-      grants: row.grants,
-      licenseStatus: row.license_status ?? 'READ_ONLY',
-      subscriptionStatus: row.sub_status ?? 'EXPIRED',
-      licenseTypeId: row.license_type_id ?? '',
-      licenseTypeCode: row.license_type_code ?? 'recovery',
-      isReadOnly: true,
-      allowedModules: row.allowed_modules ?? [],
-      allowedBranches: [],
-      allowedWarehouses: []
-    };
-  }
-
-  // Load user's profile permissions, field policies, and branch/warehouse scope inside sv_tenant_api RLS
+  // Load real profile, permission-set, and field permissions (NEVER fabricate grants)
   const accessRow = (
     await client.query<{ profile_id: string | null }>(
       `SELECT profile_id FROM sv_data.user_access_assignment
@@ -241,7 +243,7 @@ export async function verifyTenantContext(
       )
     ).rows.map((r) => r.permission_code);
 
-    if (options.targetField) {
+    if (policy.category !== 'SUBSCRIPTION_RECOVERY' && policy.targetField) {
       fieldPolicies = (
         await client.query<{
           objectName: string;
@@ -253,31 +255,117 @@ export async function verifyTenantContext(
                   can_read AS "canRead", can_edit AS "canEdit"
            FROM sv_data.field_permission
            WHERE tenant_id = $1 AND profile_id = $2 AND object_name = $3`,
-          [tenantId, accessRow.profile_id, options.targetField.objectName]
+          [tenantId, accessRow.profile_id, policy.targetField.objectName]
         )
       ).rows;
     }
   }
 
-  const allowedBranches = (
-    await client.query<{ branch_id: string }>(
-      `SELECT branch_id FROM sv_data.user_branch_assignment
-       WHERE tenant_id = $1 AND user_id = $2 AND active = true`,
+  const permissionSetGrants = (
+    await client.query<{ permission_code: string }>(
+      `SELECT DISTINCT psp.permission_code
+       FROM sv_data.permission_set_assignment psa
+       JOIN sv_data.permission_set_permission psp
+         ON psp.tenant_id = psa.tenant_id AND psp.permission_set_id = psa.permission_set_id
+       WHERE psa.tenant_id = $1 AND psa.user_id = $2 AND psp.allowed = true`,
       [tenantId, identity.id]
     )
-  ).rows.map((r) => r.branch_id);
+  ).rows.map((r) => r.permission_code);
 
-  const allowedWarehouses = (
-    await client.query<{ warehouse_id: string }>(
-      `SELECT warehouse_id FROM sv_data.user_warehouse_assignment
-       WHERE tenant_id = $1 AND user_id = $2 AND active = true`,
+  const effectiveProfileAndRoleGrants = Array.from(new Set([...profilePermissions, ...row.grants]));
+  const effectivePermissions = Array.from(
+    new Set([...effectiveProfileAndRoleGrants, ...permissionSetGrants])
+  );
+
+  // Narrowly scoped administrative recovery exception: ONLY POST /upgrade-requests
+  if (policy.category === 'SUBSCRIPTION_RECOVERY') {
+    if (row.tenant_status === 'ARCHIVED' || row.tenant_status === 'SUSPENDED') {
+      throw new ForbiddenException(decisionMessage('DENIED_TENANT_INACTIVE'));
+    }
+    if (row.sub_status === 'CANCELLED' || row.sub_status === 'SUSPENDED') {
+      throw new ForbiddenException(decisionMessage('DENIED_SUBSCRIPTION'));
+    }
+    const adminAllowed = canTenantAdmin(
+      identity,
+      { tenantId, userId: identity.id, active: row.active, role: row.role },
+      tenantId
+    );
+    if (!adminAllowed) {
+      throw new ForbiddenException('Tenant administrator MFA (aal2) required');
+    }
+    if (!effectivePermissions.includes(policy.requiredPermission)) {
+      throw new ForbiddenException(decisionMessage('DENIED_PERMISSION'));
+    }
+    return {
+      tenantId,
+      userId: identity.id,
+      role: row.role,
+      grants: row.grants,
+      effectivePermissions,
+      licenseStatus: row.license_status ?? 'READ_ONLY',
+      subscriptionStatus: row.sub_status ?? 'EXPIRED',
+      licenseTypeId: row.license_type_id ?? '',
+      licenseTypeCode: row.license_type_code ?? 'recovery',
+      isReadOnly: true,
+      allowedModules: row.allowed_modules ?? [],
+      allowedOrganizations: [],
+      allowedBranches: [],
+      allowedWarehouses: []
+    };
+  }
+
+  // Organizational, branch, and warehouse scope resolution
+  const activeOrgIds = (
+    await client.query<{ id: string }>(
+      `SELECT id FROM sv_data.organization WHERE tenant_id = $1 AND active = true`,
+      [tenantId]
+    )
+  ).rows.map((r) => r.id);
+
+  const assignedBranches = (
+    await client.query<{ branch_id: string; organization_id: string }>(
+      `SELECT uba.branch_id, b.organization_id
+       FROM sv_data.user_branch_assignment uba
+       JOIN sv_data.branch b ON b.tenant_id = uba.tenant_id AND b.id = uba.branch_id
+       WHERE uba.tenant_id = $1 AND uba.user_id = $2 AND uba.active = true AND b.active = true`,
       [tenantId, identity.id]
     )
-  ).rows.map((r) => r.warehouse_id);
+  ).rows;
 
+  const assignedWarehouses = (
+    await client.query<{ warehouse_id: string; organization_id: string }>(
+      `SELECT uwa.warehouse_id, w.organization_id
+       FROM sv_data.user_warehouse_assignment uwa
+       JOIN sv_data.warehouse w ON w.tenant_id = uwa.tenant_id AND w.id = uwa.warehouse_id
+       WHERE uwa.tenant_id = $1 AND uwa.user_id = $2 AND uwa.active = true AND w.active = true`,
+      [tenantId, identity.id]
+    )
+  ).rows;
+
+  const allowedBranches = assignedBranches.map((b) => b.branch_id);
+  const allowedWarehouses = assignedWarehouses.map((w) => w.warehouse_id);
+
+  // Admins access all active tenant organizations; operators are scoped by assigned branches/warehouses if any are defined,
+  // or active tenant orgs only when organization-unrestricted reads apply (explicit targetOrganizationId still checked against active orgs).
+  let allowedOrganizations: string[];
+  if (row.role === 'OWNER' || row.role === 'ADMIN') {
+    allowedOrganizations = activeOrgIds;
+  } else {
+    const scopedOrgIds = new Set([
+      ...assignedBranches.map((b) => b.organization_id),
+      ...assignedWarehouses.map((w) => w.organization_id)
+    ]);
+    allowedOrganizations = scopedOrgIds.size > 0 ? Array.from(scopedOrgIds) : activeOrgIds;
+  }
+
+  // Feature & module evaluation: COMMERCIAL_MODULE evaluates real catalog & entitlement rows;
+  // CORE_ADMIN and CORE_TENANT evaluate core administration/workspace permissions independently from commercial modules.
   let featureEnabled = true;
   let moduleImplemented = true;
-  if (options.featureCode) {
+  let moduleCode: string | undefined;
+
+  if (policy.category === 'COMMERCIAL_MODULE') {
+    moduleCode = policy.moduleCode;
     const feat = (
       await client.query<{
         enabled: boolean | null;
@@ -289,27 +377,20 @@ export async function verifyTenantContext(
          LEFT JOIN sv_control.entitlement e
            ON e.tenant_id = $1 AND e.feature_code = fc.code
          WHERE fc.code = $2`,
-        [tenantId, options.featureCode]
+        [tenantId, policy.featureCode]
       )
     ).rows[0];
     featureEnabled =
       Boolean(feat?.enabled) &&
       (!feat?.expires_at || Date.parse(feat.expires_at) > Date.now());
-    moduleImplemented = options.requireModuleImplemented ? Boolean(feat?.implementation_available) : true;
+    moduleImplemented = policy.requireModuleImplemented
+      ? Boolean(feat?.implementation_available)
+      : true;
   }
 
-  const combinedPermissions = Array.from(new Set([...profilePermissions, ...row.grants]));
-  const requiredPermission =
-    options.requiredPermission ?? combinedPermissions[0] ?? 'core.tenant.access';
-  const effectiveGrants =
-    options.requiredPermission || combinedPermissions.length > 0
-      ? combinedPermissions
-      : ['core.tenant.access'];
-
-  // Effective channel: server route requirement takes precedence; declared channel can only tighten, never loosen.
-  let effectiveChannel: ClientChannel | undefined = options.channel;
-  if (!effectiveChannel && options.declaredChannel && options.declaredChannel !== 'WEB') {
-    effectiveChannel = options.declaredChannel as ClientChannel;
+  let effectiveChannel: ClientChannel | undefined = policy.channel;
+  if (!effectiveChannel && policy.declaredChannel && policy.declaredChannel !== 'WEB') {
+    effectiveChannel = policy.declaredChannel as ClientChannel;
   }
 
   const tenantActive = row.tenant_status === 'ACTIVE' || row.tenant_status === 'TRIAL';
@@ -367,38 +448,39 @@ export async function verifyTenantContext(
         }
       : null,
     channel: effectiveChannel,
-    moduleCode: options.moduleCode,
+    moduleCode,
     moduleImplemented,
     feature: { tenantId, enabled: featureEnabled },
     targetTenantId: tenantId,
-    profilePermissions: effectiveGrants,
-    permissionSetGrants: [],
-    requiredPermission,
-    write: options.write,
+    profilePermissions: effectiveProfileAndRoleGrants,
+    permissionSetGrants,
+    requiredPermission: policy.requiredPermission,
+    write: policy.write,
+    allowedOrganizations,
+    targetOrganizationId: policy.targetOrganizationId,
     allowedBranches,
-    targetBranchId: options.targetBranchId,
+    targetBranchId: policy.targetBranchId,
     allowedWarehouses,
-    targetWarehouseId: options.targetWarehouseId,
+    targetWarehouseId: policy.targetWarehouseId,
     fieldPolicies,
-    targetField: options.targetField
+    targetField: policy.targetField
   });
 
   if (decision !== 'ALLOW') {
     throw new ForbiddenException(decisionMessage(decision));
   }
 
-  // Enforce declared non-WEB channel restriction even when server route also required another check
-  if (options.declaredChannel === 'API' && !row.api_access) {
+  if (policy.declaredChannel === 'API' && !row.api_access) {
     throw new ForbiddenException(decisionMessage('DENIED_CHANNEL_ACCESS'));
   }
-  if (options.declaredChannel === 'DESKTOP' && !row.desktop_access) {
+  if (policy.declaredChannel === 'DESKTOP' && !row.desktop_access) {
     throw new ForbiddenException(decisionMessage('DENIED_CHANNEL_ACCESS'));
   }
-  if (options.declaredChannel === 'MOBILE' && !row.mobile_access) {
+  if (policy.declaredChannel === 'MOBILE' && !row.mobile_access) {
     throw new ForbiddenException(decisionMessage('DENIED_CHANNEL_ACCESS'));
   }
 
-  if (options.admin) {
+  if (policy.admin) {
     const adminAllowed = canTenantAdmin(
       identity,
       {
@@ -419,12 +501,14 @@ export async function verifyTenantContext(
     userId: identity.id,
     role: row.role,
     grants: row.grants,
+    effectivePermissions,
     licenseStatus: row.license_status!,
     subscriptionStatus: row.sub_status!,
     licenseTypeId: row.license_type_id!,
     licenseTypeCode: row.license_type_code!,
     isReadOnly: row.is_read_only === true || row.license_status === 'READ_ONLY',
     allowedModules: row.allowed_modules ?? [],
+    allowedOrganizations,
     allowedBranches,
     allowedWarehouses
   };

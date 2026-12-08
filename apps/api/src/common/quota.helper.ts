@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
 export type QuotaMetricCode =
@@ -27,15 +27,41 @@ export const RESERVED_QUOTA_METRICS: readonly QuotaMetricCode[] = [
   'automation_executions'
 ];
 
+function mapQuotaError(error: unknown, metricCode: QuotaMetricCode): never {
+  const message = error instanceof Error ? error.message : '';
+  if (message.startsWith('QUOTA_EXCEEDED:')) {
+    const [, metric, used, limit] = message.split(':');
+    throw new ConflictException(
+      `Tenant quota exceeded for ${metric ?? metricCode} (${used ?? '?'} / ${limit ?? '?'})`
+    );
+  }
+  if (message.startsWith('RESERVED_QUOTA_METRIC:')) {
+    throw new BadRequestException(`Quota metric is reserved for future modules: ${metricCode}`);
+  }
+  if (message.startsWith('INVALID_QUOTA_METRIC:') || message.startsWith('INVALID_QUOTA_DELTA:')) {
+    throw new BadRequestException(`Invalid quota adjustment for ${metricCode}`);
+  }
+  if (
+    message.startsWith('TENANT_CONTEXT_REQUIRED') ||
+    message.startsWith('ACTIVE_USER_REQUIRED') ||
+    message.startsWith('TENANT_ADMIN_MEMBERSHIP_REQUIRED') ||
+    message.startsWith('ACTIVE_TENANT_SUBSCRIPTION_REQUIRED') ||
+    message.startsWith('UNAUTHORIZED_NEGATIVE_QUOTA_ADJUSTMENT')
+  ) {
+    throw new ForbiddenException('Unauthorized tenant quota mutation');
+  }
+  throw error;
+}
+
 /**
- * Atomically checks and consumes (or releases when delta < 0) tenant quota inside an open transaction
- * via sv_control.consume_tenant_quota (row-level FOR UPDATE lock + fail-closed limit enforcement).
+ * Atomically checks and consumes (or releases when delta = -1 after resource revocation/deactivation)
+ * tenant quota inside an open transaction via sv_control.consume_tenant_quota.
  */
 export async function assertAndConsumeQuota(
   client: PoolClient,
   tenantId: string,
   metricCode: QuotaMetricCode,
-  delta = 1
+  delta: 1 | -1 = 1
 ): Promise<{ usedCount: number; limitValue: number }> {
   try {
     const res = await client.query<{ used_count: string; limit_value: string }>(
@@ -49,16 +75,30 @@ export async function assertAndConsumeQuota(
       limitValue: Number(row?.limit_value ?? 0)
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    if (message.startsWith('QUOTA_EXCEEDED:')) {
-      const [, metric, used, limit] = message.split(':');
-      throw new ConflictException(
-        `Tenant quota exceeded for ${metric ?? metricCode} (${used ?? '?'} / ${limit ?? '?'})`
-      );
-    }
-    if (message.startsWith('INVALID_QUOTA_METRIC:')) {
-      throw new BadRequestException(`Unsupported quota metric: ${metricCode}`);
-    }
-    throw error;
+    mapQuotaError(error, metricCode);
+  }
+}
+
+/**
+ * Narrow onboarding helper to atomically consume one active_users seat when accepting a valid invitation.
+ */
+export async function consumeInvitationSeatQuota(
+  client: PoolClient,
+  tenantId: string,
+  invitationId: string
+): Promise<{ usedCount: number; limitValue: number }> {
+  try {
+    const res = await client.query<{ used_count: string; limit_value: string }>(
+      `SELECT used_count::text, limit_value::text
+       FROM sv_control.consume_invitation_seat_quota($1, $2)`,
+      [tenantId, invitationId]
+    );
+    const row = res.rows[0];
+    return {
+      usedCount: Number(row?.used_count ?? 0),
+      limitValue: Number(row?.limit_value ?? 0)
+    };
+  } catch (error) {
+    mapQuotaError(error, 'active_users');
   }
 }

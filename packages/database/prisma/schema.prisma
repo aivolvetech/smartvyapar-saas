@@ -336,11 +336,12 @@ model TenantFeature {
 }
 
 model Permission {
-  code               String              @id
-  objectName         String              @map("object_name")
-  action             String
-  description        String
-  profilePermissions ProfilePermission[]
+  code                  String                    @id
+  objectName            String                    @map("object_name")
+  action                String
+  description           String
+  profilePermissions    ProfilePermission[]
+  permissionSetGrants   PermissionSetPermission[]
 
   @@map("permission")
   @@schema("sv_control")
@@ -693,11 +694,25 @@ model PermissionSet {
   name        String
   createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant      Tenant                    @relation(fields: [tenantId], references: [id])
+  permissions PermissionSetPermission[]
   assignments PermissionSetAssignment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@map("permission_set")
+  @@schema("sv_data")
+}
+
+model PermissionSetPermission {
+  tenantId        String        @map("tenant_id") @db.Uuid
+  permissionSetId String        @map("permission_set_id") @db.Uuid
+  permissionCode  String        @map("permission_code")
+  allowed         Boolean       @default(true)
+  permissionSet   PermissionSet @relation(fields: [tenantId, permissionSetId], references: [tenantId, id])
+  permission      Permission    @relation(fields: [permissionCode], references: [code])
+
+  @@id([tenantId, permissionSetId, permissionCode])
+  @@map("permission_set_permission")
   @@schema("sv_data")
 }
 

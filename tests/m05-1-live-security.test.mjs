@@ -417,11 +417,11 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
     await adminPool.query(
       `INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
        VALUES
-         ($1, $2, true, 'OWNER', ARRAY['admin.users','sales.read','sales.create']),
-         ($1, $3, true, 'OPERATOR', ARRAY['sales.read','sales.create']),
-         ($1, $4, true, 'OPERATOR', ARRAY['sales.read']),
-         ($1, $5, true, 'OPERATOR', ARRAY['sales.read']),
-         ($1, $6, true, 'OPERATOR', ARRAY['sales.read'])`,
+         ($1, $2, true, 'OWNER', ARRAY['core.context.read','core.preference.write','admin.users','admin.organization','admin.access','admin.licensing','admin.subscription','sales.read','sales.create']),
+         ($1, $3, true, 'OPERATOR', ARRAY['core.context.read','core.preference.write','sales.read','sales.create']),
+         ($1, $4, true, 'OPERATOR', ARRAY['core.context.read','sales.read']),
+         ($1, $5, true, 'OPERATOR', ARRAY['core.context.read','sales.read']),
+         ($1, $6, true, 'OPERATOR', ARRAY['core.context.read','sales.read'])`,
       [TEST_TENANT, adminUser.id, opUser.id, candA, candB, candC]
     );
     await adminPool.query(

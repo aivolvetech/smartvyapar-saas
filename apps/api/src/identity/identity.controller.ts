@@ -17,7 +17,7 @@ import type { InvitationDto, TenantUserDto } from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
-import { assertAndConsumeQuota } from '../common/quota.helper.js';
+import { assertAndConsumeQuota, consumeInvitationSeatQuota } from '../common/quota.helper.js';
 import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -63,6 +63,10 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
       const result = await client.query<TenantUserDto>(
@@ -94,7 +98,9 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         admin: true,
+        write: false,
         requiredPermission: 'admin.users',
         declaredChannel: extractDeclaredChannel(req)
       });
@@ -123,6 +129,7 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',
@@ -183,6 +190,7 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',
@@ -293,7 +301,20 @@ export class IdentityController {
         )
       ).toISOString();
 
-      await assertAndConsumeQuota(client, invitation.tenant_id, 'active_users', 1);
+      await consumeInvitationSeatQuota(client, invitation.tenant_id, invitation.id);
+
+      const defaultGrants =
+        invitation.role === 'OWNER' || invitation.role === 'ADMIN'
+          ? [
+              'core.context.read',
+              'core.preference.write',
+              'admin.users',
+              'admin.organization',
+              'admin.access',
+              'admin.licensing',
+              'admin.subscription'
+            ]
+          : ['core.context.read', 'core.preference.write'];
 
       await client.query(
         `INSERT INTO sv_auth.user (id, email, display_name, status)
@@ -304,9 +325,9 @@ export class IdentityController {
 
       await client.query(
         `INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
-         VALUES ($1, $2, true, $3, '{}')
-         ON CONFLICT (tenant_id, user_id) DO UPDATE SET active = true, role = excluded.role`,
-        [invitation.tenant_id, identity.id, invitation.role]
+         VALUES ($1, $2, true, $3, $4)
+         ON CONFLICT (tenant_id, user_id) DO UPDATE SET active = true, role = excluded.role, grants = excluded.grants`,
+        [invitation.tenant_id, identity.id, invitation.role, defaultGrants]
       );
 
       await client.query(
@@ -356,6 +377,7 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',
@@ -414,6 +436,7 @@ export class IdentityController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',

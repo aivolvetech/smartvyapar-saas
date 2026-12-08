@@ -2,7 +2,7 @@
 
 **Retail & Distribution Management System** — A Product of **AIVOLVE Tech**.
 
-> **Status**: Milestone 05.1 — Enterprise Security Audit, Centralized Entitlements & Hardening (`v0.1.0`).
+> **Status**: Milestone 05.2 — Final Security Closure & Enterprise Entitlement Hardening (`v0.1.0`).
 > Not yet a production application. Commercial business modules (Sales Orders, Inventory, POS, GST Accounting) ship in future milestones after governance and security controls.
 
 ## Repository Structure
@@ -17,7 +17,7 @@
 | `packages/api-client` | `@sv/api-client` — Typed fetch client for frontends | Implemented |
 | `packages/auth-client` | `@sv/auth-client` — Vendor-neutral auth abstraction (Better Auth / OIDC / Supabase) | Implemented |
 | `packages/ui` | `@sv/ui` — Shared React UI components and styles | Implemented |
-| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`009` | Implemented (M05.1 Hardened) |
+| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`010` | Implemented (M05.2 Verified) |
 | `infrastructure/` | Dockerfiles and `docker-compose.db.yml` | Implemented |
 | `tests/` | Unit (`test:unit`) and credential-gated live Neon / E2E tests (`test:live`) | Implemented (M05.1 Verified) |
 | `docs/` | Architecture, security, threat model, database, entitlement matrix, and roadmap docs | Implemented |
@@ -33,7 +33,7 @@
    - Copy `apps/api/.env.example` → `apps/api/.env`
    - Copy `apps/client-web/.env.example` → `apps/client-web/.env`
    - Copy `apps/platform-admin/.env.example` → `apps/platform-admin/.env`
-   - Provision restricted PostgreSQL roles (`000_roles_and_privileges.sql`), apply migrations `001`–`009` (`npm run db:migrate`), and optionally load development seed data (`ALLOW_DEV_SEED=true npm run seed:dev`).
+   - Provision restricted PostgreSQL roles (`000_roles_and_privileges.sql`), apply migrations `001`–`010` (`npm run db:migrate`), and optionally load development seed data (`ALLOW_DEV_SEED=true npm run seed:dev`).
 4. **Verify & Build**:
    ```bash
    npm run security:secrets
@@ -44,7 +44,7 @@
    ```
    To run live PostgreSQL & Better Auth integration tests with local `.env`:
    ```bash
-   node --env-file=apps/api/.env --test tests/db-integration.test.mjs tests/e2e-flows.test.mjs tests/m05-1-live-security.test.mjs
+   node --env-file=apps/api/.env --test tests/db-integration.test.mjs tests/e2e-flows.test.mjs tests/m05-1-live-security.test.mjs tests/m05-2-security-closure.test.mjs
    ```
 5. **Run Applications**:
    - All together: `npm run dev:all`

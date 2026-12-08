@@ -251,6 +251,8 @@ export interface EffectiveAccessInput {
   permissionSetGrants: readonly string[];
   requiredPermission: string;
   write?: boolean;
+  allowedOrganizations?: readonly string[];
+  targetOrganizationId?: string | null;
   allowedBranches?: readonly string[];
   targetBranchId?: string | null;
   allowedWarehouses?: readonly string[];
@@ -264,6 +266,7 @@ export type EffectiveAccessDecision =
   | PolicyDecision
   | 'DENIED_USER_INACTIVE'
   | 'DENIED_TENANT_INACTIVE'
+  | 'DENIED_ORGANIZATION_SCOPE'
   | 'DENIED_BRANCH_SCOPE'
   | 'DENIED_WAREHOUSE_SCOPE'
   | 'DENIED_FIELD_ACCESS';
@@ -300,6 +303,13 @@ export function evaluateEffectiveAccess(input: EffectiveAccessInput): EffectiveA
 
   if (baseDecision !== 'ALLOW') {
     return baseDecision;
+  }
+
+  if (
+    input.targetOrganizationId &&
+    (!input.allowedOrganizations || !input.allowedOrganizations.includes(input.targetOrganizationId))
+  ) {
+    return 'DENIED_ORGANIZATION_SCOPE';
   }
 
   if (

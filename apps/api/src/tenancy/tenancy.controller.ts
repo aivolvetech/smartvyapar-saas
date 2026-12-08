@@ -70,6 +70,10 @@ export class TenancyController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
 
@@ -125,7 +129,10 @@ export class TenancyController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.preference.write',
         write: true,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
 
@@ -142,7 +149,7 @@ export class TenancyController {
   }
 
   @Get(':id/sales/access')
-  @ApiOperation({ summary: 'Centralized deny-by-default authorization probe for sales module & channel/scope checks' })
+  @ApiOperation({ summary: 'Centralized deny-by-default authorization probe for sales module, scope & field checks' })
   async probeSalesAccess(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -150,6 +157,10 @@ export class TenancyController {
   ): Promise<SalesAccessProbeResponse> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const organizationId =
+      typeof query['organizationId'] === 'string' && query['organizationId'].length > 0
+        ? validateInput(uuidSchema, query['organizationId'])
+        : null;
     const branchId =
       typeof query['branchId'] === 'string' && query['branchId'].length > 0
         ? validateInput(uuidSchema, query['branchId'])
@@ -158,6 +169,15 @@ export class TenancyController {
       typeof query['warehouseId'] === 'string' && query['warehouseId'].length > 0
         ? validateInput(uuidSchema, query['warehouseId'])
         : null;
+    const objectName =
+      typeof query['objectName'] === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(query['objectName'])
+        ? query['objectName']
+        : null;
+    const fieldName =
+      typeof query['fieldName'] === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(query['fieldName'])
+        ? query['fieldName']
+        : null;
+    const fieldMode = query['fieldMode'] === 'EDIT' ? 'EDIT' : 'READ';
     const write = query['write'] === 'true';
     const channelParam =
       typeof query['channel'] === 'string' &&
@@ -167,15 +187,22 @@ export class TenancyController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'COMMERCIAL_MODULE',
         write,
+        admin: false,
         featureCode: 'sales',
         moduleCode: 'sales_orders',
         requireModuleImplemented: false,
         requiredPermission: write ? 'sales.create' : 'sales.read',
         channel: channelParam,
         declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: organizationId,
         targetBranchId: branchId,
-        targetWarehouseId: warehouseId
+        targetWarehouseId: warehouseId,
+        targetField:
+          objectName && fieldName
+            ? { objectName, fieldName, mode: fieldMode }
+            : null
       });
 
       return {

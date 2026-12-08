@@ -81,11 +81,20 @@ VALUES
   ('30000000-0000-4000-8000-000000000003', 'admin.beta@demo.invalid', 'Beta Admin', 'ACTIVE', true)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO sv_control.permission (code, object_name, action, description) VALUES
+  ('core.context.read', 'core', 'READ', 'Read tenant workspace context, overview, and enabled catalog'),
+  ('core.preference.write', 'core', 'UPDATE', 'Update personal workspace UI mode preference'),
+  ('admin.organization', 'admin', 'ADMIN', 'Manage organizations, branches, warehouses, departments, and financial years'),
+  ('admin.access', 'admin', 'ADMIN', 'Manage profiles, roles, field-level security, and permission sets'),
+  ('admin.licensing', 'admin', 'ADMIN', 'Manage tenant user license assignments, revocations, and transfers'),
+  ('admin.subscription', 'admin', 'ADMIN', 'Submit subscription upgrade and renewal recovery requests')
+ON CONFLICT (code) DO NOTHING;
+
 INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
 VALUES
-  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', true, 'OWNER', ARRAY['sales.read','sales.create','sales.post','admin.users']),
-  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', true, 'OPERATOR', ARRAY['sales.read','sales.create']),
-  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', true, 'OWNER', ARRAY['sales.read','admin.users'])
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', true, 'OWNER', ARRAY['core.context.read','core.preference.write','sales.read','sales.create','sales.post','admin.users','admin.organization','admin.access','admin.licensing','admin.subscription']),
+  ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', true, 'OPERATOR', ARRAY['core.context.read','core.preference.write','sales.read','sales.create']),
+  ('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', true, 'OWNER', ARRAY['core.context.read','core.preference.write','sales.read','admin.users','admin.organization','admin.access','admin.licensing','admin.subscription'])
 ON CONFLICT (tenant_id, user_id) DO NOTHING;
 
 INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)

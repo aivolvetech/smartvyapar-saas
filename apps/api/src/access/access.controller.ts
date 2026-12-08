@@ -83,6 +83,10 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
       return (await client.query('SELECT code, object_name, action, description FROM sv_control.permission ORDER BY code')).rows;
@@ -96,6 +100,10 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -119,9 +127,10 @@ export class AccessController {
     const data = validateInput(createProfileSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -150,9 +159,10 @@ export class AccessController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
 
@@ -212,9 +222,10 @@ export class AccessController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       for (const field of data.fields) {
@@ -237,6 +248,10 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -260,9 +275,10 @@ export class AccessController {
     const data = validateInput(createRoleSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -289,9 +305,10 @@ export class AccessController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       const existing = (
@@ -326,6 +343,10 @@ export class AccessController {
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -349,9 +370,10 @@ export class AccessController {
     const data = validateInput(createPermSetSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       return (
@@ -384,9 +406,10 @@ export class AccessController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
       const member = await client.query(
@@ -402,6 +425,40 @@ export class AccessController {
          ON CONFLICT DO NOTHING`,
         [tenantId, setId, data.userId]
       );
+      return { ok: true };
+    });
+  }
+
+  @Put('permission-sets/:setId/permissions')
+  @ApiOperation({ summary: 'Set object/action permissions on a permission set (requires admin MFA)' })
+  async setPermissionSetPermissions(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('setId') rawSetId: string,
+    @Body() body: unknown
+  ): Promise<{ ok: boolean }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const setId = validateInput(uuidSchema, rawSetId);
+    const data = validateInput(profilePermissionsSchema, body);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.access',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      for (const perm of data.permissions) {
+        await client.query(
+          `INSERT INTO sv_data.permission_set_permission (tenant_id, permission_set_id, permission_code, allowed)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, permission_set_id, permission_code)
+           DO UPDATE SET allowed = excluded.allowed`,
+          [tenantId, setId, perm.code, perm.allowed]
+        );
+      }
       return { ok: true };
     });
   }

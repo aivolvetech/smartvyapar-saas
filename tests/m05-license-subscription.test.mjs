@@ -161,6 +161,22 @@ test('evaluateEntitlementAccess enforces all 8 conditions & license-type policie
     evaluateEntitlementAccess({ ...baseEntitlement, moduleImplemented: false }),
     'DENIED_MODULE_UNIMPLEMENTED'
   );
+  assert.equal(
+    evaluateEntitlementAccess({
+      ...baseEntitlement,
+      profilePermissions: [],
+      permissionSetGrants: []
+    }),
+    'DENIED_PERMISSION'
+  );
+  assert.equal(
+    evaluateEntitlementAccess({
+      ...baseEntitlement,
+      allowedOrganizations: ['40000000-0000-4000-8000-000000000001'],
+      targetOrganizationId: '40000000-0000-4000-8000-000000000099'
+    }),
+    'DENIED_ORGANIZATION_SCOPE'
+  );
 });
 
 test('isValidSubscriptionTransition enforces strict subscription lifecycle state machine', () => {
@@ -182,15 +198,23 @@ test('canAllocateQuota enforces usage limits deterministically', () => {
   assert.equal(canAllocateQuota(-1, 5, 1), false);
 });
 
-test('009_m05_1_security_hardening.sql enforces immutable history, allocation pool, and atomic quotas', () => {
-  const sql = fs.readFileSync(
+test('009 & 010 SQL migrations enforce immutable history, caller authorization, and atomic quotas', () => {
+  const sql009 = fs.readFileSync(
     'packages/database/migrations/009_m05_1_security_hardening.sql',
     'utf8'
   );
-  assert.match(sql, /REVOKE UPDATE, DELETE, TRUNCATE ON/);
-  assert.match(sql, /prevent_history_mutation\(\)/);
-  assert.match(sql, /tenant_license_allocation FORCE ROW LEVEL SECURITY/);
-  assert.match(sql, /consume_tenant_quota/);
-  assert.match(sql, /is_user_active/);
-  assert.match(sql, /SET search_path = pg_catalog/);
+  assert.match(sql009, /REVOKE UPDATE, DELETE, TRUNCATE ON/);
+  assert.match(sql009, /prevent_history_mutation\(\)/);
+  assert.match(sql009, /tenant_license_allocation FORCE ROW LEVEL SECURITY/);
+
+  const sql010 = fs.readFileSync(
+    'packages/database/migrations/010_m05_2_security_closure.sql',
+    'utf8'
+  );
+  assert.match(sql010, /session_user NOT IN/);
+  assert.match(sql010, /RESERVED_QUOTA_METRIC/);
+  assert.match(sql010, /UNAUTHORIZED_NEGATIVE_QUOTA_ADJUSTMENT/);
+  assert.match(sql010, /permission_set_permission/);
+  assert.match(sql010, /REVOKE ALL ON FUNCTION sv_control\.consume_tenant_quota/);
+  assert.match(sql010, /SET search_path = pg_catalog/);
 });

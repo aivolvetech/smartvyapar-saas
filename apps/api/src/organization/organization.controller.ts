@@ -89,6 +89,12 @@ function parsePagination(query: Record<string, unknown>) {
   return { limit, offset, search };
 }
 
+function optionalUuidQuery(query: Record<string, unknown>, key: string): string | null {
+  const val = query[key];
+  if (typeof val !== 'string' || val.trim() === '') return null;
+  return validateInput(uuidSchema, val.trim());
+}
+
 @ApiTags('Organizations, Branches & Warehouses')
 @ApiBearerAuth()
 @Controller('v1/tenants/:id')
@@ -99,7 +105,7 @@ export class OrganizationController {
   ) {}
 
   @Get('organizations')
-  @ApiOperation({ summary: 'List organizations for tenant' })
+  @ApiOperation({ summary: 'List organizations scoped to user organizational access' })
   async listOrganizations(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -107,27 +113,35 @@ export class OrganizationController {
   ): Promise<OrganizationDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const targetOrgId = optionalUuidQuery(query, 'organizationId');
     const { limit, offset, search } = parsePagination(query);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
-        declaredChannel: extractDeclaredChannel(req)
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: targetOrgId
       });
       const result = await client.query<OrganizationDto>(
         `SELECT id, tenant_id, code, name, legal_name, tax_id, active, created_at
          FROM sv_data.organization
          WHERE tenant_id = $1
            AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR code ILIKE '%' || $2 || '%')
+           AND ($5::uuid IS NULL OR id = $5)
+           AND ($6::text = 'OWNER' OR $6::text = 'ADMIN' OR id = ANY($7::uuid[]))
          ORDER BY name
          LIMIT $3 OFFSET $4`,
-        [tenantId, search, limit, offset]
+        [tenantId, search, limit, offset, targetOrgId, ctx.role, ctx.allowedOrganizations]
       );
       return result.rows;
     });
   }
 
   @Post('organizations')
-  @ApiOperation({ summary: 'Create organization (requires tenant admin MFA)' })
+  @ApiOperation({ summary: 'Create organization (requires tenant admin MFA & admin.organization)' })
   async createOrganization(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -139,9 +153,10 @@ export class OrganizationController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.organization',
         declaredChannel: extractDeclaredChannel(req)
       });
       await assertAndConsumeQuota(client, tenantId, 'organizations', 1);
@@ -182,10 +197,12 @@ export class OrganizationController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: orgId
       });
       const existing = (
         await client.query<{ active: boolean }>(
@@ -196,8 +213,8 @@ export class OrganizationController {
       if (!existing) {
         throw new BadRequestException('Unknown organization');
       }
-      if (data.active !== undefined && data.active !== existing.active) {
-        await assertAndConsumeQuota(client, tenantId, 'organizations', data.active ? 1 : -1);
+      if (data.active === true && !existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'organizations', 1);
       }
       const updated = (
         await client.query<OrganizationDto>(
@@ -211,32 +228,52 @@ export class OrganizationController {
           [tenantId, orgId, data.name ?? null, data.legalName ?? null, data.taxId ?? null, data.active ?? null]
         )
       ).rows[0]!;
+      if (data.active === false && existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'organizations', -1);
+      }
       return updated;
     });
   }
 
   @Get('branches')
-  @ApiOperation({ summary: 'List branches for tenant' })
-  async listBranches(@Req() req: Request, @Param('id') rawId: string): Promise<BranchDto[]> {
+  @ApiOperation({ summary: 'List branches scoped by organization and user branch assignments' })
+  async listBranches(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query() query: Record<string, unknown>
+  ): Promise<BranchDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const targetOrgId = optionalUuidQuery(query, 'organizationId');
+    const targetBranchId = optionalUuidQuery(query, 'branchId');
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
-        declaredChannel: extractDeclaredChannel(req)
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: targetOrgId,
+        targetBranchId
       });
       return (
         await client.query<BranchDto>(
           `SELECT id, tenant_id, organization_id, code, name, active, created_at
-           FROM sv_data.branch WHERE tenant_id = $1 ORDER BY name`,
-          [tenantId]
+           FROM sv_data.branch
+           WHERE tenant_id = $1
+             AND ($2::uuid IS NULL OR organization_id = $2)
+             AND ($3::uuid IS NULL OR id = $3)
+             AND ($4::text = 'OWNER' OR $4::text = 'ADMIN' OR cardinality($5::uuid[]) = 0 OR id = ANY($5::uuid[]))
+           ORDER BY name`,
+          [tenantId, targetOrgId, targetBranchId, ctx.role, ctx.allowedBranches]
         )
       ).rows;
     });
   }
 
   @Post('branches')
-  @ApiOperation({ summary: 'Create branch under an organization' })
+  @ApiOperation({ summary: 'Create branch under an active organization' })
   async createBranch(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -248,10 +285,12 @@ export class OrganizationController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
       });
       await assertAndConsumeQuota(client, tenantId, 'branches', 1);
       return (
@@ -267,18 +306,34 @@ export class OrganizationController {
 
   @Get('departments')
   @ApiOperation({ summary: 'List departments for tenant' })
-  async listDepartments(@Req() req: Request, @Param('id') rawId: string) {
+  async listDepartments(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query() query: Record<string, unknown>
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const targetOrgId = optionalUuidQuery(query, 'organizationId');
+    const targetBranchId = optionalUuidQuery(query, 'branchId');
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
-        declaredChannel: extractDeclaredChannel(req)
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: targetOrgId,
+        targetBranchId
       });
       return (
         await client.query(
           `SELECT id, tenant_id, organization_id, branch_id, code, name, active
-           FROM sv_data.department WHERE tenant_id = $1 ORDER BY name`,
-          [tenantId]
+           FROM sv_data.department
+           WHERE tenant_id = $1
+             AND ($2::uuid IS NULL OR organization_id = $2)
+             AND ($3::uuid IS NULL OR branch_id = $3)
+           ORDER BY name`,
+          [tenantId, targetOrgId, targetBranchId]
         )
       ).rows;
     });
@@ -292,11 +347,22 @@ export class OrganizationController {
     const data = validateInput(createDeptSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
       });
+      if (data.branchId) {
+        const br = await client.query(
+          `SELECT 1 FROM sv_data.branch WHERE tenant_id = $1 AND organization_id = $2 AND id = $3 AND active = true`,
+          [tenantId, data.organizationId, data.branchId]
+        );
+        if (!br.rowCount) {
+          throw new BadRequestException('Branch does not belong to target organization');
+        }
+      }
       return (
         await client.query(
           `INSERT INTO sv_data.department (tenant_id, organization_id, branch_id, code, name)
@@ -309,19 +375,39 @@ export class OrganizationController {
   }
 
   @Get('warehouses')
-  @ApiOperation({ summary: 'List warehouses for tenant' })
-  async listWarehouses(@Req() req: Request, @Param('id') rawId: string): Promise<WarehouseDto[]> {
+  @ApiOperation({ summary: 'List warehouses scoped by branch and user warehouse assignments' })
+  async listWarehouses(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query() query: Record<string, unknown>
+  ): Promise<WarehouseDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const targetOrgId = optionalUuidQuery(query, 'organizationId');
+    const targetBranchId = optionalUuidQuery(query, 'branchId');
+    const targetWarehouseId = optionalUuidQuery(query, 'warehouseId');
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
-        declaredChannel: extractDeclaredChannel(req)
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: targetOrgId,
+        targetBranchId,
+        targetWarehouseId
       });
       return (
         await client.query<WarehouseDto>(
           `SELECT id, tenant_id, organization_id, branch_id, code, name, active, created_at
-           FROM sv_data.warehouse WHERE tenant_id = $1 ORDER BY name`,
-          [tenantId]
+           FROM sv_data.warehouse
+           WHERE tenant_id = $1
+             AND ($2::uuid IS NULL OR organization_id = $2)
+             AND ($3::uuid IS NULL OR branch_id = $3)
+             AND ($4::uuid IS NULL OR id = $4)
+             AND ($5::text = 'OWNER' OR $5::text = 'ADMIN' OR cardinality($6::uuid[]) = 0 OR id = ANY($6::uuid[]))
+           ORDER BY name`,
+          [tenantId, targetOrgId, targetBranchId, targetWarehouseId, ctx.role, ctx.allowedWarehouses]
         )
       ).rows;
     });
@@ -339,11 +425,20 @@ export class OrganizationController {
     const data = validateInput(createWarehouseSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
       });
+      const br = await client.query(
+        `SELECT 1 FROM sv_data.branch WHERE tenant_id = $1 AND organization_id = $2 AND id = $3 AND active = true`,
+        [tenantId, data.organizationId, data.branchId]
+      );
+      if (!br.rowCount) {
+        throw new BadRequestException('Branch does not belong to target organization');
+      }
       await assertAndConsumeQuota(client, tenantId, 'warehouses', 1);
       return (
         await client.query<WarehouseDto>(
@@ -358,18 +453,30 @@ export class OrganizationController {
 
   @Get('financial-years')
   @ApiOperation({ summary: 'List financial years' })
-  async listFinancialYears(@Req() req: Request, @Param('id') rawId: string) {
+  async listFinancialYears(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query() query: Record<string, unknown>
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const targetOrgId = optionalUuidQuery(query, 'organizationId');
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
-        declaredChannel: extractDeclaredChannel(req)
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: targetOrgId
       });
       return (
         await client.query(
           `SELECT id, tenant_id, organization_id, code, starts_on, ends_on, status
-           FROM sv_data.financial_year WHERE tenant_id = $1 ORDER BY starts_on DESC`,
-          [tenantId]
+           FROM sv_data.financial_year
+           WHERE tenant_id = $1 AND ($2::uuid IS NULL OR organization_id = $2)
+           ORDER BY starts_on DESC`,
+          [tenantId, targetOrgId]
         )
       ).rows;
     });
@@ -383,10 +490,12 @@ export class OrganizationController {
     const data = validateInput(createFySchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
       });
       return (
         await client.query(
@@ -413,10 +522,12 @@ export class OrganizationController {
     const data = validateInput(orgSettingsSchema, body);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
-        declaredChannel: extractDeclaredChannel(req)
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: orgId
       });
       return (
         await client.query(
@@ -456,9 +567,10 @@ export class OrganizationController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.access',
         declaredChannel: extractDeclaredChannel(req)
       });
 

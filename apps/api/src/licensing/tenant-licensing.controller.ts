@@ -77,6 +77,10 @@ export class TenantLicensingController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
 
@@ -176,9 +180,10 @@ export class TenantLicensingController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.licensing',
         declaredChannel: extractDeclaredChannel(req)
       });
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
@@ -312,9 +317,10 @@ export class TenantLicensingController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.licensing',
         declaredChannel: extractDeclaredChannel(req)
       });
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
@@ -359,9 +365,10 @@ export class TenantLicensingController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
         write: true,
         admin: true,
-        requiredPermission: 'admin.users',
+        requiredPermission: 'admin.licensing',
         declaredChannel: extractDeclaredChannel(req)
       });
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tenantId]);
@@ -447,8 +454,10 @@ export class TenantLicensingController {
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
+        category: 'SUBSCRIPTION_RECOVERY',
+        requiredPermission: 'admin.subscription',
+        write: true,
         admin: true,
-        recoveryMode: 'SUBSCRIPTION_RECOVERY',
         declaredChannel: extractDeclaredChannel(req)
       });
       const planExists = await client.query(
