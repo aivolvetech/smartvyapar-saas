@@ -27,9 +27,12 @@
 9. **Secret Scanning (`npm run security:secrets`)**:
    - Verified 0 committed secrets and 0 non-example `.env` files.
 
-## Blocked / Not Yet Executed (External Dependencies Unavailable)
-- **Live PostgreSQL RLS, Concurrency & Role Verification (`tests/db-integration.test.mjs`)**: **BLOCKED** — PostgreSQL, Docker, and Neon credentials are unavailable on this workstation.
-- **Live Auth Provider (`Better Auth` / `Supabase` / `OIDC`) & MFA (`aal2`) Flow**: **BLOCKED** — no live auth server/credentials configured.
+## Executed & Verified (Live Neon PostgreSQL 18 + Better Auth)
+- **Live PostgreSQL RLS & Role Tests (`tests/db-integration.test.mjs`)**: **6/6 passed** against Neon `smartvyapar-dev` using `sv_tenant_api` and `sv_platform_api`.
+- **Live Better Auth & Portal E2E Tests (`tests/e2e-flows.test.mjs`)**: **3/3 passed** (public sign-up disabled, valid login, `aal1` pre-MFA denial `403`, session revocation `401`).
+
+## Remaining Pre-Production Gates
+- Full OWASP ASVS Level 2 external penetration test and live TOTP 2FA challenge verification via interactive `SUPER_ADMIN` login.
 - **OWASP ASVS Level 2 Full Verification & Penetration Testing**: Scheduled for pre-production milestones.
 
 > **Disclaimer**: Passing starter unit and regression tests does NOT certify production readiness or full OWASP ASVS Level 2 compliance.

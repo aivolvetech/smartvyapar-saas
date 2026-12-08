@@ -23,6 +23,17 @@ export function createBetterAuthInstance(env: AppEnv) {
     basePath: '/api/auth',
     secret: env.BETTER_AUTH_SECRET,
     database: pool,
+    user: { modelName: 'sv_auth.ba_user' },
+    session: {
+      modelName: 'sv_auth.ba_session',
+      expiresIn: 60 * 60 * 12,
+      updateAge: 60 * 30,
+      cookieCache: {
+        enabled: false
+      }
+    },
+    account: { modelName: 'sv_auth.ba_account' },
+    verification: { modelName: 'sv_auth.ba_verification' },
     trustedOrigins: [env.CLIENT_WEB_ORIGIN, env.PLATFORM_ADMIN_ORIGIN],
     emailAndPassword: {
       enabled: true,
@@ -34,14 +45,10 @@ export function createBetterAuthInstance(env: AppEnv) {
       window: 60,
       max: 20
     },
-    session: {
-      expiresIn: 60 * 60 * 12,
-      updateAge: 60 * 30,
-      cookieCache: {
-        enabled: false
-      }
-    },
     advanced: {
+      database: {
+        generateId: 'uuid'
+      },
       useSecureCookies: isProd,
       defaultCookieAttributes: {
         httpOnly: true,
@@ -51,7 +58,8 @@ export function createBetterAuthInstance(env: AppEnv) {
     },
     plugins: [
       twoFactor({
-        issuer: DEFAULT_BRANDING.productName
+        issuer: DEFAULT_BRANDING.productName,
+        twoFactorTable: 'sv_auth.ba_two_factor'
       })
     ]
   });

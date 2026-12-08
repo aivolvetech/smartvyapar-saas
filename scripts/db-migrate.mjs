@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 const MIGRATIONS_DIR = path.resolve('packages/database/migrations');
@@ -75,6 +76,6 @@ export async function runMigrations(connectionString) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await runMigrations(process.env.MIGRATION_DATABASE_URL);
 }

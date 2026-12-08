@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 /**
@@ -47,6 +48,10 @@ async function provisionNeon() {
       await pool.query(`ALTER ROLE ${role} WITH LOGIN PASSWORD '${escaped}'`);
     }
     await pool.query(`GRANT sv_migrator TO CURRENT_USER`);
+    await pool.query(`GRANT CREATE, CONNECT ON DATABASE "${dbName}" TO sv_migrator`);
+    await pool.query(
+      `GRANT CONNECT ON DATABASE "${dbName}" TO sv_auth_api, sv_tenant_api, sv_platform_api, sv_worker_api`
+    );
     console.info('Provisioned restricted Neon roles (credentials not logged).');
   } finally {
     await pool.end();
@@ -85,6 +90,6 @@ async function provisionNeon() {
   console.info('Updated ignored .env files for api, client-web, and platform-admin.');
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await provisionNeon();
 }

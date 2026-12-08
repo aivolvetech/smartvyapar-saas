@@ -2,8 +2,8 @@
 -- Before running, provision sv_tenant_api and sv_platform_api LOGIN roles separately,
 -- with NO SUPERUSER, NOBYPASSRLS, NOCREATEROLE, NOCREATEDB, and no owner membership.
 BEGIN;
-CREATE SCHEMA sv_control;
-CREATE SCHEMA sv_data;
+CREATE SCHEMA IF NOT EXISTS sv_control;
+CREATE SCHEMA IF NOT EXISTS sv_data;
 REVOKE ALL ON SCHEMA sv_control, sv_data FROM PUBLIC;
 
 CREATE TABLE sv_control.tenant(

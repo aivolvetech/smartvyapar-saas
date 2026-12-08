@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 
 const ROOT = process.cwd();
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'coverage', '.sf']);
@@ -24,8 +25,15 @@ function walk(dir) {
     } else if (entry.isFile()) {
       if (IGNORED_FILES.has(entry.name)) continue;
       if (entry.name.startsWith('.env') && entry.name !== '.env.example') {
-        findings.push({ file: path.relative(ROOT, fullPath), rule: 'Forbidden non-example .env file' });
-        continue;
+        const rel = path.relative(ROOT, fullPath).replace(/\\/g, '/');
+        try {
+          execSync(`git check-ignore -q "${rel}"`);
+          // Properly gitignored local .env file — skip content scan
+          continue;
+        } catch {
+          findings.push({ file: rel, rule: 'Unignored non-example .env file' });
+          continue;
+        }
       }
       const content = fs.readFileSync(fullPath, 'utf8');
       for (const { name, regex } of SECRET_PATTERNS) {

@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
   // Mount Better Auth BEFORE express.json() as required by better-auth/node
   const betterAuthBundle = createBetterAuthInstance(env);
   if (betterAuthBundle) {
-    app.use('/api/auth', toNodeHandler(betterAuthBundle.auth));
+    app.getHttpAdapter().getInstance().all('/api/auth/*splat', toNodeHandler(betterAuthBundle.auth));
   }
 
   app.use(express.json({ limit: '1mb' }));

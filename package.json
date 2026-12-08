@@ -22,6 +22,7 @@
     "db:bootstrap": "node scripts/db-bootstrap.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
     "neon:provision": "node scripts/neon-provision.mjs",
+    "admin:bootstrap": "node --env-file=apps/api/.env scripts/bootstrap-admin.mjs",
     "seed:dev": "node scripts/seed-dev.mjs",
     "security:secrets": "node scripts/scan-secrets.mjs"
   },

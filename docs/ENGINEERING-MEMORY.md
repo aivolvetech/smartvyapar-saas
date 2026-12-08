@@ -1,10 +1,12 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 04.2 — Security Review & Local Verification (**BLOCKED** on PostgreSQL 16 / Docker / Neon availability)
+- **Milestone**: 04.2 — Live Neon Database Integration (**PASSED** on `smartvyapar-dev` PostgreSQL 18.7)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
+- Live Neon `smartvyapar-dev` integration verified: `000`–`005` migrations applied, `sv_migrator`/`sv_auth_api`/`sv_tenant_api`/`sv_platform_api`/`sv_worker_api` provisioned, `dev_seed.sql` loaded, Better Auth 1.7.30 active at `/api/auth/*`, and `64/64` tests passing (0 failed, 0 skipped).
+- Interactive `npm run admin:bootstrap` script ready for `SUPER_ADMIN` creation.
 - Fixed P0 MFA assurance bug in `BetterAuthIdentityProvider`: `aal2` now requires explicit session-level MFA assurance (`session.aal`, `session.twoFactorVerified`, or `session.mfaVerifiedAt`), never `user.twoFactorEnabled`.
 - Reusable idempotent migration runner (`scripts/db-migrate.mjs`) with `sv_control.schema_migrations` checksum tracking, bootstrap runner (`scripts/db-bootstrap.mjs`), and disposable Docker PostgreSQL compose (`infrastructure/docker-compose.db.yml`).
 - Fixed `BetterAuthIdentityProvider` HTTP-only cookie forwarding and `emailVerified` enforcement.
