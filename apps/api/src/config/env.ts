@@ -26,6 +26,7 @@ const envSchema = z.object({
   TENANT_DATABASE_URL: optionalNonPlaceholder,
   PLATFORM_DATABASE_URL: optionalNonPlaceholder,
   AUTH_DATABASE_URL: optionalNonPlaceholder,
+  WORKER_DATABASE_URL: optionalNonPlaceholder,
   CLIENT_WEB_ORIGIN: z.url().default('http://127.0.0.1:5173'),
   PLATFORM_ADMIN_ORIGIN: z.url().default('http://127.0.0.1:5174')
 });
@@ -45,6 +46,7 @@ export interface AppEnv {
   TENANT_DATABASE_URL?: string;
   PLATFORM_DATABASE_URL?: string;
   AUTH_DATABASE_URL?: string;
+  WORKER_DATABASE_URL?: string;
   CLIENT_WEB_ORIGIN: string;
   PLATFORM_ADMIN_ORIGIN: string;
   authConfigured: boolean;
