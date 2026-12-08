@@ -15,8 +15,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   HOST: z.string().min(1).default('127.0.0.1'),
-  AUTH_PROVIDER: z.enum(['better_auth', 'supabase', 'oidc']).default('supabase'),
+  AUTH_PROVIDER: z.enum(['better_auth', 'supabase', 'oidc']).default('better_auth'),
   BETTER_AUTH_URL: optionalNonPlaceholder,
+  BETTER_AUTH_SECRET: optionalNonPlaceholder,
   SUPABASE_URL: optionalNonPlaceholder,
   SUPABASE_PUBLISHABLE_KEY: optionalNonPlaceholder,
   OIDC_ISSUER: optionalNonPlaceholder,
@@ -35,6 +36,7 @@ export interface AppEnv {
   HOST: string;
   AUTH_PROVIDER: 'better_auth' | 'supabase' | 'oidc';
   BETTER_AUTH_URL?: string;
+  BETTER_AUTH_SECRET?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   OIDC_ISSUER?: string;
@@ -51,6 +53,10 @@ export interface AppEnv {
 
 export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
   const parsed = envSchema.parse(raw);
+
+  if (parsed.BETTER_AUTH_SECRET && parsed.BETTER_AUTH_SECRET.length < 32) {
+    throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
+  }
 
   if (parsed.BETTER_AUTH_URL) {
     const baUrl = new URL(parsed.BETTER_AUTH_URL);

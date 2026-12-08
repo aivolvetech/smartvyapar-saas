@@ -12,7 +12,11 @@
    - Verified `canTenantAdmin()` `aal2` MFA & role enforcement, `withTenantScope()` UUID validation, `AllExceptionsFilter` error sanitization, `DEFAULT_BRANDING` resolution, and `GET /v1/health/ready` returning **HTTP 503** when dependencies are unconfigured.
 5. **M02 Database Foundation & Transaction Tests (`tests/m02-database-foundation.test.mjs`)**:
    - Verified `assertValidMonetaryDecimal()` exact decimal enforcement, `executeIdempotent()` replay and payload-mismatch conflict rejection, `allocateDocumentNumber()` formatting, `assertDevelopmentSeedingAllowed()` production guard, `BetterAuthIdentityProvider` selection, and M02 SQL migration RLS/secret_ref invariants.
-6. **Secret Scanning (`npm run security:secrets`)**:
+6. **M03 Authentication, RBAC & Field Security Tests (`tests/m03-access-security.test.mjs`)**:
+   - Verified `evaluateEffectiveAccess()` across disabled users, suspended tenants, cross-tenant, unauthorized branches/warehouses, and field-level read/edit restrictions.
+   - Verified `detectRoleHierarchyCycle()` blocks self-loops and multi-hop cycles.
+   - Verified `BetterAuth` minimum 32-char secret enforcement and fail-closed unconfigured behavior.
+7. **Secret Scanning (`npm run security:secrets`)**:
    - Verified 0 committed secrets and 0 non-example `.env` files.
 
 ## Blocked / Not Yet Executed (External Dependencies Unavailable)

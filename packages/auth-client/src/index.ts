@@ -1,3 +1,4 @@
+import { createBetterAuthAdapter } from './better-auth-adapter.js';
 import { createSupabaseAuthAdapter } from './supabase-adapter.js';
 
 export type AuthProviderKind = 'better_auth' | 'supabase' | 'oidc';
@@ -20,6 +21,8 @@ export interface MfaFactor {
 export interface MfaEnrollment {
   factorId: string;
   qrCode?: string;
+  totpUri?: string;
+  backupCodes?: string[];
 }
 
 export interface AuthClient {
@@ -29,13 +32,16 @@ export interface AuthClient {
   onAuthStateChange(callback: (session: AuthSession | null) => void): () => void;
   signInWithPassword(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  revokeAllSessions?(): Promise<void>;
+  requestPasswordReset?(email: string, redirectTo: string): Promise<void>;
   listVerifiedTotpFactors(): Promise<MfaFactor[]>;
-  enrollTotp(): Promise<MfaEnrollment>;
+  enrollTotp(password?: string): Promise<MfaEnrollment>;
   verifyTotp(factorId: string, code: string): Promise<void>;
 }
 
 export interface CreateAuthClientOptions {
   provider?: AuthProviderKind;
+  betterAuthUrl?: string;
   supabaseUrl?: string;
   supabasePublishableKey?: string;
 }
@@ -76,12 +82,11 @@ function createUnconfiguredAuthClient(): AuthClient {
   };
 }
 
-/**
- * Creates a vendor-neutral AuthClient for browser applications.
- * Defaults to Supabase adapter when configured, or fails closed when unconfigured.
- */
 export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
-  const provider = options.provider ?? 'supabase';
+  const provider = options.provider ?? 'better_auth';
+  if (provider === 'better_auth' && isNonPlaceholder(options.betterAuthUrl)) {
+    return createBetterAuthAdapter(options.betterAuthUrl);
+  }
   if (
     provider === 'supabase' &&
     isNonPlaceholder(options.supabaseUrl) &&

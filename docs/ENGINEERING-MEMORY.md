@@ -1,10 +1,13 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 02 — Database Foundation & Multi-Tenant Security (`v0.1.0`)
+- **Milestone**: 03 — Authentication & Enterprise Access Management (`v0.1.0`)
 - **Date**: 2026-12-08
 
 ## Implemented Functionality
+- Better Auth server (`better-auth` + `twoFactor` plugin) mounted at `/api/auth/*`, plus `jose`-powered `OidcJwtIdentityProvider` and optional `SupabaseIdentityProvider`.
+- Identity lifecycle (`IdentityController`), Organization/Branch/Warehouse/Department/FY CRUD (`OrganizationController`), and Salesforce-style Profiles/Roles/Field-Security/Permission-Sets (`AccessController` + `evaluateEffectiveAccess()`).
+- Client Portal `AdminConsole` and Platform Admin auth/MFA/recovery screens.
 - npm workspaces monorepo (`apps/api`, `apps/client-web`, `apps/platform-admin`, `packages/*`) with Node.js 22 LTS pinned in `.nvmrc` and CI.
 - Vendor-neutral backend `IdentityProvider` abstraction (`BetterAuthIdentityProvider`, `SupabaseIdentityProvider`, and `OidcJwtIdentityProvider` with `RS256`/`ES256` JWKS verification).
 - Vendor-neutral frontend `@sv/auth-client` package decoupling both React portals from direct auth SDK imports.

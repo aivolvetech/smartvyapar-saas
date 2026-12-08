@@ -153,3 +153,146 @@ export function canTenantAdmin(
     (membership.role === 'OWNER' || membership.role === 'ADMIN')
   );
 }
+
+export interface RoleHierarchyEdge {
+  parentRoleId: string;
+  childRoleId: string;
+}
+
+/**
+ * Prevents circular role hierarchy (self-loops or multi-hop cycles).
+ */
+export function detectRoleHierarchyCycle(
+  existingEdges: readonly RoleHierarchyEdge[],
+  candidate: RoleHierarchyEdge
+): boolean {
+  if (candidate.parentRoleId === candidate.childRoleId) {
+    return true;
+  }
+  const adjacency = new Map<string, string[]>();
+  for (const edge of [...existingEdges, candidate]) {
+    const list = adjacency.get(edge.parentRoleId) ?? [];
+    list.push(edge.childRoleId);
+    adjacency.set(edge.parentRoleId, list);
+  }
+
+  // Check if parentRoleId is reachable from childRoleId
+  const visited = new Set<string>();
+  const stack = [candidate.childRoleId];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current === candidate.parentRoleId) {
+      return true;
+    }
+    if (visited.has(current)) continue;
+    visited.add(current);
+    for (const next of adjacency.get(current) ?? []) {
+      stack.push(next);
+    }
+  }
+  return false;
+}
+
+export interface FieldAccessPolicy {
+  objectName: string;
+  fieldName: string;
+  canRead: boolean;
+  canEdit: boolean;
+}
+
+export interface EffectiveAccessInput {
+  identity: Pick<AuthenticatedIdentity, 'id'> | null;
+  userActive: boolean;
+  membership: MembershipRecord | null;
+  tenantActive: boolean;
+  license: LicenseRecord | null;
+  feature: FeatureRecord | null;
+  targetTenantId: string;
+  profilePermissions: readonly string[];
+  permissionSetGrants: readonly string[];
+  requiredPermission: string;
+  write?: boolean;
+  allowedBranches?: readonly string[];
+  targetBranchId?: string | null;
+  allowedWarehouses?: readonly string[];
+  targetWarehouseId?: string | null;
+  fieldPolicies?: readonly FieldAccessPolicy[];
+  targetField?: { objectName: string; fieldName: string; mode: 'READ' | 'EDIT' } | null;
+  now?: number;
+}
+
+export type EffectiveAccessDecision =
+  | PolicyDecision
+  | 'DENIED_USER_INACTIVE'
+  | 'DENIED_TENANT_INACTIVE'
+  | 'DENIED_BRANCH_SCOPE'
+  | 'DENIED_WAREHOUSE_SCOPE'
+  | 'DENIED_FIELD_ACCESS';
+
+/**
+ * Centralized Salesforce-inspired policy evaluation:
+ * - Profiles provide baseline permissions; permission sets are additive.
+ * - Role hierarchy NEVER bypasses object, license, feature, or branch/warehouse restrictions.
+ * - Fails closed on any missing or inactive boundary.
+ */
+export function evaluateEffectiveAccess(input: EffectiveAccessInput): EffectiveAccessDecision {
+  if (!input.userActive) {
+    return 'DENIED_USER_INACTIVE';
+  }
+  if (!input.tenantActive) {
+    return 'DENIED_TENANT_INACTIVE';
+  }
+
+  const effectiveGrants = Array.from(
+    new Set([...input.profilePermissions, ...input.permissionSetGrants])
+  );
+
+  const baseDecision = decide({
+    identity: input.identity,
+    membership: input.membership,
+    license: input.license,
+    feature: input.feature,
+    permission: input.requiredPermission,
+    grants: effectiveGrants,
+    targetTenantId: input.targetTenantId,
+    now: input.now,
+    write: input.write
+  });
+
+  if (baseDecision !== 'ALLOW') {
+    return baseDecision;
+  }
+
+  if (
+    input.targetBranchId &&
+    (!input.allowedBranches || !input.allowedBranches.includes(input.targetBranchId))
+  ) {
+    return 'DENIED_BRANCH_SCOPE';
+  }
+
+  if (
+    input.targetWarehouseId &&
+    (!input.allowedWarehouses || !input.allowedWarehouses.includes(input.targetWarehouseId))
+  ) {
+    return 'DENIED_WAREHOUSE_SCOPE';
+  }
+
+  if (input.targetField) {
+    const policy = input.fieldPolicies?.find(
+      (fp) =>
+        fp.objectName === input.targetField!.objectName &&
+        fp.fieldName === input.targetField!.fieldName
+    );
+    if (!policy) {
+      return 'DENIED_FIELD_ACCESS';
+    }
+    if (input.targetField.mode === 'READ' && !policy.canRead) {
+      return 'DENIED_FIELD_ACCESS';
+    }
+    if (input.targetField.mode === 'EDIT' && !policy.canEdit) {
+      return 'DENIED_FIELD_ACCESS';
+    }
+  }
+
+  return 'ALLOW';
+}

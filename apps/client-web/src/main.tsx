@@ -4,6 +4,7 @@ import { createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
 import { resolveBranding, type TenantContext, type TenantSummary } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
+import { AdminConsole } from './AdminConsole.js';
 import '@sv/ui/styles.css';
 
 const branding = resolveBranding({
@@ -16,13 +17,23 @@ const branding = resolveBranding({
 const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100/v1';
 
 const authClient = createAuthClient({
-  provider: (import.meta.env.VITE_AUTH_PROVIDER as 'supabase' | 'oidc' | undefined) ?? 'supabase',
+  provider:
+    (import.meta.env.VITE_AUTH_PROVIDER as 'better_auth' | 'supabase' | 'oidc' | undefined) ??
+    'better_auth',
+  betterAuthUrl: import.meta.env.VITE_BETTER_AUTH_URL as string | undefined,
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
   supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 });
 
+type AuthView = 'login' | 'forgot' | 'accept_invite';
+
 function ClientApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [authView, setAuthView] = useState<AuthView>('login');
+  const [resetEmail, setResetEmail] = useState('');
+  const [inviteToken, setInviteToken] = useState('');
+  const [inviteDisplayName, setInviteDisplayName] = useState('');
+
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [ctx, setCtx] = useState<TenantContext | null>(null);
   const [error, setError] = useState('');
@@ -118,18 +129,94 @@ function ClientApp() {
       />
 
       {!session ? (
-        <LoginPanel
-          eyebrow={`${branding.companyName} · ${branding.description}`}
-          headline="Run your business. On your terms."
-          description={`${branding.productName} — secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules.`}
-          notice={
-            authClient.isConfigured
-              ? 'Development foundation — business transactions are not yet migrated.'
-              : 'Auth unconfigured: copy apps/client-web/.env.example to .env with your auth provider settings.'
-          }
-          busy={busy}
-          onSubmit={login}
-        />
+        <div>
+          {authView === 'login' && (
+            <LoginPanel
+              eyebrow={`${branding.companyName} · ${branding.description}`}
+              headline="Run your business. On your terms."
+              description={`${branding.productName} — secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules.`}
+              notice={
+                authClient.isConfigured
+                  ? 'Invitation-only registration. Email verification and MFA supported.'
+                  : 'Auth unconfigured: copy apps/client-web/.env.example to .env with your auth provider settings.'
+              }
+              busy={busy}
+              onSubmit={login}
+            />
+          )}
+
+          {authView === 'forgot' && (
+            <div className="login">
+              <div className="panel">
+                <h2>Password Recovery</h2>
+                <p>Enter your verified account email to receive a reset link.</p>
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !resetEmail}
+                  onClick={() =>
+                    void run(async () => {
+                      if (!authClient.requestPasswordReset) {
+                        throw new Error('Password reset requires Better Auth configuration.');
+                      }
+                      await authClient.requestPasswordReset(resetEmail, window.location.origin);
+                      setError('If the account exists, a password reset link has been sent.');
+                    })
+                  }
+                >
+                  Send recovery link
+                </button>
+              </div>
+            </div>
+          )}
+
+          {authView === 'accept_invite' && (
+            <div className="login">
+              <div className="panel">
+                <h2>Accept Organization Invitation</h2>
+                <p>Sign in first, then submit your invitation token to join the workspace.</p>
+                <label>
+                  Invitation Token
+                  <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
+                </label>
+                <label>
+                  Display Name
+                  <input
+                    value={inviteDisplayName}
+                    onChange={(e) => setInviteDisplayName(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !inviteToken || !inviteDisplayName}
+                  onClick={() =>
+                    void run(async () => {
+                      await api.acceptInvitation(inviteToken, inviteDisplayName);
+                      setAuthView('login');
+                    })
+                  }
+                >
+                  Accept Invitation
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
+            <button type="button" onClick={() => setAuthView('login')}>Sign In</button>
+            <button type="button" onClick={() => setAuthView('forgot')}>Forgot Password</button>
+            <button type="button" onClick={() => setAuthView('accept_invite')}>Accept Invitation</button>
+          </div>
+        </div>
       ) : (
         <main className="workspace">
           <aside>
@@ -153,6 +240,15 @@ function ClientApp() {
             <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
               Verify / set up MFA
             </button>
+            {authClient.revokeAllSessions && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => authClient.revokeAllSessions!())}
+              >
+                Sign out all devices
+              </button>
+            )}
           </aside>
 
           <section className="content">
@@ -206,25 +302,11 @@ function ClientApp() {
                       </button>
                     ))}
                   </div>
-                  <p>Saved preference only — full Classic/Modern business views are a later milestone.</p>
                 </div>
 
-                <div className="panel">
-                  <h2>Enabled entitlements</h2>
-                  <p>{ctx.features.join(' · ') || 'No features enabled'}</p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await api.probeSalesAccess(ctx.tenantId);
-                        setError('Sales access probe allowed. No sales module is implemented yet.');
-                      })
-                    }
-                  >
-                    Test sales authorization
-                  </button>
-                </div>
+                {(ctx.role === 'OWNER' || ctx.role === 'ADMIN') && (
+                  <AdminConsole tenantId={ctx.tenantId} api={api} onMessage={setError} />
+                )}
               </>
             ) : (
               <h1>Select a workspace</h1>
@@ -240,7 +322,7 @@ function ClientApp() {
       )}
 
       <StatusFooter
-        label={`${branding.productName} · ${branding.tagline} · Development foundation`}
+        label={`${branding.productName} · ${branding.tagline} · M03 Access Foundation`}
       />
     </div>
   );

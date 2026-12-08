@@ -270,6 +270,7 @@ model TenantMembership {
   branchAssignments    UserBranchAssignment[]
   warehouseAssignments UserWarehouseAssignment[]
   permissionSets       PermissionSetAssignment[]
+  accessAssignment     UserAccessAssignment?
 
   @@id([tenantId, userId])
   @@index([userId, tenantId])
@@ -445,8 +446,9 @@ model Role {
   tenant          Tenant              @relation(fields: [tenantId], references: [id])
   childRelations  RoleHierarchy[]     @relation("ParentRole")
   parentRelations RoleHierarchy[]     @relation("ChildRole")
-  sourceRules     RecordSharingRule[] @relation("SourceRole")
-  targetRules     RecordSharingRule[] @relation("TargetRole")
+  sourceRules       RecordSharingRule[]    @relation("SourceRole")
+  targetRules       RecordSharingRule[]    @relation("TargetRole")
+  accessAssignments UserAccessAssignment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -473,8 +475,10 @@ model Profile {
   name        String
   description String              @default("")
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  tenant      Tenant              @relation(fields: [tenantId], references: [id])
-  permissions ProfilePermission[]
+  tenant            Tenant                 @relation(fields: [tenantId], references: [id])
+  permissions       ProfilePermission[]
+  fieldPermissions  FieldPermission[]
+  accessAssignments UserAccessAssignment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -605,5 +609,34 @@ model IntegrationConfiguration {
 
   @@unique([tenantId, providerCode])
   @@map("integration_configuration")
+  @@schema("sv_data")
+}
+
+model FieldPermission {
+  tenantId   String  @map("tenant_id") @db.Uuid
+  profileId  String  @map("profile_id") @db.Uuid
+  objectName String  @map("object_name")
+  fieldName  String  @map("field_name")
+  canRead    Boolean @default(false) @map("can_read")
+  canEdit    Boolean @default(false) @map("can_edit")
+  profile    Profile @relation(fields: [tenantId, profileId], references: [tenantId, id])
+
+  @@id([tenantId, profileId, objectName, fieldName])
+  @@map("field_permission")
+  @@schema("sv_data")
+}
+
+model UserAccessAssignment {
+  tenantId   String           @map("tenant_id") @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  profileId  String?          @map("profile_id") @db.Uuid
+  roleId     String?          @map("role_id") @db.Uuid
+  updatedAt  DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  profile    Profile?         @relation(fields: [tenantId, profileId], references: [tenantId, id])
+  role       Role?            @relation(fields: [tenantId, roleId], references: [tenantId, id])
+
+  @@id([tenantId, userId])
+  @@map("user_access_assignment")
   @@schema("sv_data")
 }

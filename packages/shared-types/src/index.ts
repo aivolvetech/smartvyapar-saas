@@ -103,3 +103,76 @@ export interface SalesAccessProbeResponse {
   feature: 'sales';
   implementation: 'access-probe-only';
 }
+
+export interface OrganizationDto {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  legal_name: string;
+  tax_id: string | null;
+  active: boolean;
+  created_at: string;
+}
+
+export interface BranchDto {
+  id: string;
+  tenant_id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+}
+
+export interface WarehouseDto {
+  id: string;
+  tenant_id: string;
+  organization_id: string;
+  branch_id: string;
+  code: string;
+  name: string;
+  active: boolean;
+  created_at: string;
+}
+
+export interface TenantUserDto {
+  user_id: string;
+  email: string;
+  display_name: string;
+  user_status: string;
+  role: TenantRole;
+  active: boolean;
+  profile_id: string | null;
+  role_id: string | null;
+}
+
+export interface InvitationDto {
+  id: string;
+  tenant_id: string;
+  email: string;
+  role: TenantRole;
+  status: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ProfileDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+}
+
+export interface RoleDto {
+  id: string;
+  code: string;
+  name: string;
+  is_system: boolean;
+}
+
+export interface PermissionSetDto {
+  id: string;
+  code: string;
+  name: string;
+}

@@ -40,9 +40,18 @@ export class AuthService {
 
   async verifyRequest(req: Request): Promise<AuthenticatedIdentity> {
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
-    if (!token || token.length > 8192 || token.split('.').length !== 3) {
-      throw new UnauthorizedException();
+    if (token) {
+      if (token.length > 8192 || token.split('.').length !== 3) {
+        throw new UnauthorizedException();
+      }
+      return this.provider.verifyBearerToken(token);
     }
-    return this.provider.verifyBearerToken(token);
+
+    // Support HTTP-only Better Auth cookie sessions forwarded via Cookie header
+    if (this.provider.providerName === 'better_auth' && req.headers.cookie) {
+      return this.provider.verifyBearerToken(req.headers.cookie);
+    }
+
+    throw new UnauthorizedException();
   }
 }

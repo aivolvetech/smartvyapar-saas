@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AccessController } from './access/access.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { parseEnv, type AppEnv } from './config/env.js';
 import { DatabaseService } from './database/database.service.js';
 import { HealthController } from './health/health.controller.js';
+import { IdentityController } from './identity/identity.controller.js';
+import { OrganizationController } from './organization/organization.controller.js';
 import { PlatformController } from './platform/platform.controller.js';
 import { TenancyController } from './tenancy/tenancy.controller.js';
 
@@ -19,7 +22,14 @@ export const APP_ENV = 'APP_ENV';
       }
     ])
   ],
-  controllers: [HealthController, TenancyController, PlatformController],
+  controllers: [
+    HealthController,
+    TenancyController,
+    PlatformController,
+    IdentityController,
+    OrganizationController,
+    AccessController
+  ],
   providers: [
     {
       provide: APP_ENV,

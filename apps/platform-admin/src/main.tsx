@@ -16,7 +16,10 @@ const branding = resolveBranding({
 const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100/v1';
 
 const authClient = createAuthClient({
-  provider: (import.meta.env.VITE_AUTH_PROVIDER as 'supabase' | 'oidc' | undefined) ?? 'supabase',
+  provider:
+    (import.meta.env.VITE_AUTH_PROVIDER as 'better_auth' | 'supabase' | 'oidc' | undefined) ??
+    'better_auth',
+  betterAuthUrl: import.meta.env.VITE_BETTER_AUTH_URL as string | undefined,
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
   supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 });
@@ -24,6 +27,9 @@ const authClient = createAuthClient({
 function PlatformAdminApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [tenants, setTenants] = useState<PlatformTenantSummary[] | null>(null);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [factor, setFactor] = useState('');
@@ -52,6 +58,7 @@ function PlatformAdminApp() {
       setSession(nextSession);
       if (!nextSession) {
         setTenants(null);
+        setUnauthorized(false);
         setFactor('');
         setQr('');
       }
@@ -61,10 +68,15 @@ function PlatformAdminApp() {
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError('');
+    setUnauthorized(false);
     try {
       await fn();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Request failed');
+      const msg = err instanceof Error ? err.message : 'Request failed';
+      if (msg.includes('Access denied')) {
+        setUnauthorized(true);
+      }
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -105,18 +117,57 @@ function PlatformAdminApp() {
       />
 
       {!session ? (
-        <LoginPanel
-          eyebrow={`${branding.companyName} · CONTROL PLANE`}
-          headline="Platform Governance. Zero Trust."
-          description={`${branding.productName} (${branding.description}) — manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA.`}
-          notice={
-            authClient.isConfigured
-              ? 'Platform operator identity and MFA (aal2) are strictly enforced server-side.'
-              : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
-          }
-          busy={busy}
-          onSubmit={login}
-        />
+        <div>
+          {!showRecovery ? (
+            <LoginPanel
+              eyebrow={`${branding.companyName} · CONTROL PLANE`}
+              headline="Platform Governance. Zero Trust."
+              description={`${branding.productName} (${branding.description}) — manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA.`}
+              notice={
+                authClient.isConfigured
+                  ? 'Platform operator identity and MFA (aal2) are strictly enforced server-side.'
+                  : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
+              }
+              busy={busy}
+              onSubmit={login}
+            />
+          ) : (
+            <div className="login">
+              <div className="panel">
+                <h2>Operator Password Recovery</h2>
+                <label>
+                  Operator Email
+                  <input
+                    type="email"
+                    value={recoveryEmail}
+                    onChange={(e) => setRecoveryEmail(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !recoveryEmail}
+                  onClick={() =>
+                    void run(async () => {
+                      if (!authClient.requestPasswordReset) {
+                        throw new Error('Password reset requires Better Auth configuration.');
+                      }
+                      await authClient.requestPasswordReset(recoveryEmail, window.location.origin);
+                      setError('If the operator account exists, recovery instructions were sent.');
+                    })
+                  }
+                >
+                  Request Recovery
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
+            <button type="button" onClick={() => setShowRecovery(!showRecovery)}>
+              {showRecovery ? 'Back to Sign In' : 'Forgot Password?'}
+            </button>
+          </div>
+        </div>
       ) : (
         <main className="workspace">
           <aside>
@@ -137,10 +188,29 @@ function PlatformAdminApp() {
             <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
               Verify / set up MFA
             </button>
+            {authClient.revokeAllSessions && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => authClient.revokeAllSessions!())}
+              >
+                Sign out all devices
+              </button>
+            )}
           </aside>
 
           <section className="content">
             <p className="eyebrow">OPERATOR · {session.user.email}</p>
+
+            {unauthorized && (
+              <div className="panel">
+                <h2>Unauthorized Access</h2>
+                <p>
+                  This account either lacks an active <code>sv_control.operator</code> record or
+                  has not completed MFA (<code>aal2</code>) verification.
+                </p>
+              </div>
+            )}
 
             {factor && (
               <MfaPanel

@@ -2,9 +2,11 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { DEFAULT_BRANDING } from '@sv/shared-types';
+import { toNodeHandler } from 'better-auth/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
+import { createBetterAuthInstance } from './auth/better-auth.server.js';
 import { AllExceptionsFilter } from './common/http-exception.filter.js';
 import { parseEnv } from './config/env.js';
 
@@ -12,6 +14,12 @@ async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.useGlobalFilters(new AllExceptionsFilter());
+
+  // Mount Better Auth BEFORE express.json() as required by better-auth/node
+  const betterAuthBundle = createBetterAuthInstance(env);
+  if (betterAuthBundle) {
+    app.use('/api/auth', toNodeHandler(betterAuthBundle.auth));
+  }
 
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
@@ -30,9 +38,9 @@ async function bootstrap(): Promise<void> {
 
   app.enableCors({
     origin: [env.CLIENT_WEB_ORIGIN, env.PLATFORM_ADMIN_ORIGIN],
-    methods: ['GET', 'PATCH', 'POST'],
+    methods: ['GET', 'PATCH', 'POST', 'PUT', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type'],
-    credentials: false
+    credentials: true
   });
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
