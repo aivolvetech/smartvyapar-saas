@@ -6,7 +6,7 @@ test('unconfigured development mode reports auth/database unconfigured safely', 
   const env = parseEnv({ NODE_ENV: 'development' });
   assert.equal(env.authConfigured, false);
   assert.equal(env.databaseConfigured, false);
-  assert.equal(env.PORT, 3000);
+  assert.equal(env.PORT, 3100);
 });
 
 test('placeholder Supabase URL is treated as unconfigured', () => {

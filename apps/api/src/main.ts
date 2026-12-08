@@ -1,14 +1,17 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { DEFAULT_BRANDING } from '@sv/shared-types';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
+import { AllExceptionsFilter } from './common/http-exception.filter.js';
 import { parseEnv } from './config/env.js';
 
 async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
@@ -39,8 +42,10 @@ async function bootstrap(): Promise<void> {
 
   if (env.NODE_ENV !== 'production') {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('Smart Vyapar Enterprise SaaS API')
-      .setDescription('Multi-tenant control-plane and data-plane foundation API (v1)')
+      .setTitle(`${DEFAULT_BRANDING.productName} API`)
+      .setDescription(
+        `${DEFAULT_BRANDING.description} — Multi-tenant control-plane and data-plane foundation API (v1)`
+      )
       .setVersion('0.1.0')
       .addBearerAuth()
       .build();
@@ -50,7 +55,7 @@ async function bootstrap(): Promise<void> {
 
   await app.listen(env.PORT, env.HOST);
   console.info(
-    `Smart Vyapar API listening on http://${env.HOST}:${env.PORT} (authConfigured=${env.authConfigured}, databaseConfigured=${env.databaseConfigured})`
+    `${DEFAULT_BRANDING.productName} API listening on http://${env.HOST}:${env.PORT} (authConfigured=${env.authConfigured}, databaseConfigured=${env.databaseConfigured})`
   );
 }
 

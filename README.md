@@ -1,8 +1,8 @@
-# Smart Vyapar Enterprise SaaS
+# Smart Vyapar RDMS — Enterprise SaaS
 
-Enterprise-grade, Salesforce-inspired, multi-tenant SaaS business management platform by **AIVOLVE Tech**.
+**Retail & Distribution Management System** — A Product of **AIVOLVE Tech**.
 
-> **Status**: Milestone 01 — Project Initialization & Security Foundation (`v0.1.0`).
+> **Status**: Milestone 01 — Project Initialization & Security Hardening (`v0.1.0`).
 > Not yet a production application. No business modules or live financial data are implemented.
 
 ## Repository Structure
@@ -41,10 +41,12 @@ Enterprise-grade, Salesforce-inspired, multi-tenant SaaS business management pla
    npm run typecheck
    npm test
    ```
-5. **Run Applications** (separate terminals):
-   - API: `npm run dev:api` (`http://127.0.0.1:3000/v1/health`, OpenAPI at `/v1/docs`)
-   - Client Web: `npm run dev:client` (`http://127.0.0.1:5173`)
-   - Platform Admin: `npm run dev:platform` (`http://127.0.0.1:5174`)
+5. **Run Applications**:
+   - All together: `npm run dev:all`
+   - Or in separate terminals:
+     - API: `npm run dev:api` (`http://127.0.0.1:3100/v1/health`, readiness `/v1/health/ready`, OpenAPI at `/v1/docs`)
+     - Client Web: `npm run dev:client` (`http://127.0.0.1:5173`)
+     - Platform Admin: `npm run dev:platform` (`http://127.0.0.1:5174`)
 
 ## Documentation Index
 

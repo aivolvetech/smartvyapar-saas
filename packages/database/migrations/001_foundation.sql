@@ -76,12 +76,16 @@ REVOKE ALL ON FUNCTION sv_control.request_user(),sv_control.request_tenant() FRO
 
 ALTER TABLE sv_control.tenant ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.tenant FORCE ROW LEVEL SECURITY;
+ALTER TABLE sv_control.operator ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sv_control.operator FORCE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.membership ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.membership FORCE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.license ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.license FORCE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.entitlement ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_control.entitlement FORCE ROW LEVEL SECURITY;
+ALTER TABLE sv_control.audit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sv_control.audit FORCE ROW LEVEL SECURITY;
 ALTER TABLE sv_data.user_preference ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_data.user_preference FORCE ROW LEVEL SECURITY;
 
@@ -124,10 +128,15 @@ CREATE POLICY preference_update ON sv_data.user_preference
     AND EXISTS (SELECT 1 FROM sv_control.license l WHERE l.tenant_id=user_preference.tenant_id AND l.status='ACTIVE' AND l.expires_at>now())
   );
 
+CREATE POLICY platform_operator ON sv_control.operator FOR SELECT TO sv_platform_api USING (true);
 CREATE POLICY platform_tenant ON sv_control.tenant FOR ALL TO sv_platform_api USING (true) WITH CHECK (true);
 CREATE POLICY platform_membership ON sv_control.membership FOR ALL TO sv_platform_api USING (true) WITH CHECK (true);
 CREATE POLICY platform_license ON sv_control.license FOR ALL TO sv_platform_api USING (true) WITH CHECK (true);
 CREATE POLICY platform_entitlement ON sv_control.entitlement FOR ALL TO sv_platform_api USING (true) WITH CHECK (true);
+CREATE POLICY platform_audit_insert ON sv_control.audit FOR INSERT TO sv_platform_api WITH CHECK (true);
+CREATE POLICY platform_audit_select ON sv_control.audit FOR SELECT TO sv_platform_api USING (true);
+
+REVOKE UPDATE, DELETE, TRUNCATE ON sv_control.audit FROM PUBLIC, sv_tenant_api, sv_platform_api;
 
 GRANT USAGE ON SCHEMA sv_control,sv_data TO sv_tenant_api;
 GRANT EXECUTE ON FUNCTION sv_control.request_user(),sv_control.request_tenant() TO sv_tenant_api;

@@ -5,7 +5,7 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 ## 1. Repository Boundaries
 - Work ONLY in `smartvyapar-saas`. Never modify `aivolvetech/smartvyapar` (desktop reference repo).
 - Never force push, overwrite unrelated history, or commit `.env` files, credentials, or service-role keys.
-- Run `npm run security:secrets`, `npm run lint`, `npm run build`, `npm run typecheck`, and `npm test` before every commit.
+- Run `npm run security:secrets`, `npm audit --omit=dev --audit-level=high`, `npm run lint`, `npm run build`, `npm run typecheck`, and `npm test` before every commit.
 
 ## 2. Security & Zero Trust (P0)
 - **Deny-by-default**: Every API route, background job, report, export, and storage access must fail closed.

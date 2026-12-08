@@ -16,6 +16,7 @@ interface SupabaseClaims {
   aud?: unknown;
   role?: unknown;
   exp?: unknown;
+  nbf?: unknown;
   aal?: unknown;
 }
 
@@ -37,7 +38,7 @@ export class AuthService {
     }
 
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
-    if (!token || token.length > 8192) {
+    if (!token || token.length > 8192 || token.split('.').length !== 3) {
       throw new UnauthorizedException();
     }
 
@@ -68,6 +69,7 @@ export class AuthService {
         Buffer.from(payloadPart, 'base64url').toString('utf8')
       ) as SupabaseClaims;
 
+      const nowSeconds = Date.now() / 1000;
       if (
         !user.id ||
         !uuidSchema.safeParse(user.id).success ||
@@ -77,7 +79,8 @@ export class AuthService {
         claims.role !== 'authenticated' ||
         typeof claims.exp !== 'number' ||
         !Number.isFinite(claims.exp) ||
-        claims.exp <= Date.now() / 1000
+        claims.exp <= nowSeconds ||
+        (typeof claims.nbf === 'number' && (!Number.isFinite(claims.nbf) || claims.nbf > nowSeconds + 30))
       ) {
         throw new Error('Invalid token claims');
       }

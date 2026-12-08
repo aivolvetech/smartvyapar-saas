@@ -13,14 +13,14 @@ const optionalNonPlaceholder = z
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   HOST: z.string().min(1).default('127.0.0.1'),
   SUPABASE_URL: optionalNonPlaceholder,
   SUPABASE_PUBLISHABLE_KEY: optionalNonPlaceholder,
   TENANT_DATABASE_URL: optionalNonPlaceholder,
   PLATFORM_DATABASE_URL: optionalNonPlaceholder,
-  CLIENT_WEB_ORIGIN: z.string().url().default('http://127.0.0.1:5173'),
-  PLATFORM_ADMIN_ORIGIN: z.string().url().default('http://127.0.0.1:5174')
+  CLIENT_WEB_ORIGIN: z.url().default('http://127.0.0.1:5173'),
+  PLATFORM_ADMIN_ORIGIN: z.url().default('http://127.0.0.1:5174')
 });
 
 export interface AppEnv {

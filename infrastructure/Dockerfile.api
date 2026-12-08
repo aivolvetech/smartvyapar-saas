@@ -35,5 +35,5 @@ COPY --from=builder /app/packages/database/package.json ./packages/database/
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/package.json ./apps/api/
 
-EXPOSE 3000
+EXPOSE 3100
 CMD ["node", "apps/api/dist/main.js"]

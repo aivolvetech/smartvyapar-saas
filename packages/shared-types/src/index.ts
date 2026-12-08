@@ -1,3 +1,29 @@
+export interface BrandingConfig {
+  productName: string;
+  shortCode: string;
+  companyName: string;
+  description: string;
+  tagline: string;
+}
+
+export const DEFAULT_BRANDING: BrandingConfig = {
+  productName: 'Smart Vyapar RDMS',
+  shortCode: 'SV',
+  companyName: 'AIVOLVE Tech',
+  description: 'Retail & Distribution Management System',
+  tagline: 'A Product of AIVOLVE Tech'
+};
+
+export function resolveBranding(overrides?: Partial<BrandingConfig>): BrandingConfig {
+  return {
+    productName: overrides?.productName?.trim() || DEFAULT_BRANDING.productName,
+    shortCode: overrides?.shortCode?.trim() || DEFAULT_BRANDING.shortCode,
+    companyName: overrides?.companyName?.trim() || DEFAULT_BRANDING.companyName,
+    description: overrides?.description?.trim() || DEFAULT_BRANDING.description,
+    tagline: overrides?.tagline?.trim() || DEFAULT_BRANDING.tagline
+  };
+}
+
 export type UiMode = 'CLASSIC' | 'MODERN';
 
 export type LicenseStatus = 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED';

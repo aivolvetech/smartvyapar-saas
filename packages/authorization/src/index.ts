@@ -135,3 +135,21 @@ export function canPlatformAdmin(
     operator.userId === identity?.id
   );
 }
+
+/**
+ * Tenant administrative actions (OWNER / ADMIN) require active membership AND MFA (aal2).
+ */
+export function canTenantAdmin(
+  identity: AuthenticatedIdentity | null,
+  membership: (MembershipRecord & { role: string }) | null,
+  targetTenantId: string
+): boolean {
+  return (
+    Boolean(identity?.id) &&
+    identity?.aal === 'aal2' &&
+    membership?.active === true &&
+    membership.userId === identity?.id &&
+    membership.tenantId === targetTenantId &&
+    (membership.role === 'OWNER' || membership.role === 'ADMIN')
+  );
+}

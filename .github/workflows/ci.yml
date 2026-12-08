@@ -40,5 +40,8 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Dependency audit (high/critical)
+      - name: Production dependency audit (high/critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Full dependency audit (high/critical)
         run: npm audit --audit-level=high

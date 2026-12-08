@@ -5,7 +5,9 @@
 
 ## Implemented in Milestone 01
 - **Monorepo**: npm workspaces (`apps/*`, `packages/*`).
-- **Backend (`apps/api`)**: NestJS v11 with versioned `/v1` REST routes, OpenAPI (`/v1/docs`), `zod` request/env validation, `helmet` security headers + CSP, `@nestjs/throttler` rate limiting, and strict CORS.
+- **Backend (`apps/api`)**: NestJS v11 on standardized local port `3100` with versioned `/v1` REST routes, OpenAPI (`/v1/docs`), `zod` v4 request/env validation, `helmet` security headers + CSP, `@nestjs/throttler` rate limiting, global `AllExceptionsFilter`, and strict CORS.
+- **Health & Readiness**: `GET /v1/health` (process liveness, HTTP 200) is strictly separated from `GET /v1/health/ready` (dependency readiness, returns HTTP 503 when auth/DB are unconfigured or unreachable).
+- **Centralized Branding**: `DEFAULT_BRANDING` and `resolveBranding()` in `@sv/shared-types` configure product name (`Smart Vyapar RDMS`), company (`AIVOLVE Tech`), description (`Retail & Distribution Management System`), and tagline (`A Product of AIVOLVE Tech`).
 - **Frontends**:
   - `apps/client-web`: React 18 + TypeScript + Vite (`:5173`) for tenant users.
   - `apps/platform-admin`: React 18 + TypeScript + Vite (`:5174`) for MFA-gated platform operators.

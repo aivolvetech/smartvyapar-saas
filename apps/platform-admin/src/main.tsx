@@ -2,13 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { createApiClient } from '@sv/api-client';
-import type { PlatformTenantSummary } from '@sv/shared-types';
+import { resolveBranding, type PlatformTenantSummary } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import '@sv/ui/styles.css';
 
+const branding = resolveBranding({
+  productName: import.meta.env.VITE_APP_NAME,
+  companyName: import.meta.env.VITE_COMPANY_NAME,
+  description: import.meta.env.VITE_APP_DESCRIPTION,
+  tagline: import.meta.env.VITE_APP_TAGLINE
+});
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3000/v1';
+const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100/v1';
 
 const isSupabaseConfigured = Boolean(
   supabaseUrl &&
@@ -123,6 +130,7 @@ function PlatformAdminApp() {
   return (
     <div className="shell">
       <BrandHeader
+        branding={branding}
         subtitle="PLATFORM SUPER ADMIN"
         authenticated={Boolean(session)}
         apiStatus={apiStatus}
@@ -131,9 +139,9 @@ function PlatformAdminApp() {
 
       {!session ? (
         <LoginPanel
-          eyebrow="AIVOLVE TECH · CONTROL PLANE"
+          eyebrow={`${branding.companyName} · CONTROL PLANE`}
           headline="Platform Governance. Zero Trust."
-          description="Manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA."
+          description={`${branding.productName} (${branding.description}) — manage client organizations, seat allocations, license lifecycles, and feature entitlements with mandatory MFA.`}
           notice={
             isSupabaseConfigured
               ? 'Platform operator identity and MFA (aal2) are strictly enforced server-side.'
@@ -222,7 +230,9 @@ function PlatformAdminApp() {
         </div>
       )}
 
-      <StatusFooter label="Smart Vyapar Platform Admin · Control Plane Foundation · MFA Required" />
+      <StatusFooter
+        label={`${branding.productName} Platform Admin · ${branding.tagline} · MFA Required`}
+      />
     </div>
   );
 }

@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "scripts": {
+    "dev:all": "node scripts/dev-all.mjs",
     "dev:api": "npm run dev -w @sv/api",
     "dev:client": "npm run dev -w @sv/client-web",
     "dev:platform": "npm run dev -w @sv/platform-admin",

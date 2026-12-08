@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import {
   assertRestrictedDatabaseRoles,
+  checkDatabaseConnectivity,
   createDatabasePool,
   withTenantScope,
   withTransaction
@@ -28,6 +29,17 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   get isConfigured(): boolean {
     return Boolean(this.tenantPool && this.platformPool);
+  }
+
+  async ping(): Promise<boolean> {
+    if (!this.tenantPool || !this.platformPool) {
+      return false;
+    }
+    const [tenantOk, platformOk] = await Promise.all([
+      checkDatabaseConnectivity(this.tenantPool),
+      checkDatabaseConnectivity(this.platformPool)
+    ]);
+    return tenantOk && platformOk;
   }
 
   async onModuleInit(): Promise<void> {

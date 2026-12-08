@@ -23,7 +23,7 @@ const licenseUpdateSchema = z
   .object({
     status: z.enum(['ACTIVE', 'READ_ONLY', 'SUSPENDED']),
     seats: z.number().int().min(1).max(100000),
-    expiresAt: z.string().datetime({ offset: true })
+    expiresAt: z.iso.datetime({ offset: true })
   })
   .strict();
 

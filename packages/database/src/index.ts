@@ -39,12 +39,21 @@ export async function withTransaction<T>(
   }
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function withTenantScope<T>(
   pool: Pool,
   userId: string,
   tenantId: string | null,
   work: (client: PoolClient) => Promise<T>
 ): Promise<T> {
+  if (!UUID_REGEX.test(userId)) {
+    throw new Error('Invalid userId for tenant scope');
+  }
+  if (tenantId !== null && !UUID_REGEX.test(tenantId)) {
+    throw new Error('Invalid tenantId for tenant scope');
+  }
   return withTransaction(pool, async (client) => {
     await client.query(
       "SELECT set_config('sv.user_id', $1, true), set_config('sv.tenant_id', $2, true)",
@@ -52,6 +61,15 @@ export async function withTenantScope<T>(
     );
     return work(client);
   });
+}
+
+export async function checkDatabaseConnectivity(pool: Pool): Promise<boolean> {
+  try {
+    await pool.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 interface RoleCheckRow {

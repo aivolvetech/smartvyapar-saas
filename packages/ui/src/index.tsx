@@ -1,6 +1,8 @@
 import React from 'react';
+import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
 
 export interface BrandHeaderProps {
+  branding?: BrandingConfig;
   subtitle: string;
   authenticated: boolean;
   onSignOut?: () => void;
@@ -8,6 +10,7 @@ export interface BrandHeaderProps {
 }
 
 export function BrandHeader({
+  branding = DEFAULT_BRANDING,
   subtitle,
   authenticated,
   onSignOut,
@@ -16,7 +19,7 @@ export function BrandHeader({
   return (
     <header>
       <div className="brand">
-        <span>SV</span> Smart Vyapar <small>{subtitle}</small>
+        <span>{branding.shortCode}</span> {branding.productName} <small>{subtitle}</small>
       </div>
       <div className="actions">
         {apiStatus && (

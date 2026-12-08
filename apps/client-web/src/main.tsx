@@ -2,13 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { createApiClient } from '@sv/api-client';
-import type { TenantContext, TenantSummary } from '@sv/shared-types';
+import { resolveBranding, type TenantContext, type TenantSummary } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import '@sv/ui/styles.css';
 
+const branding = resolveBranding({
+  productName: import.meta.env.VITE_APP_NAME,
+  companyName: import.meta.env.VITE_COMPANY_NAME,
+  description: import.meta.env.VITE_APP_DESCRIPTION,
+  tagline: import.meta.env.VITE_APP_TAGLINE
+});
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3000/v1';
+const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:3100/v1';
 
 const isSupabaseConfigured = Boolean(
   supabaseUrl &&
@@ -136,6 +143,7 @@ function ClientApp() {
   return (
     <div className="shell">
       <BrandHeader
+        branding={branding}
         subtitle="CLIENT PORTAL"
         authenticated={Boolean(session)}
         apiStatus={apiStatus}
@@ -144,9 +152,9 @@ function ClientApp() {
 
       {!session ? (
         <LoginPanel
-          eyebrow="AIVOLVE TECH · SAAS CLIENT"
+          eyebrow={`${branding.companyName} · ${branding.description}`}
           headline="Run your business. On your terms."
-          description="Secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules."
+          description={`${branding.productName} — secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules.`}
           notice={
             isSupabaseConfigured
               ? 'Development foundation — business transactions are not yet migrated.'
@@ -264,7 +272,9 @@ function ClientApp() {
         </div>
       )}
 
-      <StatusFooter label="Smart Vyapar Client Portal · Development foundation · Not for live financial data" />
+      <StatusFooter
+        label={`${branding.productName} · ${branding.tagline} · Development foundation`}
+      />
     </div>
   );
 }
