@@ -9,7 +9,7 @@ import type {
   WarehouseDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
-import { AdminConsole } from './AdminConsole.js';
+import { SetupWorkspace } from './setup/SetupWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -104,7 +104,7 @@ const NAVIGATION: NavGroup[] = [
       { route: 'outstanding', label: 'Outstanding Balances' }
     ]
   },
-  { label: 'Administration', items: [{ route: 'administration', label: 'Users, Access & Organization' }] },
+  { label: 'Administration', items: [{ route: 'administration', label: 'Client Setup & Security' }] },
   { label: 'Reports', items: [{ route: 'reports', label: 'Business Reports' }] }
 ];
 
@@ -147,8 +147,8 @@ const DETAIL: Record<Route, { title: string; description: string }> = {
   receipts: { title: 'Receipts', description: 'Customer receipt recording and allocation workflow.' },
   outstanding: { title: 'Outstanding Balances', description: 'Receivables and payables aging by approved party.' },
   administration: {
-    title: 'Administration',
-    description: 'Tenant users, roles, profiles, organization and licensing controls.'
+    title: 'Client Setup & Administration',
+    description: 'Centralized setup home, users, role hierarchy, profiles, permission sets, company settings, security center & licensing.'
   },
   reports: { title: 'Business Reports', description: 'Sales, purchase, inventory and financial report workspace.' }
 };
@@ -759,7 +759,7 @@ export function RdmsWorkspace({
             />
           ) : route === 'administration' ? (
             canAdmin ? (
-              <AdminConsole tenantId={tenantId} api={api} onMessage={onMessage} />
+              <SetupWorkspace tenantId={tenantId} api={api} onMessage={onMessage} />
             ) : (
               <section className="panel rdms-denied">
                 <h2>Administration access required</h2>

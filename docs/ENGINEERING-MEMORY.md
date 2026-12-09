@@ -1,10 +1,15 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 05.3 — Manual Acceptance Hardening & Invitation Quota Closure (`v0.1.0`)
+- **Milestone**: 06 — Advanced Client Administration & Security Center (`v0.1.0`)
 - **Date**: 2026-12-09
 
-## Implemented Functionality (M01 – M05.3)
+## Implemented Functionality (M01 – M06)
+- **M06 Advanced Client Administration & Security Center (`015`–`016`)**:
+  - **Database Schema & Guards (`015_m06_advanced_client_admin.sql`, `016_m06_1_role_update_fix.sql`)**: Seeded `admin.security`, `admin.company`, and `reports.read` permissions; extended `sv_data.profile` (`is_system`, `allowed_modules`), `sv_data.role` / `sv_data.permission_set` (`description`), `sv_data.organization` / `branch` / `warehouse` (GSTIN, phone, address JSON), and `sv_data.system_settings` (`time_format`, `default_locale`, `session_timeout_minutes`, `mfa_required_for_all`); created `sv_data.company_profile` and `sv_auth.auth_event` under `ENABLE + FORCE ROW LEVEL SECURITY`; added restricted `SECURITY DEFINER` helpers (`list_tenant_security_sessions`, `revoke_tenant_user_session`, `list_tenant_auth_events`, `update_tenant_member_role` with `#variable_conflict use_column` and `LAST_OWNER_PROTECTED`).
+  - **Backend Administration & Security Engine (`@sv/api`)**: Enhanced `IdentityController` (`updateUserRole`, `getUserDetails`, server-side `getEffectiveAccess`, and last-active-`OWNER` deactivation/removal protection), `AccessController` (profile/permission-set get/update/clone/delete, role tree/edit/move/delete with multi-hop cycle guard, bounded `canDelegate` and read-only license compatibility checks), `OrganizationController` (`company-profile`, `system-settings`, `organizations/:orgId/settings`, branch/warehouse patch with atomic quota checks, `number-sequences` CRUD), `SecurityController` (`/security/sessions`, `/security/sessions/revoke`, `/security/auth-events`, `/security/audit-logs`, `/security/license-history`), and Better Auth `after` auth-event hooks.
+  - **Centralized Setup Workspace (`apps/client-web/src/setup/*`, `@sv/ui`)**: Implemented `SetupWorkspace` (Setup Home, Quick Find search, recently visited & frequently used shortcuts separated from daily business modules), `UsersManagementPanel`, `RoleHierarchyPanel` (visual expandable tree), `ProfilesPanel` (matrices + FLS + clone + delete guard), `PermissionSetsPanel`, `EffectiveAccessPanel` (live server inspection + denial reasons), `CompanyOrgSettingsPanel`, `SecurityCenterPanel`, plus M07 draft metadata TypeScript interfaces in `@sv/shared-types`.
+  - **Verification**: Executed full verification suite cleanly: **64/64 unit tests** + **17/17 live Neon PostgreSQL / Better Auth E2E tests** (**81/81 passed, 0 failed, 0 skipped**), 0 secret findings, 0 high/critical runtime vulnerabilities, clean lint/build/typecheck/`prisma validate`.
 - **M05.3 Manual Acceptance Hardening & Enhanced RDMS UI Integration (`011`–`014`)**:
   - **Enhanced Enterprise RDMS UI Integration**: Integrated `RecordList` and `RecordDetail` (`@sv/ui`), `RdmsWorkspace` (`apps/client-web`), workspace picker, collapsible navigation groups, favourites, recently visited pages, global module search, dark/light theme & `CLASSIC`/`MODERN` workspace modes, responsive sidebar/topbar, live authorized topbar Organization/Branch/Warehouse selectors and Organizational Directory (`RecordList`/`RecordDetail`), Sales entitlement probe integration, and full preservation of `AdminConsole`, `SubscriptionConsole`, Better Auth MFA (`aal2`), invitation registration/acceptance, and session controls.
   - **Targeted Security Closure (`011`–`012`)**: Added `quota_consumed_at` on `sv_auth.user_invitation`, hardened `sv_control.consume_invitation_seat_quota()` to lock the `PENDING` invitation row (`FOR UPDATE`), bind recipient identity to caller's verified email, block replay/double consumption, and prevent duplicate active licenses; implemented atomic `SECURITY DEFINER` `sv_control.accept_tenant_invitation()` (`#variable_conflict use_column`) plus `POST /v1/invitations/register` (strictly invitation-token gated).
@@ -28,6 +33,7 @@
 2. **Unconditional `SECURITY DEFINER` Guarding**: All privileged database helpers validate transaction GUCs, active roles, and authoritative state inside fixed `search_path = pg_catalog` blocks rather than relying on `current_user`.
 3. **Credential-Separated CI**: Ordinary unit/static security tests run on every PR to `feature/enterprise-saas-foundation` without secrets; live PostgreSQL/Better Auth E2E tests run locally against dev Neon (`test:live`) and explicitly report skips in CI.
 
-## Planned (Next: Milestone 06+)
+## Planned (Next: Milestone 07+)
+- **M07 Customizer & Metadata Runtime**: Tenant-configurable custom objects, custom fields, page layouts, record types, list views, and validation rules (interfaces prepared in `@sv/shared-types`).
 - ERP/RDMS business modules (Sales Orders/Invoices, Purchases, Inventory/Warehouse stock movements, GST Accounting, POS), billing automation, and runtime metering for reserved quotas (`custom_objects`, `custom_fields`, `api_requests`, `file_storage_mb`, `automation_executions`).
 - Full external OWASP ASVS Level 2 penetration test and production deployment approval.

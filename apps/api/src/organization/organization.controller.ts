@@ -1,6 +1,14 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
+import type {
+  BranchDto,
+  CompanyProfileDto,
+  NumberSequenceDto,
+  OrganizationDto,
+  OrganizationSettingsDto,
+  SystemSettingsDto,
+  WarehouseDto
+} from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
@@ -25,7 +33,75 @@ const updateOrgSchema = z
     name: z.string().trim().min(1).max(160).optional(),
     legalName: z.string().trim().min(1).max(200).optional(),
     taxId: z.string().trim().max(40).nullable().optional(),
+    gstin: z.string().trim().max(32).nullable().optional(),
+    phone: z.string().trim().max(40).nullable().optional(),
+    addressJson: z.record(z.string(), z.unknown()).optional(),
     active: z.boolean().optional()
+  })
+  .strict();
+
+const updateBranchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    phone: z.string().trim().max(40).nullable().optional(),
+    addressJson: z.record(z.string(), z.unknown()).optional(),
+    active: z.boolean().optional()
+  })
+  .strict();
+
+const updateWarehouseSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    addressJson: z.record(z.string(), z.unknown()).optional(),
+    active: z.boolean().optional()
+  })
+  .strict();
+
+const companyProfileSchema = z
+  .object({
+    legalName: z.string().trim().min(1).max(200),
+    displayName: z.string().trim().min(1).max(160),
+    logoUrl: z.string().trim().max(512).nullable().optional(),
+    gstin: z.string().trim().max(32).nullable().optional(),
+    taxId: z.string().trim().max(40).nullable().optional(),
+    email: z.email().max(320).nullable().optional(),
+    phone: z.string().trim().max(40).nullable().optional(),
+    website: z.string().trim().max(256).nullable().optional(),
+    billingAddressJson: z.record(z.string(), z.unknown()).optional(),
+    shippingAddressJson: z.record(z.string(), z.unknown()).optional(),
+    timezone: z.string().trim().min(2).max(64).optional(),
+    locale: z.string().trim().min(2).max(32).optional(),
+    currencyCode: z.string().length(3).optional()
+  })
+  .strict();
+
+const systemSettingsSchema = z
+  .object({
+    dateFormat: z.string().trim().min(4).max(32).optional(),
+    timeFormat: z.enum(['12h', '24h']).optional(),
+    numberFormat: z.string().trim().min(2).max(32).optional(),
+    defaultLocale: z.string().trim().min(2).max(32).optional(),
+    auditRetentionDays: z.number().int().min(30).max(3650).optional(),
+    sessionTimeoutMinutes: z.number().int().min(15).max(1440).optional(),
+    mfaRequiredForAll: z.boolean().optional()
+  })
+  .strict();
+
+const createNumberSeqSchema = z
+  .object({
+    organizationId: z.uuid(),
+    branchId: z.uuid(),
+    documentType: z.string().trim().regex(/^[A-Z0-9_]{2,48}$/),
+    prefix: z.string().trim().min(1).max(24),
+    padding: z.number().int().min(2).max(12).optional(),
+    nextValue: z.number().int().min(1).max(999999999).optional()
+  })
+  .strict();
+
+const updateNumberSeqSchema = z
+  .object({
+    prefix: z.string().trim().min(1).max(24).optional(),
+    padding: z.number().int().min(2).max(12).optional()
   })
   .strict();
 
@@ -222,10 +298,23 @@ export class OrganizationController {
            SET name = COALESCE($3, name),
                legal_name = COALESCE($4, legal_name),
                tax_id = COALESCE($5, tax_id),
-               active = COALESCE($6, active)
+               gstin = COALESCE($6, gstin),
+               phone = COALESCE($7, phone),
+               address_json = COALESCE($8::jsonb, address_json),
+               active = COALESCE($9, active)
            WHERE tenant_id = $1 AND id = $2
-           RETURNING id, tenant_id, code, name, legal_name, tax_id, active, created_at`,
-          [tenantId, orgId, data.name ?? null, data.legalName ?? null, data.taxId ?? null, data.active ?? null]
+           RETURNING id, tenant_id, code, name, legal_name, tax_id, gstin, phone, address_json, active, created_at`,
+          [
+            tenantId,
+            orgId,
+            data.name ?? null,
+            data.legalName ?? null,
+            data.taxId ?? null,
+            data.gstin ?? null,
+            data.phone ?? null,
+            data.addressJson ? JSON.stringify(data.addressJson) : null,
+            data.active ?? null
+          ]
         )
       ).rows[0]!;
       if (data.active === false && existing.active) {
@@ -301,6 +390,65 @@ export class OrganizationController {
           [tenantId, data.organizationId, data.code, data.name]
         )
       ).rows[0]!;
+    });
+  }
+
+  @Patch('branches/:branchId')
+  @ApiOperation({ summary: 'Update or toggle active status on a branch with atomic quota tracking' })
+  async updateBranch(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('branchId') rawBranchId: string,
+    @Body() body: unknown
+  ): Promise<BranchDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const branchId = validateInput(uuidSchema, rawBranchId);
+    const data = validateInput(updateBranchSchema, body);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const existing = (
+        await client.query<{ active: boolean }>(
+          `SELECT active FROM sv_data.branch WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [tenantId, branchId]
+        )
+      ).rows[0];
+      if (!existing) {
+        throw new NotFoundException('Branch not found');
+      }
+      if (data.active === true && !existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'branches', 1);
+      }
+      const updated = (
+        await client.query<BranchDto>(
+          `UPDATE sv_data.branch
+           SET name = COALESCE($3, name),
+               phone = COALESCE($4, phone),
+               address_json = COALESCE($5::jsonb, address_json),
+               active = COALESCE($6, active)
+           WHERE tenant_id = $1 AND id = $2
+           RETURNING id, tenant_id, organization_id, code, name, phone, address_json, active, created_at`,
+          [
+            tenantId,
+            branchId,
+            data.name ?? null,
+            data.phone ?? null,
+            data.addressJson ? JSON.stringify(data.addressJson) : null,
+            data.active ?? null
+          ]
+        )
+      ).rows[0]!;
+      if (data.active === false && existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'branches', -1);
+      }
+      return updated;
     });
   }
 
@@ -451,6 +599,63 @@ export class OrganizationController {
     });
   }
 
+  @Patch('warehouses/:warehouseId')
+  @ApiOperation({ summary: 'Update or toggle active status on a warehouse with atomic quota tracking' })
+  async updateWarehouse(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('warehouseId') rawWarehouseId: string,
+    @Body() body: unknown
+  ): Promise<WarehouseDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const warehouseId = validateInput(uuidSchema, rawWarehouseId);
+    const data = validateInput(updateWarehouseSchema, body);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const existing = (
+        await client.query<{ active: boolean }>(
+          `SELECT active FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [tenantId, warehouseId]
+        )
+      ).rows[0];
+      if (!existing) {
+        throw new NotFoundException('Warehouse not found');
+      }
+      if (data.active === true && !existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'warehouses', 1);
+      }
+      const updated = (
+        await client.query<WarehouseDto>(
+          `UPDATE sv_data.warehouse
+           SET name = COALESCE($3, name),
+               address_json = COALESCE($4::jsonb, address_json),
+               active = COALESCE($5, active)
+           WHERE tenant_id = $1 AND id = $2
+           RETURNING id, tenant_id, organization_id, branch_id, code, name, address_json, active, created_at`,
+          [
+            tenantId,
+            warehouseId,
+            data.name ?? null,
+            data.addressJson ? JSON.stringify(data.addressJson) : null,
+            data.active ?? null
+          ]
+        )
+      ).rows[0]!;
+      if (data.active === false && existing.active) {
+        await assertAndConsumeQuota(client, tenantId, 'warehouses', -1);
+      }
+      return updated;
+    });
+  }
+
   @Get('financial-years')
   @ApiOperation({ summary: 'List financial years' })
   async listFinancialYears(
@@ -505,6 +710,40 @@ export class OrganizationController {
           [tenantId, data.organizationId, data.code, data.startsOn, data.endsOn]
         )
       ).rows[0];
+    });
+  }
+
+  @Get('organizations/:orgId/settings')
+  @ApiOperation({ summary: 'Get organization settings (currency, precision, OWD)' })
+  async getOrgSettings(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('orgId') rawOrgId: string
+  ): Promise<OrganizationSettingsDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const orgId = validateInput(uuidSchema, rawOrgId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: orgId
+      });
+      const row = (
+        await client.query<OrganizationSettingsDto>(
+          `SELECT tenant_id, organization_id, base_currency, price_precision, qty_precision, default_owd_access, updated_at
+           FROM sv_data.organization_settings
+           WHERE tenant_id = $1 AND organization_id = $2`,
+          [tenantId, orgId]
+        )
+      ).rows[0];
+      if (!row) {
+        throw new NotFoundException('Organization settings not found');
+      }
+      return row;
     });
   }
 
@@ -647,6 +886,311 @@ export class OrganizationController {
       }
 
       return { ok: true };
+    });
+  }
+
+  @Get('company-profile')
+  @ApiOperation({ summary: 'Get legal company profile, GSTIN, regional defaults, and addresses' })
+  async getCompanyProfile(@Req() req: Request, @Param('id') rawId: string): Promise<CompanyProfileDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const existing = (
+        await client.query<CompanyProfileDto>(
+          `SELECT tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
+                  billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at
+           FROM sv_data.company_profile
+           WHERE tenant_id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (existing) {
+        return existing;
+      }
+      return (
+        await client.query<CompanyProfileDto>(
+          `INSERT INTO sv_data.company_profile (tenant_id) VALUES ($1)
+           ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
+           RETURNING tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
+                     billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at`,
+          [tenantId]
+        )
+      ).rows[0]!;
+    });
+  }
+
+  @Put('company-profile')
+  @ApiOperation({ summary: 'Update legal company profile, logo URL, GSTIN, and addresses (requires admin.company + MFA)' })
+  async updateCompanyProfile(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<CompanyProfileDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(companyProfileSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.company',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const updated = (
+        await client.query<CompanyProfileDto>(
+          `INSERT INTO sv_data.company_profile (
+             tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
+             billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::jsonb, '{}'::jsonb), COALESCE($11::jsonb, '{}'::jsonb),
+                   COALESCE($12, 'Asia/Kolkata'), COALESCE($13, 'en-IN'), COALESCE($14, 'INR'), now())
+           ON CONFLICT (tenant_id) DO UPDATE SET
+             legal_name = excluded.legal_name,
+             display_name = excluded.display_name,
+             logo_url = COALESCE($4, sv_data.company_profile.logo_url),
+             gstin = $5,
+             tax_id = $6,
+             email = $7,
+             phone = $8,
+             website = $9,
+             billing_address_json = COALESCE($10::jsonb, sv_data.company_profile.billing_address_json),
+             shipping_address_json = COALESCE($11::jsonb, sv_data.company_profile.shipping_address_json),
+             timezone = COALESCE($12, sv_data.company_profile.timezone),
+             locale = COALESCE($13, sv_data.company_profile.locale),
+             currency_code = COALESCE($14, sv_data.company_profile.currency_code),
+             updated_at = now()
+           RETURNING tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
+                     billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at`,
+          [
+            tenantId,
+            data.legalName,
+            data.displayName,
+            data.logoUrl ?? null,
+            data.gstin ?? null,
+            data.taxId ?? null,
+            data.email ?? null,
+            data.phone ?? null,
+            data.website ?? null,
+            data.billingAddressJson ? JSON.stringify(data.billingAddressJson) : null,
+            data.shippingAddressJson ? JSON.stringify(data.shippingAddressJson) : null,
+            data.timezone ?? null,
+            data.locale ?? null,
+            data.currencyCode ?? null
+          ]
+        )
+      ).rows[0]!;
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'COMPANY_PROFILE_UPDATED', 'company_profile', $3, $4)`,
+        [tenantId, identity.id, tenantId, JSON.stringify({ displayName: data.displayName, gstin: data.gstin ?? null })]
+      );
+      return updated;
+    });
+  }
+
+  @Get('system-settings')
+  @ApiOperation({ summary: 'Get tenant system formatting and security policy preferences' })
+  async getSystemSettings(@Req() req: Request, @Param('id') rawId: string): Promise<SystemSettingsDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const existing = (
+        await client.query<SystemSettingsDto>(
+          `SELECT tenant_id, date_format, time_format, number_format, default_locale,
+                  audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at
+           FROM sv_data.system_settings
+           WHERE tenant_id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (existing) {
+        return existing;
+      }
+      return (
+        await client.query<SystemSettingsDto>(
+          `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
+           ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
+           RETURNING tenant_id, date_format, time_format, number_format, default_locale,
+                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at`,
+          [tenantId]
+        )
+      ).rows[0]!;
+    });
+  }
+
+  @Patch('system-settings')
+  @ApiOperation({ summary: 'Update date/time/number format and tenant MFA/session policies (requires admin.company)' })
+  async updateSystemSettings(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<SystemSettingsDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(systemSettingsSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.company',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const updated = (
+        await client.query<SystemSettingsDto>(
+          `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
+           ON CONFLICT (tenant_id) DO NOTHING`,
+          [tenantId]
+        )
+      );
+      void updated;
+      const res = (
+        await client.query<SystemSettingsDto>(
+          `UPDATE sv_data.system_settings
+           SET date_format = COALESCE($2, date_format),
+               time_format = COALESCE($3, time_format),
+               number_format = COALESCE($4, number_format),
+               default_locale = COALESCE($5, default_locale),
+               audit_retention_days = COALESCE($6, audit_retention_days),
+               session_timeout_minutes = COALESCE($7, session_timeout_minutes),
+               mfa_required_for_all = COALESCE($8, mfa_required_for_all),
+               updated_at = now()
+           WHERE tenant_id = $1
+           RETURNING tenant_id, date_format, time_format, number_format, default_locale,
+                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at`,
+          [
+            tenantId,
+            data.dateFormat ?? null,
+            data.timeFormat ?? null,
+            data.numberFormat ?? null,
+            data.defaultLocale ?? null,
+            data.auditRetentionDays ?? null,
+            data.sessionTimeoutMinutes ?? null,
+            data.mfaRequiredForAll ?? null
+          ]
+        )
+      ).rows[0]!;
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'SYSTEM_SETTINGS_UPDATED', 'system_settings', $3, $4)`,
+        [tenantId, identity.id, tenantId, JSON.stringify(data)]
+      );
+      return res;
+    });
+  }
+
+  @Get('number-sequences')
+  @ApiOperation({ summary: 'List business document numbering sequences scoped to organization/branch' })
+  async listNumberSequences(@Req() req: Request, @Param('id') rawId: string): Promise<NumberSequenceDto[]> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: false,
+        admin: true,
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return (
+        await client.query<NumberSequenceDto>(
+          `SELECT id, tenant_id, organization_id, branch_id, document_type, prefix, next_value::text, padding, version
+           FROM sv_data.number_sequence
+           WHERE tenant_id = $1
+           ORDER BY document_type, prefix`,
+          [tenantId]
+        )
+      ).rows;
+    });
+  }
+
+  @Post('number-sequences')
+  @ApiOperation({ summary: 'Create a document numbering sequence for an organization branch' })
+  async createNumberSequence(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<NumberSequenceDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(createNumberSeqSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
+      });
+      const br = await client.query(
+        `SELECT 1 FROM sv_data.branch WHERE tenant_id = $1 AND organization_id = $2 AND id = $3`,
+        [tenantId, data.organizationId, data.branchId]
+      );
+      if (!br.rowCount) {
+        throw new BadRequestException('Branch does not belong to target organization');
+      }
+      return (
+        await client.query<NumberSequenceDto>(
+          `INSERT INTO sv_data.number_sequence (tenant_id, organization_id, branch_id, document_type, prefix, next_value, padding)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, tenant_id, organization_id, branch_id, document_type, prefix, next_value::text, padding, version`,
+          [tenantId, data.organizationId, data.branchId, data.documentType, data.prefix, data.nextValue ?? 1, data.padding ?? 6]
+        )
+      ).rows[0]!;
+    });
+  }
+
+  @Patch('number-sequences/:seqId')
+  @ApiOperation({ summary: 'Update prefix or padding on a document numbering sequence' })
+  async updateNumberSequence(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('seqId') rawSeqId: string,
+    @Body() body: unknown
+  ): Promise<NumberSequenceDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const seqId = validateInput(uuidSchema, rawSeqId);
+    const data = validateInput(updateNumberSeqSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.organization',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const updated = (
+        await client.query<NumberSequenceDto>(
+          `UPDATE sv_data.number_sequence
+           SET prefix = COALESCE($3, prefix),
+               padding = COALESCE($4, padding),
+               version = version + 1
+           WHERE tenant_id = $1 AND id = $2
+           RETURNING id, tenant_id, organization_id, branch_id, document_type, prefix, next_value::text, padding, version`,
+          [tenantId, seqId, data.prefix ?? null, data.padding ?? null]
+        )
+      ).rows[0];
+      if (!updated) {
+        throw new NotFoundException('Number sequence not found');
+      }
+      return updated;
     });
   }
 }

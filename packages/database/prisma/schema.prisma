@@ -51,6 +51,7 @@ model Tenant {
   upgradeRequests        UpgradeRequest[]
   quotaUsages            TenantQuotaUsage[]
   licenseTypeAllocations TenantLicenseAllocation[]
+  companyProfile         CompanyProfile?
 
   @@map("tenant")
   @@schema("sv_control")
@@ -489,6 +490,9 @@ model Organization {
   name            String
   legalName       String                @map("legal_name")
   taxId           String?               @map("tax_id")
+  gstin           String?
+  phone           String?
+  addressJson     Json                  @default("{}") @map("address_json")
   active          Boolean               @default(true)
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant          Tenant                @relation(fields: [tenantId], references: [id])
@@ -512,6 +516,8 @@ model Branch {
   organizationId    String                 @map("organization_id") @db.Uuid
   code              String
   name              String
+  phone             String?
+  addressJson       Json                   @default("{}") @map("address_json")
   active            Boolean                @default(true)
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   organization      Organization           @relation(fields: [tenantId, organizationId], references: [tenantId, id])
@@ -551,6 +557,7 @@ model Warehouse {
   branchId        String                    @map("branch_id") @db.Uuid
   code            String
   name            String
+  addressJson     Json                      @default("{}") @map("address_json")
   active          Boolean                   @default(true)
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   organization    Organization              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
@@ -630,6 +637,7 @@ model Role {
   tenantId        String              @map("tenant_id") @db.Uuid
   code            String
   name            String
+  description     String              @default("")
   isSystem        Boolean             @default(false) @map("is_system")
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant          Tenant              @relation(fields: [tenantId], references: [id])
@@ -663,6 +671,8 @@ model Profile {
   code        String
   name        String
   description String              @default("")
+  isSystem    Boolean             @default(false) @map("is_system")
+  allowedModules String[]         @default([]) @map("allowed_modules")
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant            Tenant                 @relation(fields: [tenantId], references: [id])
   permissions       ProfilePermission[]
@@ -693,6 +703,7 @@ model PermissionSet {
   tenantId    String                    @map("tenant_id") @db.Uuid
   code        String
   name        String
+  description String                    @default("")
   createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   tenant      Tenant                    @relation(fields: [tenantId], references: [id])
   permissions PermissionSetPermission[]
@@ -752,15 +763,54 @@ model RecordSharingRule {
 }
 
 model SystemSettings {
-  tenantId           String   @id @map("tenant_id") @db.Uuid
-  dateFormat         String   @default("DD/MM/YYYY") @map("date_format")
-  numberFormat       String   @default("en-IN") @map("number_format")
-  auditRetentionDays Int      @default(365) @map("audit_retention_days")
-  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+  tenantId              String   @id @map("tenant_id") @db.Uuid
+  dateFormat            String   @default("DD/MM/YYYY") @map("date_format")
+  timeFormat            String   @default("24h") @map("time_format")
+  numberFormat          String   @default("en-IN") @map("number_format")
+  defaultLocale         String   @default("en-IN") @map("default_locale")
+  auditRetentionDays    Int      @default(365) @map("audit_retention_days")
+  sessionTimeoutMinutes Int      @default(720) @map("session_timeout_minutes")
+  mfaRequiredForAll     Boolean  @default(false) @map("mfa_required_for_all")
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                Tenant   @relation(fields: [tenantId], references: [id])
 
   @@map("system_settings")
   @@schema("sv_data")
+}
+
+model CompanyProfile {
+  tenantId            String   @id @map("tenant_id") @db.Uuid
+  legalName           String   @default("") @map("legal_name")
+  displayName         String   @default("") @map("display_name")
+  logoUrl             String?  @map("logo_url")
+  gstin               String?
+  taxId               String?  @map("tax_id")
+  email               String?
+  phone               String?
+  website             String?
+  billingAddressJson  Json     @default("{}") @map("billing_address_json")
+  shippingAddressJson Json     @default("{}") @map("shipping_address_json")
+  timezone            String   @default("Asia/Kolkata")
+  locale              String   @default("en-IN")
+  currencyCode        String   @default("INR") @map("currency_code") @db.Char(3)
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant              Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("company_profile")
+  @@schema("sv_data")
+}
+
+model AuthEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  email     String   @default("")
+  eventType String   @map("event_type")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("auth_event")
+  @@schema("sv_auth")
 }
 
 model NumberSequence {

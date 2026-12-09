@@ -12,6 +12,7 @@ import { TenantLicensingController } from './licensing/tenant-licensing.controll
 import { OrganizationController } from './organization/organization.controller.js';
 import { PlatformGovernanceController } from './platform/platform-governance.controller.js';
 import { PlatformController } from './platform/platform.controller.js';
+import { SecurityController } from './security/security.controller.js';
 import { TenancyController } from './tenancy/tenancy.controller.js';
 
 export const APP_ENV = 'APP_ENV';
@@ -34,7 +35,8 @@ export const APP_ENV = 'APP_ENV';
     TenantLicensingController,
     IdentityController,
     OrganizationController,
-    AccessController
+    AccessController,
+    SecurityController
   ],
   providers: [
     {

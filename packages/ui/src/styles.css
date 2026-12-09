@@ -745,3 +745,116 @@ footer {
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
+/* M06 Centralized Setup Workspace */
+.setup-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.setup-rail {
+  background: var(--rdms-surface);
+  border: 1px solid var(--rdms-border);
+  border-radius: 10px;
+  padding: 14px;
+}
+.setup-cat {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--rdms-muted);
+  margin: 14px 0 6px;
+}
+.setup-nav-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--rdms-ink);
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  margin-bottom: 3px;
+  cursor: pointer;
+}
+.setup-nav-item:hover {
+  background: rgba(13, 138, 114, 0.08);
+}
+.setup-nav-item.active {
+  background: rgba(13, 138, 114, 0.14);
+  border-color: rgba(13, 138, 114, 0.35);
+  color: var(--rdms-teal);
+  font-weight: 600;
+}
+.setup-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.setup-tile {
+  text-align: left;
+  background: var(--rdms-surface);
+  border: 1px solid var(--rdms-border);
+  border-radius: 10px;
+  padding: 14px;
+  color: var(--rdms-ink);
+  cursor: pointer;
+}
+.setup-tile:hover {
+  border-color: var(--rdms-teal);
+}
+.setup-tile strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.setup-tile small {
+  color: var(--rdms-muted);
+  font-size: 12px;
+}
+.setup-tree-branch {
+  border-left: 2px solid var(--rdms-border);
+  padding-left: 16px;
+  margin-left: 8px;
+}
+.setup-tree-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rdms-border);
+  border-radius: 8px;
+  background: var(--rdms-surface);
+  margin-bottom: 8px;
+}
+.setup-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--rdms-border);
+  margin-right: 4px;
+  margin-bottom: 4px;
+}
+.setup-tag.danger {
+  background: #fdecec;
+  border-color: #e5a3a3;
+  color: #7b1e1e;
+}
+.setup-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .setup-shell,
+  .setup-split {
+    grid-template-columns: 1fr;
+  }
+}

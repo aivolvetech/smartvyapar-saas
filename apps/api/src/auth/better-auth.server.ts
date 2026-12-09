@@ -87,17 +87,62 @@ export function createBetterAuthInstance(env: AppEnv) {
     },
     hooks: {
       after: createAuthMiddleware(async (ctx) => {
-        if (!MFA_VERIFICATION_PATHS.has(ctx.path)) {
+        const ipHeader =
+          ctx.headers?.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+          ctx.headers?.get('x-real-ip') ??
+          null;
+        const userAgent = ctx.headers?.get('user-agent')?.slice(0, 256) ?? null;
+
+        const recordAuthEvent = async (
+          userId: string | null,
+          email: string,
+          eventType: 'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED'
+        ) => {
+          try {
+            await pool.query(
+              `INSERT INTO sv_auth.auth_event (user_id, email, event_type, ip_address, user_agent)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [userId, email.toLowerCase().slice(0, 320), eventType, ipHeader?.slice(0, 64) ?? null, userAgent]
+            );
+          } catch {
+            // Audit logging must remain non-blocking for authentication endpoints.
+          }
+        };
+
+        if (MFA_VERIFICATION_PATHS.has(ctx.path)) {
+          const sessionId = ctx.context.newSession?.session?.id;
+          const user = ctx.context.newSession?.user;
+          if (sessionId) {
+            await pool.query(
+              `UPDATE sv_auth.ba_session
+               SET "aal" = 'aal2', "mfaVerifiedAt" = now()
+               WHERE id = $1`,
+              [sessionId]
+            );
+            await recordAuthEvent(user?.id ?? null, user?.email ?? '', 'MFA_VERIFIED');
+          }
           return;
         }
-        const sessionId = ctx.context.newSession?.session?.id;
-        if (sessionId) {
-          await pool.query(
-            `UPDATE sv_auth.ba_session
-             SET "aal" = 'aal2', "mfaVerifiedAt" = now()
-             WHERE id = $1`,
-            [sessionId]
-          );
+
+        if (ctx.path === '/sign-in/email') {
+          const bodyEmail =
+            typeof (ctx.body as { email?: unknown } | undefined)?.email === 'string'
+              ? String((ctx.body as { email: string }).email)
+              : '';
+          const newSessionUser = ctx.context.newSession?.user;
+          if (newSessionUser?.id) {
+            await recordAuthEvent(newSessionUser.id, newSessionUser.email ?? bodyEmail, 'LOGIN_SUCCESS');
+          } else if (bodyEmail) {
+            await recordAuthEvent(null, bodyEmail, 'LOGIN_FAILED');
+          }
+          return;
+        }
+
+        if (ctx.path === '/two-factor/enable' && !(ctx.context.returned instanceof Error)) {
+          const sessionUser = ctx.context.session?.user;
+          if (sessionUser?.id) {
+            await recordAuthEvent(sessionUser.id, sessionUser.email ?? '', 'MFA_ENROLLED');
+          }
         }
       })
     },

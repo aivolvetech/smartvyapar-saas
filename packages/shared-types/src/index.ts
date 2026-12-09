@@ -367,3 +367,245 @@ export interface TenantSubscriptionOverviewDto {
   quotas: TenantQuotaDto[];
   upgradeRequests: UpgradeRequestDto[];
 }
+
+export interface TenantUserDetailDto {
+  user_id: string;
+  email: string;
+  display_name: string;
+  user_status: string;
+  mfa_enabled: boolean;
+  last_login_at: string | null;
+  role: TenantRole;
+  active: boolean;
+  grants: string[];
+  profile: { id: string; code: string; name: string } | null;
+  accessRole: { id: string; code: string; name: string } | null;
+  permissionSets: Array<{ id: string; code: string; name: string }>;
+  branches: Array<{ id: string; code: string; name: string; organization_id: string }>;
+  warehouses: Array<{ id: string; code: string; name: string; branch_id: string }>;
+  licenseAssignment: {
+    id: string;
+    status: string;
+    license_type_id: string | null;
+    license_type_code: string | null;
+    license_type_name: string | null;
+    is_read_only: boolean;
+    expires_at: string | null;
+    assigned_at: string;
+  } | null;
+}
+
+export interface EffectiveAccessReportDto {
+  userId: string;
+  email: string;
+  displayName: string;
+  evaluatedAt: string;
+  accountActive: boolean;
+  membershipActive: boolean;
+  membershipRole: TenantRole | null;
+  tenantStatus: TenantLifecycleStatus | null;
+  subscriptionStatus: string | null;
+  subscriptionEndsAt: string | null;
+  licenseStatus: string | null;
+  licenseTypeCode: string | null;
+  licenseTypeName: string | null;
+  licenseExpiresAt: string | null;
+  isReadOnly: boolean;
+  allowedModules: string[];
+  profile: { id: string; code: string; name: string; is_system: boolean } | null;
+  roleHierarchy: { id: string; code: string; name: string } | null;
+  permissionSets: Array<{ id: string; code: string; name: string }>;
+  enabledTenantFeatures: string[];
+  effectivePermissions: Array<{
+    code: string;
+    objectName: string;
+    action: string;
+    sources: Array<'MEMBERSHIP_GRANT' | 'PROFILE' | 'PERMISSION_SET'>;
+  }>;
+  fieldPermissions: Array<{
+    objectName: string;
+    fieldName: string;
+    canRead: boolean;
+    canEdit: boolean;
+    source: string;
+  }>;
+  organizationScope: Array<{ id: string; code: string; name: string }>;
+  branchScope: Array<{ id: string; code: string; name: string }>;
+  warehouseScope: Array<{ id: string; code: string; name: string }>;
+  denialReasons: string[];
+}
+
+export interface RoleTreeNodeDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  parent_role_id: string | null;
+  assigned_user_count: number;
+  created_at: string;
+}
+
+export interface ProfileDetailDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  allowed_modules: string[];
+  created_at: string;
+  permissions: Array<{ permission_code: string; allowed: boolean }>;
+  fieldPermissions: Array<{
+    object_name: string;
+    field_name: string;
+    can_read: boolean;
+    can_edit: boolean;
+  }>;
+  assignedUsers: Array<{ user_id: string; email: string; display_name: string }>;
+}
+
+export interface PermissionSetDetailDto {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  created_at: string;
+  permissions: Array<{ permission_code: string; allowed: boolean }>;
+  assignedUsers: Array<{ user_id: string; email: string; display_name: string }>;
+}
+
+export interface CompanyProfileDto {
+  tenant_id: string;
+  legal_name: string;
+  display_name: string;
+  logo_url: string | null;
+  gstin: string | null;
+  tax_id: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  billing_address_json: Record<string, unknown>;
+  shipping_address_json: Record<string, unknown>;
+  timezone: string;
+  locale: string;
+  currency_code: string;
+  updated_at: string;
+}
+
+export interface SystemSettingsDto {
+  tenant_id: string;
+  date_format: string;
+  time_format: string;
+  number_format: string;
+  default_locale: string;
+  audit_retention_days: number;
+  session_timeout_minutes: number;
+  mfa_required_for_all: boolean;
+  updated_at: string;
+}
+
+export interface OrganizationSettingsDto {
+  tenant_id: string;
+  organization_id: string;
+  base_currency: string;
+  price_precision: number;
+  qty_precision: number;
+  default_owd_access: 'PRIVATE' | 'READ_ONLY' | 'READ_WRITE';
+  updated_at: string;
+}
+
+export interface NumberSequenceDto {
+  id: string;
+  tenant_id: string;
+  organization_id: string;
+  branch_id: string;
+  document_type: string;
+  prefix: string;
+  next_value: string;
+  padding: number;
+  version: number;
+}
+
+export interface TenantSecuritySessionDto {
+  session_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  aal: AuthAssuranceLevel;
+  mfa_verified_at: string | null;
+  mfa_enabled: boolean;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface TenantAuthEventDto {
+  id: string;
+  user_id: string | null;
+  email: string;
+  event_type: 'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED';
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+// ==========================================
+// M07 Foundation: Extensible Metadata Interfaces (Draft Contracts Only)
+// ==========================================
+
+export interface CustomObjectMetadata {
+  apiName: string;
+  label: string;
+  pluralLabel: string;
+  description?: string;
+  enableAuditTrail: boolean;
+  enableBranchScope: boolean;
+}
+
+export interface CustomFieldMetadata {
+  objectApiName: string;
+  apiName: string;
+  label: string;
+  dataType: 'TEXT' | 'NUMBER' | 'DECIMAL' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'PICKLIST' | 'LOOKUP';
+  required: boolean;
+  unique: boolean;
+  defaultValue?: string;
+  picklistValues?: string[];
+  targetObjectApiName?: string;
+}
+
+export interface PageLayoutMetadata {
+  objectApiName: string;
+  layoutName: string;
+  sections: Array<{
+    title: string;
+    columns: 1 | 2;
+    fieldApiNames: string[];
+  }>;
+}
+
+export interface RecordTypeMetadata {
+  objectApiName: string;
+  developerName: string;
+  label: string;
+  active: boolean;
+  defaultLayoutName: string;
+}
+
+export interface ListViewMetadata {
+  objectApiName: string;
+  developerName: string;
+  label: string;
+  columns: string[];
+  visibility: 'PRIVATE' | 'SHARED';
+}
+
+export interface ValidationRuleMetadata {
+  objectApiName: string;
+  ruleName: string;
+  active: boolean;
+  description?: string;
+  errorFieldApiName?: string;
+  errorMessage: string;
+}

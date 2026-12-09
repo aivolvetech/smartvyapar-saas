@@ -8,13 +8,21 @@ import {
   ForbiddenException,
   Get,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Req
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { InvitationDto, TenantUserDto } from '@sv/shared-types';
+import type {
+  EffectiveAccessReportDto,
+  InvitationDto,
+  TenantLifecycleStatus,
+  TenantRole,
+  TenantUserDetailDto,
+  TenantUserDto
+} from '@sv/shared-types';
 import { hashPassword } from 'better-auth/crypto';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -49,6 +57,12 @@ const registerInvitationSchema = z
 const updateUserStatusSchema = z
   .object({
     active: z.boolean()
+  })
+  .strict();
+
+const updateUserRoleSchema = z
+  .object({
+    role: z.enum(['OWNER', 'ADMIN', 'OPERATOR'])
   })
   .strict();
 
@@ -373,13 +387,42 @@ export class IdentityController {
     }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',
         declaredChannel: extractDeclaredChannel(req)
       });
+
+      const targetMembership = (
+        await client.query<{ role: TenantRole; active: boolean }>(
+          `SELECT role, active
+           FROM sv_control.membership
+           WHERE tenant_id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [tenantId, targetUserId]
+        )
+      ).rows[0];
+
+      if (!targetMembership) {
+        throw new NotFoundException('Tenant membership not found');
+      }
+      if (targetMembership.role === 'OWNER' && ctx.role !== 'OWNER') {
+        throw new ForbiddenException('Only a tenant OWNER can modify another OWNER');
+      }
+      if (!data.active && targetMembership.role === 'OWNER' && targetMembership.active) {
+        const owners = await client.query<{ user_id: string }>(
+          `SELECT user_id
+           FROM sv_control.membership
+           WHERE tenant_id = $1 AND role = 'OWNER' AND active = true
+           FOR UPDATE`,
+          [tenantId]
+        );
+        if ((owners.rowCount ?? 0) <= 1) {
+          throw new ConflictException('Cannot deactivate the last active tenant OWNER');
+        }
+      }
 
       await client.query(
         `UPDATE sv_control.membership
@@ -416,6 +459,477 @@ export class IdentityController {
     });
   }
 
+  @Patch('tenants/:id/users/:userId/role')
+  @ApiOperation({ summary: 'Update a tenant user membership role with last-owner and anti-escalation guards' })
+  async updateUserRole(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('userId') rawUserId: string,
+    @Body() body: unknown
+  ): Promise<{ user_id: string; role: TenantRole }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const targetUserId = validateInput(uuidSchema, rawUserId);
+    const data = validateInput(updateUserRoleSchema, body);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      try {
+        const updated = await client.query<{ user_id: string; role: TenantRole }>(
+          `SELECT user_id, role FROM sv_control.update_tenant_member_role($1, $2, $3)`,
+          [tenantId, targetUserId, data.role]
+        );
+        return updated.rows[0]!;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : '';
+        if (message.includes('SELF_ROLE_CHANGE_FORBIDDEN')) {
+          throw new BadRequestException('Administrators cannot alter their own membership role');
+        }
+        if (message.includes('OWNER_PRIVILEGE_REQUIRED')) {
+          throw new ForbiddenException('Only a tenant OWNER can assign or modify OWNER memberships');
+        }
+        if (message.includes('LAST_OWNER_PROTECTED')) {
+          throw new ConflictException('Cannot demote the last active tenant OWNER');
+        }
+        if (message.includes('TARGET_NOT_TENANT_MEMBER')) {
+          throw new NotFoundException('Target user membership not found in this tenant');
+        }
+        throw error;
+      }
+    });
+  }
+
+  @Get('tenants/:id/users/:userId/details')
+  @ApiOperation({ summary: 'Inspect comprehensive tenant user details (no credentials or session tokens)' })
+  async getUserDetails(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('userId') rawUserId: string
+  ): Promise<TenantUserDetailDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const targetUserId = validateInput(uuidSchema, rawUserId);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        admin: true,
+        write: false,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      const base = (
+        await client.query<{
+          user_id: string;
+          email: string;
+          display_name: string;
+          user_status: string;
+          mfa_enabled: boolean;
+          role: TenantRole;
+          active: boolean;
+          grants: string[];
+          profile_id: string | null;
+          profile_code: string | null;
+          profile_name: string | null;
+          role_id: string | null;
+          role_code: string | null;
+          role_name: string | null;
+        }>(
+          `SELECT m.user_id,
+                  COALESCE(u.email, '') AS email,
+                  COALESCE(u.display_name, '') AS display_name,
+                  COALESCE(u.status, 'ACTIVE') AS user_status,
+                  COALESCE(u.mfa_enabled, false) AS mfa_enabled,
+                  m.role,
+                  m.active,
+                  m.grants,
+                  p.id AS profile_id,
+                  p.code AS profile_code,
+                  p.name AS profile_name,
+                  r.id AS role_id,
+                  r.code AS role_code,
+                  r.name AS role_name
+           FROM sv_control.membership m
+           LEFT JOIN sv_auth.user u ON u.id = m.user_id
+           LEFT JOIN sv_data.user_access_assignment ua ON ua.tenant_id = m.tenant_id AND ua.user_id = m.user_id
+           LEFT JOIN sv_data.profile p ON p.tenant_id = ua.tenant_id AND p.id = ua.profile_id
+           LEFT JOIN sv_data.role r ON r.tenant_id = ua.tenant_id AND r.id = ua.role_id
+           WHERE m.tenant_id = $1 AND m.user_id = $2`,
+          [tenantId, targetUserId]
+        )
+      ).rows[0];
+
+      if (!base) {
+        throw new NotFoundException('User membership not found in tenant');
+      }
+
+      const permSets = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT ps.id, ps.code, ps.name
+         FROM sv_data.permission_set_assignment psa
+         JOIN sv_data.permission_set ps ON ps.tenant_id = psa.tenant_id AND ps.id = psa.permission_set_id
+         WHERE psa.tenant_id = $1 AND psa.user_id = $2
+         ORDER BY ps.name`,
+        [tenantId, targetUserId]
+      );
+      const branches = await client.query<{ id: string; code: string; name: string; organization_id: string }>(
+        `SELECT b.id, b.code, b.name, b.organization_id
+         FROM sv_data.user_branch_assignment uba
+         JOIN sv_data.branch b ON b.tenant_id = uba.tenant_id AND b.id = uba.branch_id
+         WHERE uba.tenant_id = $1 AND uba.user_id = $2
+         ORDER BY b.code`,
+        [tenantId, targetUserId]
+      );
+      const warehouses = await client.query<{ id: string; code: string; name: string; branch_id: string }>(
+        `SELECT w.id, w.code, w.name, w.branch_id
+         FROM sv_data.user_warehouse_assignment uwa
+         JOIN sv_data.warehouse w ON w.tenant_id = uwa.tenant_id AND w.id = uwa.warehouse_id
+         WHERE uwa.tenant_id = $1 AND uwa.user_id = $2
+         ORDER BY w.code`,
+        [tenantId, targetUserId]
+      );
+      const licenseRows = await client.query<{
+        id: string;
+        status: string;
+        license_type_id: string | null;
+        license_type_code: string | null;
+        license_type_name: string | null;
+        is_read_only: boolean;
+        expires_at: string | null;
+        assigned_at: string;
+      }>(
+        `SELECT la.id, la.status, la.license_type_id,
+                lt.code AS license_type_code, lt.name AS license_type_name,
+                COALESCE(lt.is_read_only, false) AS is_read_only,
+                la.expires_at, la.assigned_at
+         FROM sv_control.license_assignment la
+         LEFT JOIN sv_control.license_type lt ON lt.id = la.license_type_id
+         WHERE la.tenant_id = $1 AND la.user_id = $2
+         ORDER BY CASE WHEN la.status = 'ACTIVE' THEN 0 ELSE 1 END, la.assigned_at DESC
+         LIMIT 1`,
+        [tenantId, targetUserId]
+      );
+      const loginRow = await client.query<{ created_at: string }>(
+        `SELECT created_at
+         FROM sv_control.list_tenant_auth_events($1)
+         WHERE user_id = $2 AND event_type = 'LOGIN_SUCCESS'
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [tenantId, targetUserId]
+      );
+
+      return {
+        user_id: base.user_id,
+        email: base.email,
+        display_name: base.display_name,
+        user_status: base.user_status,
+        mfa_enabled: base.mfa_enabled,
+        last_login_at: loginRow.rows[0]?.created_at ?? null,
+        role: base.role,
+        active: base.active,
+        grants: base.grants ?? [],
+        profile: base.profile_id ? { id: base.profile_id, code: base.profile_code!, name: base.profile_name! } : null,
+        accessRole: base.role_id ? { id: base.role_id, code: base.role_code!, name: base.role_name! } : null,
+        permissionSets: permSets.rows,
+        branches: branches.rows,
+        warehouses: warehouses.rows,
+        licenseAssignment: licenseRows.rows[0] ?? null
+      };
+    });
+  }
+
+  @Get('tenants/:id/users/:userId/effective-access')
+  @ApiOperation({ summary: 'Evaluate and inspect centralized server-side effective permissions and denial reasons for a user' })
+  async getEffectiveAccess(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('userId') rawUserId: string
+  ): Promise<EffectiveAccessReportDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const targetUserId = validateInput(uuidSchema, rawUserId);
+
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        admin: true,
+        write: false,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      const targetRow = (
+        await client.query<{
+          user_id: string;
+          email: string;
+          display_name: string;
+          user_status: string;
+          membership_active: boolean;
+          membership_role: TenantRole;
+          grants: string[];
+          tenant_status: TenantLifecycleStatus;
+        }>(
+          `SELECT m.user_id,
+                  COALESCE(u.email, '') AS email,
+                  COALESCE(u.display_name, '') AS display_name,
+                  COALESCE(u.status, 'UNKNOWN') AS user_status,
+                  m.active AS membership_active,
+                  m.role AS membership_role,
+                  m.grants,
+                  t.status AS tenant_status
+           FROM sv_control.membership m
+           JOIN sv_control.tenant t ON t.id = m.tenant_id
+           LEFT JOIN sv_auth.user u ON u.id = m.user_id
+           WHERE m.tenant_id = $1 AND m.user_id = $2`,
+          [tenantId, targetUserId]
+        )
+      ).rows[0];
+
+      if (!targetRow) {
+        throw new NotFoundException('User membership not found in this tenant');
+      }
+
+      const subRes = await client.query<{ status: string; ends_at: string; grace_ends_at: string | null }>(
+        `SELECT status, ends_at, grace_ends_at
+         FROM sv_control.subscription
+         WHERE tenant_id = $1
+         ORDER BY created_at DESC LIMIT 1`,
+        [tenantId]
+      );
+      const licRes = await client.query<{
+        tenant_license_status: string;
+        tenant_license_expires_at: string;
+        assign_status: string | null;
+        assign_expires_at: string | null;
+        lt_code: string | null;
+        lt_name: string | null;
+        lt_active: boolean | null;
+        is_read_only: boolean | null;
+        allowed_modules: string[] | null;
+      }>(
+        `SELECT l.status AS tenant_license_status,
+                l.expires_at AS tenant_license_expires_at,
+                la.status AS assign_status,
+                la.expires_at AS assign_expires_at,
+                lt.code AS lt_code,
+                lt.name AS lt_name,
+                lt.active AS lt_active,
+                lt.is_read_only,
+                lt.allowed_modules
+         FROM sv_control.license l
+         LEFT JOIN LATERAL (
+           SELECT status, license_type_id, expires_at
+           FROM sv_control.license_assignment
+           WHERE tenant_id = $1 AND user_id = $2
+           ORDER BY CASE WHEN status = 'ACTIVE' THEN 0 ELSE 1 END, assigned_at DESC
+           LIMIT 1
+         ) la ON true
+         LEFT JOIN sv_control.license_type lt ON lt.id = la.license_type_id
+         WHERE l.tenant_id = $1
+         LIMIT 1`,
+        [tenantId, targetUserId]
+      );
+      const assignRes = await client.query<{
+        profile_id: string | null;
+        profile_code: string | null;
+        profile_name: string | null;
+        profile_is_system: boolean | null;
+        role_id: string | null;
+        role_code: string | null;
+        role_name: string | null;
+      }>(
+        `SELECT p.id AS profile_id, p.code AS profile_code, p.name AS profile_name, COALESCE(p.is_system, false) AS profile_is_system,
+                r.id AS role_id, r.code AS role_code, r.name AS role_name
+         FROM sv_data.user_access_assignment ua
+         LEFT JOIN sv_data.profile p ON p.tenant_id = ua.tenant_id AND p.id = ua.profile_id
+         LEFT JOIN sv_data.role r ON r.tenant_id = ua.tenant_id AND r.id = ua.role_id
+         WHERE ua.tenant_id = $1 AND ua.user_id = $2`,
+        [tenantId, targetUserId]
+      );
+      const profilePermRes = await client.query<{ permission_code: string }>(
+        `SELECT pp.permission_code
+         FROM sv_data.user_access_assignment ua
+         JOIN sv_data.profile_permission pp
+           ON pp.tenant_id = ua.tenant_id AND pp.profile_id = ua.profile_id AND pp.allowed = true
+         WHERE ua.tenant_id = $1 AND ua.user_id = $2`,
+        [tenantId, targetUserId]
+      );
+      const fieldPermRes = await client.query<{ object_name: string; field_name: string; can_read: boolean; can_edit: boolean }>(
+        `SELECT fp.object_name, fp.field_name, fp.can_read, fp.can_edit
+         FROM sv_data.user_access_assignment ua
+         JOIN sv_data.field_permission fp
+           ON fp.tenant_id = ua.tenant_id AND fp.profile_id = ua.profile_id
+         WHERE ua.tenant_id = $1 AND ua.user_id = $2
+         ORDER BY fp.object_name, fp.field_name`,
+        [tenantId, targetUserId]
+      );
+      const permSetAssignRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT ps.id, ps.code, ps.name
+         FROM sv_data.permission_set_assignment psa
+         JOIN sv_data.permission_set ps ON ps.tenant_id = psa.tenant_id AND ps.id = psa.permission_set_id
+         WHERE psa.tenant_id = $1 AND psa.user_id = $2
+         ORDER BY ps.name`,
+        [tenantId, targetUserId]
+      );
+      const permSetPermRes = await client.query<{ permission_code: string }>(
+        `SELECT DISTINCT psp.permission_code
+         FROM sv_data.permission_set_assignment psa
+         JOIN sv_data.permission_set_permission psp
+           ON psp.tenant_id = psa.tenant_id AND psp.permission_set_id = psa.permission_set_id AND psp.allowed = true
+         WHERE psa.tenant_id = $1 AND psa.user_id = $2`,
+        [tenantId, targetUserId]
+      );
+      const catalogRes = await client.query<{ code: string; object_name: string; action: string }>(
+        `SELECT code, object_name, action FROM sv_control.permission ORDER BY object_name, code`
+      );
+      const featRes = await client.query<{ feature_code: string }>(
+        `SELECT feature_code FROM sv_control.entitlement WHERE tenant_id = $1 AND enabled = true ORDER BY feature_code`,
+        [tenantId]
+      );
+      const orgRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM sv_data.organization WHERE tenant_id = $1 AND active = true ORDER BY code`,
+        [tenantId]
+      );
+      const branchRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT b.id, b.code, b.name
+         FROM sv_data.user_branch_assignment uba
+         JOIN sv_data.branch b ON b.tenant_id = uba.tenant_id AND b.id = uba.branch_id
+         WHERE uba.tenant_id = $1 AND uba.user_id = $2 AND b.active = true
+         ORDER BY b.code`,
+        [tenantId, targetUserId]
+      );
+      const whRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT w.id, w.code, w.name
+         FROM sv_data.user_warehouse_assignment uwa
+         JOIN sv_data.warehouse w ON w.tenant_id = uwa.tenant_id AND w.id = uwa.warehouse_id
+         WHERE uwa.tenant_id = $1 AND uwa.user_id = $2 AND w.active = true
+         ORDER BY w.code`,
+        [tenantId, targetUserId]
+      );
+
+      const sub = subRes.rows[0] ?? null;
+      const lic = licRes.rows[0] ?? null;
+      const assign = assignRes.rows[0] ?? null;
+      const catalogMap = new Map(catalogRes.rows.map((row) => [row.code, row]));
+
+      const sourceMap = new Map<string, Set<'MEMBERSHIP_GRANT' | 'PROFILE' | 'PERMISSION_SET'>>();
+      const addSource = (code: string, src: 'MEMBERSHIP_GRANT' | 'PROFILE' | 'PERMISSION_SET') => {
+        if (!sourceMap.has(code)) {
+          sourceMap.set(code, new Set());
+        }
+        sourceMap.get(code)!.add(src);
+      };
+
+      for (const g of targetRow.grants ?? []) addSource(g, 'MEMBERSHIP_GRANT');
+      for (const r of profilePermRes.rows) addSource(r.permission_code, 'PROFILE');
+      for (const r of permSetPermRes.rows) addSource(r.permission_code, 'PERMISSION_SET');
+
+      const effectivePermissions = Array.from(sourceMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([code, srcs]) => {
+          const meta = catalogMap.get(code);
+          return {
+            code,
+            objectName: meta?.object_name ?? 'custom',
+            action: meta?.action ?? 'READ',
+            sources: Array.from(srcs)
+          };
+        });
+
+      const denialReasons: string[] = [];
+      const accountActive = targetRow.user_status === 'ACTIVE';
+      if (!accountActive) denialReasons.push(`User account status is ${targetRow.user_status}`);
+      if (!targetRow.membership_active) denialReasons.push('Tenant membership is suspended/inactive');
+      if (!['ACTIVE', 'TRIAL'].includes(targetRow.tenant_status)) {
+        denialReasons.push(`Tenant lifecycle status is ${targetRow.tenant_status}`);
+      }
+      const nowMs = Date.now();
+      const subEndsMs = sub ? Date.parse(sub.ends_at) : NaN;
+      const graceEndsMs = sub?.grace_ends_at ? Date.parse(sub.grace_ends_at) : NaN;
+      const subValid =
+        sub &&
+        ((['ACTIVE', 'TRIAL'].includes(sub.status) && Number.isFinite(subEndsMs) && subEndsMs > nowMs) ||
+          (sub.status === 'GRACE_PERIOD' && Number.isFinite(graceEndsMs) && graceEndsMs > nowMs));
+      if (!subValid) {
+        denialReasons.push(
+          sub ? `Tenant subscription is ${sub.status} (expired/inactive)` : 'No active tenant subscription'
+        );
+      }
+      if (!lic || lic.tenant_license_status === 'SUSPENDED' || Date.parse(lic.tenant_license_expires_at) <= nowMs) {
+        denialReasons.push('Tenant commercial license is suspended or expired');
+      }
+      if (!lic?.assign_status || lic.assign_status !== 'ACTIVE') {
+        denialReasons.push('User does not hold an active assigned license seat');
+      } else {
+        if (lic.assign_expires_at && Date.parse(lic.assign_expires_at) <= nowMs) {
+          denialReasons.push('Assigned user license has expired');
+        }
+        if (lic.lt_active === false) {
+          denialReasons.push('Assigned license type is inactive');
+        }
+      }
+      if (effectivePermissions.length === 0) {
+        denialReasons.push('User has zero effective permissions across membership, profile, and permission sets');
+      }
+
+      const isReadOnly =
+        Boolean(lic?.is_read_only) ||
+        lic?.tenant_license_status === 'READ_ONLY' ||
+        sub?.status === 'GRACE_PERIOD';
+
+      return {
+        userId: targetRow.user_id,
+        email: targetRow.email,
+        displayName: targetRow.display_name,
+        evaluatedAt: new Date().toISOString(),
+        accountActive,
+        membershipActive: targetRow.membership_active,
+        membershipRole: targetRow.membership_role,
+        tenantStatus: targetRow.tenant_status,
+        subscriptionStatus: sub?.status ?? null,
+        subscriptionEndsAt: sub?.ends_at ?? null,
+        licenseStatus: lic?.assign_status ?? null,
+        licenseTypeCode: lic?.lt_code ?? null,
+        licenseTypeName: lic?.lt_name ?? null,
+        licenseExpiresAt: lic?.assign_expires_at ?? null,
+        isReadOnly,
+        allowedModules: lic?.allowed_modules ?? [],
+        profile: assign?.profile_id
+          ? {
+              id: assign.profile_id,
+              code: assign.profile_code!,
+              name: assign.profile_name!,
+              is_system: Boolean(assign.profile_is_system)
+            }
+          : null,
+        roleHierarchy: assign?.role_id
+          ? { id: assign.role_id, code: assign.role_code!, name: assign.role_name! }
+          : null,
+        permissionSets: permSetAssignRes.rows,
+        enabledTenantFeatures: featRes.rows.map((r) => r.feature_code),
+        effectivePermissions,
+        fieldPermissions: fieldPermRes.rows.map((fp) => ({
+          objectName: fp.object_name,
+          fieldName: fp.field_name,
+          canRead: fp.can_read,
+          canEdit: isReadOnly ? false : fp.can_edit,
+          source: assign?.profile_name ?? 'Profile'
+        })),
+        organizationScope: orgRes.rows,
+        branchScope: branchRes.rows,
+        warehouseScope: whRes.rows,
+        denialReasons
+      };
+    });
+  }
+
   @Delete('tenants/:id/users/:userId')
   @ApiOperation({ summary: 'Remove a tenant membership and revoke active license seat' })
   async removeUser(
@@ -432,13 +946,41 @@ export class IdentityController {
     }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
         write: true,
         admin: true,
         requiredPermission: 'admin.users',
         declaredChannel: extractDeclaredChannel(req)
       });
+
+      const targetMembership = (
+        await client.query<{ role: TenantRole; active: boolean }>(
+          `SELECT role, active
+           FROM sv_control.membership
+           WHERE tenant_id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [tenantId, targetUserId]
+        )
+      ).rows[0];
+      if (!targetMembership) {
+        throw new NotFoundException('Tenant membership not found');
+      }
+      if (targetMembership.role === 'OWNER' && ctx.role !== 'OWNER') {
+        throw new ForbiddenException('Only a tenant OWNER can remove another OWNER');
+      }
+      if (targetMembership.role === 'OWNER' && targetMembership.active) {
+        const owners = await client.query<{ user_id: string }>(
+          `SELECT user_id
+           FROM sv_control.membership
+           WHERE tenant_id = $1 AND role = 'OWNER' AND active = true
+           FOR UPDATE`,
+          [tenantId]
+        );
+        if ((owners.rowCount ?? 0) <= 1) {
+          throw new ConflictException('Cannot remove the last active tenant OWNER');
+        }
+      }
 
       await client.query(
         `UPDATE sv_control.membership SET active = false WHERE tenant_id = $1 AND user_id = $2`,
@@ -459,6 +1001,11 @@ export class IdentityController {
           [tenantId, targetUserId, rev.rows[0]?.license_type_id ?? null, identity.id]
         );
       }
+      await client.query(
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'MEMBERSHIP_REMOVED', 'membership', $3, $4)`,
+        [tenantId, identity.id, targetUserId, JSON.stringify({ role: targetMembership.role })]
+      );
       return { ok: true };
     });
   }

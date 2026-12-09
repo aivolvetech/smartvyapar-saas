@@ -1,28 +1,40 @@
 import type {
   AuditLogDto,
   BranchDto,
+  CompanyProfileDto,
+  EffectiveAccessReportDto,
   FeatureCatalogDto,
   HealthResponse,
   InvitationDto,
   LicenseHistoryDto,
   LicenseTypeDto,
+  NumberSequenceDto,
   OnboardingRequestDto,
   OrganizationDto,
+  OrganizationSettingsDto,
+  PermissionSetDetailDto,
   PermissionSetDto,
   PlatformDashboardDto,
   PlatformOperatorDto,
   PlatformRole,
   PlatformTenantDetailDto,
   PlatformTenantSummary,
+  ProfileDetailDto,
   ProfileDto,
   RoleDto,
+  RoleTreeNodeDto,
   SalesAccessProbeResponse,
   SubscriptionPlanDto,
+  SystemSettingsDto,
+  TenantAuthEventDto,
   TenantContext,
   TenantLifecycleStatus,
   TenantQuotaDto,
+  TenantRole,
+  TenantSecuritySessionDto,
   TenantSubscriptionOverviewDto,
   TenantSummary,
+  TenantUserDetailDto,
   TenantUserDto,
   UiMode,
   UpdateFeatureRequest,
@@ -320,6 +332,237 @@ export function createApiClient(config: ApiClientConfig) {
     submitUpgradeRequest: (
       tenantId: string,
       payload: { targetPlanId: string; requestedSeats: number; notes?: string }
-    ) => request<UpgradeRequestDto>(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, 'POST', payload)
+    ) => request<UpgradeRequestDto>(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, 'POST', payload),
+    getUserDetails: (tenantId: string, userId: string) =>
+      request<TenantUserDetailDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/details`
+      ),
+    updateUserRole: (tenantId: string, userId: string, role: TenantRole) =>
+      request<{ user_id: string; role: TenantRole }>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/role`,
+        'PATCH',
+        { role }
+      ),
+    getUserEffectiveAccess: (tenantId: string, userId: string) =>
+      request<EffectiveAccessReportDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/effective-access`
+      ),
+    getProfile: (tenantId: string, profileId: string) =>
+      request<ProfileDetailDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}`
+      ),
+    updateProfile: (
+      tenantId: string,
+      profileId: string,
+      payload: { name?: string; description?: string; allowedModules?: string[] }
+    ) =>
+      request<ProfileDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}`,
+        'PATCH',
+        payload
+      ),
+    cloneProfile: (
+      tenantId: string,
+      profileId: string,
+      payload: { code: string; name: string; description?: string }
+    ) =>
+      request<ProfileDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}/clone`,
+        'POST',
+        payload
+      ),
+    deleteProfile: (tenantId: string, profileId: string) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}`,
+        'DELETE'
+      ),
+    setFieldPermissions: (
+      tenantId: string,
+      profileId: string,
+      fields: Array<{ objectName: string; fieldName: string; canRead: boolean; canEdit: boolean }>
+    ) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}/fields`,
+        'PUT',
+        { fields }
+      ),
+    getRoleTree: (tenantId: string) =>
+      request<RoleTreeNodeDto[]>(`/tenants/${encodeURIComponent(tenantId)}/roles/tree`),
+    updateRole: (tenantId: string, roleId: string, payload: { name?: string; description?: string }) =>
+      request<RoleDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(roleId)}`,
+        'PATCH',
+        payload
+      ),
+    moveRole: (tenantId: string, roleId: string, parentRoleId: string | null) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(roleId)}/move`,
+        'POST',
+        { parentRoleId }
+      ),
+    deleteRole: (tenantId: string, roleId: string) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(roleId)}`,
+        'DELETE'
+      ),
+    getPermissionSet: (tenantId: string, setId: string) =>
+      request<PermissionSetDetailDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}`
+      ),
+    updatePermissionSet: (tenantId: string, setId: string, payload: { name?: string; description?: string }) =>
+      request<PermissionSetDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}`,
+        'PATCH',
+        payload
+      ),
+    clonePermissionSet: (
+      tenantId: string,
+      setId: string,
+      payload: { code: string; name: string; description?: string }
+    ) =>
+      request<PermissionSetDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}/clone`,
+        'POST',
+        payload
+      ),
+    unassignPermissionSet: (tenantId: string, setId: string, userId: string) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}/assign/${encodeURIComponent(userId)}`,
+        'DELETE'
+      ),
+    updateOrganization: (
+      tenantId: string,
+      orgId: string,
+      payload: {
+        name?: string;
+        legalName?: string;
+        taxId?: string | null;
+        gstin?: string | null;
+        phone?: string | null;
+        addressJson?: Record<string, unknown>;
+        active?: boolean;
+      }
+    ) =>
+      request<OrganizationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(orgId)}`,
+        'PATCH',
+        payload
+      ),
+    updateBranch: (
+      tenantId: string,
+      branchId: string,
+      payload: { name?: string; phone?: string | null; addressJson?: Record<string, unknown>; active?: boolean }
+    ) =>
+      request<BranchDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}`,
+        'PATCH',
+        payload
+      ),
+    updateWarehouse: (
+      tenantId: string,
+      warehouseId: string,
+      payload: { name?: string; addressJson?: Record<string, unknown>; active?: boolean }
+    ) =>
+      request<WarehouseDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}`,
+        'PATCH',
+        payload
+      ),
+    listDepartments: (tenantId: string) =>
+      request<Array<{ id: string; tenant_id: string; organization_id: string; branch_id: string | null; code: string; name: string; active: boolean }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/departments`
+      ),
+    createDepartment: (tenantId: string, payload: { organizationId: string; branchId?: string; code: string; name: string }) =>
+      request<{ id: string; code: string; name: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/departments`,
+        'POST',
+        payload
+      ),
+    listFinancialYears: (tenantId: string) =>
+      request<Array<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years`
+      ),
+    createFinancialYear: (tenantId: string, payload: { organizationId: string; code: string; startsOn: string; endsOn: string }) =>
+      request<{ id: string; code: string; starts_on: string; ends_on: string; status: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years`,
+        'POST',
+        payload
+      ),
+    getOrganizationSettings: (tenantId: string, orgId: string) =>
+      request<OrganizationSettingsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(orgId)}/settings`
+      ),
+    updateOrganizationSettings: (
+      tenantId: string,
+      orgId: string,
+      payload: {
+        baseCurrency?: string;
+        pricePrecision?: number;
+        qtyPrecision?: number;
+        defaultOwdAccess?: 'PRIVATE' | 'READ_ONLY' | 'READ_WRITE';
+      }
+    ) =>
+      request<OrganizationSettingsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(orgId)}/settings`,
+        'PATCH',
+        payload
+      ),
+    getCompanyProfile: (tenantId: string) =>
+      request<CompanyProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/company-profile`),
+    updateCompanyProfile: (
+      tenantId: string,
+      payload: {
+        legalName: string;
+        displayName: string;
+        logoUrl?: string | null;
+        gstin?: string | null;
+        taxId?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        website?: string | null;
+        billingAddressJson?: Record<string, unknown>;
+        shippingAddressJson?: Record<string, unknown>;
+        timezone?: string;
+        locale?: string;
+        currencyCode?: string;
+      }
+    ) => request<CompanyProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/company-profile`, 'PUT', payload),
+    getSystemSettings: (tenantId: string) =>
+      request<SystemSettingsDto>(`/tenants/${encodeURIComponent(tenantId)}/system-settings`),
+    updateSystemSettings: (
+      tenantId: string,
+      payload: {
+        dateFormat?: string;
+        timeFormat?: '12h' | '24h';
+        numberFormat?: string;
+        defaultLocale?: string;
+        auditRetentionDays?: number;
+        sessionTimeoutMinutes?: number;
+        mfaRequiredForAll?: boolean;
+      }
+    ) => request<SystemSettingsDto>(`/tenants/${encodeURIComponent(tenantId)}/system-settings`, 'PATCH', payload),
+    listNumberSequences: (tenantId: string) =>
+      request<NumberSequenceDto[]>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences`),
+    createNumberSequence: (
+      tenantId: string,
+      payload: { organizationId: string; branchId: string; documentType: string; prefix: string; padding?: number; nextValue?: number }
+    ) => request<NumberSequenceDto>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences`, 'POST', payload),
+    updateNumberSequence: (
+      tenantId: string,
+      seqId: string,
+      payload: { prefix?: string; padding?: number }
+    ) => request<NumberSequenceDto>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences/${encodeURIComponent(seqId)}`, 'PATCH', payload),
+    listSecuritySessions: (tenantId: string) =>
+      request<TenantSecuritySessionDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/sessions`),
+    revokeSecuritySession: (tenantId: string, payload: { userId: string; sessionId?: string }) =>
+      request<{ revokedCount: number }>(`/tenants/${encodeURIComponent(tenantId)}/security/sessions/revoke`, 'POST', payload),
+    listSecurityAuthEvents: (tenantId: string) =>
+      request<TenantAuthEventDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/auth-events`),
+    listSecurityAuditLogs: (tenantId: string, category?: 'ALL' | 'PERMISSIONS') =>
+      request<AuditLogDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/security/audit-logs${category ? `?category=${encodeURIComponent(category)}` : ''}`
+      ),
+    listTenantLicenseHistory: (tenantId: string) =>
+      request<LicenseHistoryDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/license-history`)
   };
 }
