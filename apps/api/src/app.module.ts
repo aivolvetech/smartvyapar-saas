@@ -12,8 +12,13 @@ import { TenantLicensingController } from './licensing/tenant-licensing.controll
 import { OrganizationController } from './organization/organization.controller.js';
 import { PlatformGovernanceController } from './platform/platform-governance.controller.js';
 import { PlatformController } from './platform/platform.controller.js';
+import { ApprovalService } from './automation/approval.service.js';
+import { AutomationController } from './automation/automation.controller.js';
+import { AutomationEngineService } from './automation/automation-engine.service.js';
+import { AutomationWorkerService } from './automation/automation-worker.service.js';
 import { CustomizationController } from './customization/customization.controller.js';
 import { DynamicRecordsController } from './customization/dynamic-records.controller.js';
+import { DynamicRecordsService } from './customization/dynamic-records.service.js';
 import { SecurityController } from './security/security.controller.js';
 import { TenancyController } from './tenancy/tenancy.controller.js';
 
@@ -40,7 +45,8 @@ export const APP_ENV = 'APP_ENV';
     AccessController,
     SecurityController,
     CustomizationController,
-    DynamicRecordsController
+    DynamicRecordsController,
+    AutomationController
   ],
   providers: [
     {
@@ -60,7 +66,11 @@ export const APP_ENV = 'APP_ENV';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard
-    }
+    },
+    DynamicRecordsService,
+    ApprovalService,
+    AutomationEngineService,
+    AutomationWorkerService
   ]
 })
 export class AppModule {}

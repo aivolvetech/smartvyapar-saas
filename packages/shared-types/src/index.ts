@@ -655,6 +655,9 @@ export type ValidationRuleNode =
   | { op: 'DATE_COMPARE'; field: string; comparator: 'BEFORE' | 'AFTER' | 'ON_OR_BEFORE' | 'ON_OR_AFTER' | 'EQUALS'; value: string }
   | { op: 'FIELD_COMPARE'; leftField: string; comparator: 'EQ' | 'NEQ' | 'GT' | 'GTE' | 'LT' | 'LTE'; rightField: string }
   | { op: 'EQUALS_VALUE'; field: string; value: string | number | boolean }
+  | { op: 'IN_LIST'; field: string; values: Array<string | number | boolean> }
+  | { op: 'FIELD_CHANGED'; field: string }
+  | { op: 'PREVIOUS_VALUE'; field: string; value: string | number | boolean }
   | { op: 'AND'; children: ValidationRuleNode[] }
   | { op: 'OR'; children: ValidationRuleNode[] }
   | { op: 'NOT'; child: ValidationRuleNode };
@@ -838,6 +841,8 @@ export interface DynamicRecordDto {
   name: string;
   data_json: Record<string, unknown>;
   archived: boolean;
+  approval_locked?: boolean;
+  approval_status?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   version: number;
   created_at: string;
   updated_at: string;
@@ -864,4 +869,266 @@ export interface DynamicObjectRuntimeBundleDto {
   recordTypes: RecordTypeDto[];
   layouts: PageLayoutDto[];
   listViews: ListViewDto[];
+}
+
+// M08 Workflow, Automation & Approval Contracts
+export type WorkflowTriggerType =
+  | 'RECORD_CREATED'
+  | 'RECORD_UPDATED'
+  | 'RECORD_ARCHIVED'
+  | 'FIELD_CHANGED'
+  | 'MANUAL'
+  | 'SCHEDULED'
+  | 'DATE_BASED';
+
+export type WorkflowNodeType = 'START' | 'DECISION' | 'ACTION' | 'APPROVAL' | 'WAIT' | 'END';
+
+export type WorkflowActionKind =
+  | 'CREATE_RECORD'
+  | 'UPDATE_RECORD'
+  | 'ASSIGN_OWNER'
+  | 'CREATE_TASK'
+  | 'CREATE_NOTIFICATION'
+  | 'SUBMIT_APPROVAL'
+  | 'SET_VARIABLE'
+  | 'EMAIL_STUB'
+  | 'SMS_STUB'
+  | 'WHATSAPP_STUB';
+
+export interface WorkflowNodeConfigDto {
+  conditionAst?: ValidationRuleNode;
+  outcomes?: Array<{ name: string; label: string; conditionAst?: ValidationRuleNode }>;
+  actionKind?: WorkflowActionKind;
+  targetObjectApiName?: string;
+  fieldValuesJson?: Record<string, unknown>;
+  ownerUserId?: string;
+  taskTitle?: string;
+  taskDescription?: string;
+  taskPriority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  taskDueDays?: number;
+  taskAssignedToUserId?: string;
+  notificationTitle?: string;
+  notificationBody?: string;
+  notificationUserId?: string;
+  approvalProcessId?: string;
+  variableName?: string;
+  variableValue?: unknown;
+  waitMinutes?: number;
+}
+
+export interface WorkflowNodeDto {
+  id: string;
+  type: WorkflowNodeType;
+  label: string;
+  x: number;
+  y: number;
+  config: WorkflowNodeConfigDto;
+}
+
+export interface WorkflowEdgeDto {
+  id: string;
+  source: string;
+  target: string;
+  outcome?: string;
+  label?: string;
+}
+
+export interface WorkflowGraphDto {
+  nodes: WorkflowNodeDto[];
+  edges: WorkflowEdgeDto[];
+}
+
+export interface WorkflowDefinitionDto {
+  id: string;
+  tenant_id: string;
+  api_name: string;
+  name: string;
+  description: string;
+  trigger_type: WorkflowTriggerType;
+  object_id: string | null;
+  object_api_name?: string | null;
+  trigger_field_api_name: string | null;
+  entry_condition_json: ValidationRuleNode | null;
+  graph_json: WorkflowGraphDto;
+  priority: number;
+  active: boolean;
+  status: MetadataLifecycleStatus;
+  published_version: number;
+  schedule_cron: string | null;
+  next_run_at: string | null;
+  date_field_api_name: string | null;
+  date_offset_days: number;
+  max_depth: number;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkflowVersionDto {
+  id: string;
+  workflow_id: string;
+  version_number: number;
+  graph_json: WorkflowGraphDto;
+  trigger_config_json: Record<string, unknown>;
+  published_by: string;
+  published_at: string;
+}
+
+export interface WorkflowExecutionDto {
+  id: string;
+  tenant_id: string;
+  workflow_id: string;
+  workflow_name?: string;
+  version_number: number;
+  outbox_id: string | null;
+  idempotency_key: string;
+  trigger_type: string;
+  object_id: string | null;
+  record_id: string | null;
+  execution_user_id: string;
+  depth: number;
+  correlation_id: string;
+  status:
+    | 'QUEUED'
+    | 'RUNNING'
+    | 'WAITING'
+    | 'PAUSED_APPROVAL'
+    | 'COMPLETED'
+    | 'FAILED'
+    | 'DEAD_LETTER'
+    | 'CANCELLED'
+    | 'TIMED_OUT';
+  current_node_id: string | null;
+  resume_at: string | null;
+  variables_json: Record<string, unknown>;
+  retry_count: number;
+  max_retries: number;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkflowExecutionStepDto {
+  id: string;
+  execution_id: string;
+  node_id: string;
+  node_type: string;
+  node_label: string;
+  status: 'STARTED' | 'COMPLETED' | 'WAITING' | 'FAILED' | 'SKIPPED';
+  input_json: Record<string, unknown>;
+  output_json: Record<string, unknown>;
+  error_message: string | null;
+  executed_at: string;
+}
+
+export interface ApprovalProcessStepConfigDto {
+  stepOrder: number;
+  stepName: string;
+  approverType: 'USER' | 'ROLE' | 'MANAGER';
+  targetUserId?: string;
+  targetRoleId?: string;
+}
+
+export interface ApprovalActionConfigDto {
+  actionKind: 'UPDATE_RECORD' | 'CREATE_NOTIFICATION' | 'CREATE_TASK';
+  fieldValuesJson?: Record<string, unknown>;
+  notificationTitle?: string;
+  notificationBody?: string;
+  taskTitle?: string;
+}
+
+export interface ApprovalProcessDto {
+  id: string;
+  tenant_id: string;
+  api_name: string;
+  name: string;
+  description: string;
+  object_id: string;
+  object_api_name?: string;
+  entry_condition_json: ValidationRuleNode | null;
+  record_lock_on_submit: boolean;
+  allow_recall: boolean;
+  allow_self_approval: boolean;
+  active: boolean;
+  steps_json: ApprovalProcessStepConfigDto[];
+  on_approve_actions_json: ApprovalActionConfigDto[];
+  on_reject_actions_json: ApprovalActionConfigDto[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApprovalStepInstanceDto {
+  id: string;
+  approval_request_id: string;
+  step_order: number;
+  step_name: string;
+  approver_type: 'USER' | 'ROLE' | 'MANAGER';
+  target_user_id: string | null;
+  target_role_id: string | null;
+  assigned_user_id: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'REASSIGNED' | 'SKIPPED' | 'RECALLED';
+  decision_by: string | null;
+  comment: string;
+  decided_at: string | null;
+  reassigned_from_user_id: string | null;
+  reassigned_by: string | null;
+  version: number;
+  created_at: string;
+}
+
+export interface ApprovalRequestDto {
+  id: string;
+  tenant_id: string;
+  process_id: string;
+  process_name?: string;
+  execution_id: string | null;
+  object_id: string;
+  object_api_name?: string;
+  record_id: string;
+  record_name?: string;
+  record_number?: string | null;
+  submitted_by: string;
+  submitted_by_email?: string;
+  current_step_order: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'RECALLED';
+  summary: string;
+  lock_released_at: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  steps?: ApprovalStepInstanceDto[];
+}
+
+export interface WorkflowTaskDto {
+  id: string;
+  tenant_id: string;
+  execution_id: string | null;
+  object_id: string | null;
+  record_id: string | null;
+  assigned_to_user_id: string;
+  created_by_user_id: string;
+  title: string;
+  description: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  status: 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  due_date: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InAppNotificationDto {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  title: string;
+  body: string;
+  category: string;
+  link_object_api_name: string | null;
+  link_record_id: string | null;
+  read_at: string | null;
+  created_at: string;
 }

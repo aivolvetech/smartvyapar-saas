@@ -520,3 +520,7 @@ export {
   type AstValidationResult,
   type FieldValidationResult
 } from './customization.js';
+export {
+  validateWorkflowGraph,
+  type WorkflowGraphValidationResult
+} from './automation.js';

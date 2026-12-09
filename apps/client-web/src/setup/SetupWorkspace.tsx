@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { TenantUserDto } from '@sv/shared-types';
+import { ApprovalProcessPanel } from '../automation/ApprovalProcessPanel.js';
+import { WorkflowManagerPanel } from '../automation/WorkflowManagerPanel.js';
 import { ObjectManagerPanel } from '../customization/ObjectManagerPanel.js';
 import { PageLayoutBuilderPanel } from '../customization/PageLayoutBuilderPanel.js';
 import { RecordTypesRulesPanel } from '../customization/RecordTypesRulesPanel.js';
@@ -27,7 +29,9 @@ export type SetupSectionId =
   | 'subscription'
   | 'object-manager'
   | 'page-layouts'
-  | 'record-types-rules';
+  | 'record-types-rules'
+  | 'workflows'
+  | 'approvals';
 
 interface SetupCatalogItem {
   id: SetupSectionId;
@@ -36,7 +40,8 @@ interface SetupCatalogItem {
     | 'Identity & Access'
     | 'Company & Structure'
     | 'Security & Licensing'
-    | 'Customization (M07)';
+    | 'Customization (M07)'
+    | 'Automation (M08)';
   title: string;
   summary: string;
   keywords: string;
@@ -126,6 +131,20 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     title: 'Record Types & Rules',
     summary: 'Record types, picklist restrictions & declarative AST validation rules.',
     keywords: 'record types picklist restrictions validation rules formula ast'
+  },
+  {
+    id: 'workflows',
+    category: 'Automation (M08)',
+    title: 'Workflows & Flow Builder',
+    summary: 'Visual no-code flows, triggers, decisions, durable worker actions & execution history.',
+    keywords: 'workflows flow builder automation trigger decision action wait worker'
+  },
+  {
+    id: 'approvals',
+    category: 'Automation (M08)',
+    title: 'Approval Processes',
+    summary: 'Sequential multi-level approvals, record locking, manager hierarchy & final actions.',
+    keywords: 'approvals manager sequential locking submit approve reject recall'
   }
 ];
 
@@ -353,6 +372,12 @@ export function SetupWorkspace({
         )}
         {activeSection === 'record-types-rules' && (
           <RecordTypesRulesPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+        )}
+        {activeSection === 'workflows' && (
+          <WorkflowManagerPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+        )}
+        {activeSection === 'approvals' && (
+          <ApprovalProcessPanel tenantId={tenantId} api={api} onMessage={onMessage} />
         )}
       </div>
     </div>

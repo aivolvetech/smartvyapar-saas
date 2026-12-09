@@ -132,6 +132,38 @@ export function validateRuleExpressionAst(
       return { valid: true };
     }
 
+    if (op === 'FIELD_CHANGED') {
+      const field = obj['field'];
+      if (typeof field !== 'string' || !allowedFieldNames.has(field)) {
+        return { valid: false, error: `Unknown field referenced: ${String(field)}` };
+      }
+      return { valid: true };
+    }
+
+    if (op === 'PREVIOUS_VALUE') {
+      const field = obj['field'];
+      const val = obj['value'];
+      if (typeof field !== 'string' || !allowedFieldNames.has(field)) {
+        return { valid: false, error: `Unknown field referenced: ${String(field)}` };
+      }
+      if (!['string', 'number', 'boolean'].includes(typeof val)) {
+        return { valid: false, error: 'PREVIOUS_VALUE requires primitive literal' };
+      }
+      return { valid: true };
+    }
+
+    if (op === 'IN_LIST') {
+      const field = obj['field'];
+      const values = obj['values'];
+      if (typeof field !== 'string' || !allowedFieldNames.has(field)) {
+        return { valid: false, error: `Unknown field referenced: ${String(field)}` };
+      }
+      if (!Array.isArray(values) || values.length === 0 || values.length > 50) {
+        return { valid: false, error: 'IN_LIST requires 1 to 50 literal values' };
+      }
+      return { valid: true };
+    }
+
     return { valid: false, error: `Prohibited or unknown rule operator: ${op}` };
   }
 
@@ -170,7 +202,8 @@ function toDateMs(v: unknown): number | null {
  */
 export function evaluateRuleExpressionAst(
   node: ValidationRuleNode,
-  recordData: Readonly<Record<string, unknown>>
+  recordData: Readonly<Record<string, unknown>>,
+  previousData?: Readonly<Record<string, unknown>> | null
 ): boolean {
   let steps = 0;
 
@@ -193,6 +226,16 @@ export function evaluateRuleExpressionAst(
         return !isBlankValue(recordData[curr.field]);
       case 'EQUALS_VALUE':
         return recordData[curr.field] === curr.value;
+      case 'IN_LIST':
+        return curr.values.includes(recordData[curr.field] as string | number | boolean);
+      case 'FIELD_CHANGED': {
+        if (!previousData) return false;
+        return JSON.stringify(previousData[curr.field] ?? null) !== JSON.stringify(recordData[curr.field] ?? null);
+      }
+      case 'PREVIOUS_VALUE': {
+        if (!previousData) return false;
+        return previousData[curr.field] === curr.value;
+      }
       case 'NUMERIC_COMPARE': {
         const num = toFiniteNumber(recordData[curr.field]);
         if (num === null) return false;

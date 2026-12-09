@@ -18,13 +18,13 @@ export const OPERATIONAL_QUOTA_METRICS: readonly QuotaMetricCode[] = [
   'branches',
   'warehouses',
   'custom_objects',
-  'custom_fields'
+  'custom_fields',
+  'automation_executions'
 ];
 
 export const RESERVED_QUOTA_METRICS: readonly QuotaMetricCode[] = [
   'api_requests',
-  'file_storage_mb',
-  'automation_executions'
+  'file_storage_mb'
 ];
 
 function mapQuotaError(error: unknown, metricCode: QuotaMetricCode): never {

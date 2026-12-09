@@ -405,10 +405,14 @@ export class PlatformLicensingController {
           max_organizations: number;
           max_branches: number;
           max_warehouses: number;
+          max_custom_objects: number;
+          max_custom_fields: number;
+          max_automation_executions: number;
           storage_limit_mb: number;
         }>(
           `SELECT id, code, monthly_price_minor::text, max_seats, max_organizations,
-                  max_branches, max_warehouses, storage_limit_mb
+                  max_branches, max_warehouses, max_custom_objects, max_custom_fields,
+                  max_automation_executions, storage_limit_mb
            FROM sv_control.subscription_plan WHERE id = $1 AND active = true`,
           [data.planId]
         )
@@ -451,6 +455,9 @@ export class PlatformLicensingController {
         ['organizations', nextPlan.max_organizations],
         ['branches', nextPlan.max_branches],
         ['warehouses', nextPlan.max_warehouses],
+        ['custom_objects', nextPlan.max_custom_objects],
+        ['custom_fields', nextPlan.max_custom_fields],
+        ['automation_executions', nextPlan.max_automation_executions],
         ['file_storage_mb', nextPlan.storage_limit_mb]
       ];
       for (const [metric, limit] of limitChecks) {
@@ -508,6 +515,9 @@ export class PlatformLicensingController {
         ['organizations', nextPlan.max_organizations],
         ['branches', nextPlan.max_branches],
         ['warehouses', nextPlan.max_warehouses],
+        ['custom_objects', nextPlan.max_custom_objects],
+        ['custom_fields', nextPlan.max_custom_fields],
+        ['automation_executions', nextPlan.max_automation_executions],
         ['file_storage_mb', nextPlan.storage_limit_mb]
       ] as Array<[string, number]>) {
         await client.query(

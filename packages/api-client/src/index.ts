@@ -1,5 +1,18 @@
 import type {
+  ApprovalActionConfigDto,
+  ApprovalProcessDto,
+  ApprovalProcessStepConfigDto,
+  ApprovalRequestDto,
+  ApprovalStepInstanceDto,
   AuditLogDto,
+  InAppNotificationDto,
+  WorkflowDefinitionDto,
+  WorkflowExecutionDto,
+  WorkflowExecutionStepDto,
+  WorkflowGraphDto,
+  WorkflowTaskDto,
+  WorkflowTriggerType,
+  WorkflowVersionDto,
   BranchDto,
   CompanyProfileDto,
   CustomFieldDto,
@@ -990,6 +1003,252 @@ export function createApiClient(config: ApiClientConfig) {
       request<DynamicRecordDto>(
         `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records/${encodeURIComponent(recordId)}/restore`,
         'POST'
+      ),
+
+    // M08: Workflow, Automation & Approval Engine
+    listWorkflows: (tenantId: string, search?: string) =>
+      request<WorkflowDefinitionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows${search ? `?search=${encodeURIComponent(search)}` : ''}`
+      ),
+    createWorkflow: (
+      tenantId: string,
+      payload: {
+        apiName: string;
+        name: string;
+        description?: string;
+        triggerType: WorkflowTriggerType;
+        objectId?: string | null;
+        triggerFieldApiName?: string | null;
+        entryConditionJson?: Record<string, unknown> | null;
+        graphJson?: WorkflowGraphDto;
+        priority?: number;
+        scheduleCron?: '@hourly' | '@daily' | null;
+        dateFieldApiName?: string | null;
+        dateOffsetDays?: number;
+        maxDepth?: number;
+      }
+    ) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows`,
+        'POST',
+        payload
+      ),
+    updateWorkflow: (
+      tenantId: string,
+      workflowId: string,
+      payload: {
+        name?: string;
+        description?: string;
+        triggerType?: WorkflowTriggerType;
+        objectId?: string | null;
+        triggerFieldApiName?: string | null;
+        entryConditionJson?: Record<string, unknown> | null;
+        graphJson?: WorkflowGraphDto;
+        priority?: number;
+        scheduleCron?: '@hourly' | '@daily' | null;
+        dateFieldApiName?: string | null;
+        dateOffsetDays?: number;
+        maxDepth?: number;
+      }
+    ) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}`,
+        'PATCH',
+        payload
+      ),
+    cloneWorkflow: (tenantId: string, workflowId: string, apiName: string, name: string) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/clone`,
+        'POST',
+        { apiName, name }
+      ),
+    validateWorkflow: (tenantId: string, workflowId: string) =>
+      request<{ valid: boolean; errors: string[]; warnings?: string[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/validate`,
+        'POST'
+      ),
+    publishWorkflow: (tenantId: string, workflowId: string) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/publish`,
+        'POST'
+      ),
+    activateWorkflow: (tenantId: string, workflowId: string) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/activate`,
+        'POST'
+      ),
+    deactivateWorkflow: (tenantId: string, workflowId: string) =>
+      request<WorkflowDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/deactivate`,
+        'POST'
+      ),
+    listWorkflowVersions: (tenantId: string, workflowId: string) =>
+      request<WorkflowVersionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/versions`
+      ),
+    dryRunWorkflow: (
+      tenantId: string,
+      workflowId: string,
+      payload: { recordId?: string; sampleData?: Record<string, unknown> }
+    ) =>
+      request<{
+        valid: boolean;
+        errors: string[];
+        trace: Array<{ nodeId: string; nodeType: string; label: string; outcome?: string; note: string }>;
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/dry-run`,
+        'POST',
+        payload
+      ),
+    runWorkflowManually: (
+      tenantId: string,
+      workflowId: string,
+      payload?: { recordId?: string | null; idempotencyKey?: string }
+    ) =>
+      request<WorkflowExecutionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/run`,
+        'POST',
+        payload ?? {}
+      ),
+    listWorkflowExecutions: (tenantId: string, workflowId?: string) =>
+      request<WorkflowExecutionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/executions${workflowId ? `?workflowId=${encodeURIComponent(workflowId)}` : ''}`
+      ),
+    getWorkflowExecution: (tenantId: string, executionId: string) =>
+      request<{ execution: WorkflowExecutionDto; steps: WorkflowExecutionStepDto[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/executions/${encodeURIComponent(executionId)}`
+      ),
+    cancelWorkflowExecution: (tenantId: string, executionId: string) =>
+      request<WorkflowExecutionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/executions/${encodeURIComponent(executionId)}/cancel`,
+        'POST'
+      ),
+    listMessagingProviders: (tenantId: string) =>
+      request<Array<{ channel: 'EMAIL' | 'SMS' | 'WHATSAPP'; configured: boolean; reason: string }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/messaging-providers`
+      ),
+    triggerWorkerSweep: (tenantId: string) =>
+      request<{ processed: number; scheduledEnqueued: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/worker/sweep`,
+        'POST'
+      ),
+    listApprovalProcesses: (tenantId: string) =>
+      request<ApprovalProcessDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approval-processes`
+      ),
+    createApprovalProcess: (
+      tenantId: string,
+      payload: {
+        apiName: string;
+        name: string;
+        description?: string;
+        objectId: string;
+        entryConditionJson?: Record<string, unknown> | null;
+        recordLockOnSubmit?: boolean;
+        allowRecall?: boolean;
+        allowSelfApproval?: boolean;
+        active?: boolean;
+        steps: ApprovalProcessStepConfigDto[];
+        onApproveActions?: ApprovalActionConfigDto[];
+        onRejectActions?: ApprovalActionConfigDto[];
+      }
+    ) =>
+      request<ApprovalProcessDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approval-processes`,
+        'POST',
+        payload
+      ),
+    updateApprovalProcess: (
+      tenantId: string,
+      processId: string,
+      payload: {
+        name?: string;
+        description?: string;
+        entryConditionJson?: Record<string, unknown> | null;
+        recordLockOnSubmit?: boolean;
+        allowRecall?: boolean;
+        allowSelfApproval?: boolean;
+        active?: boolean;
+        steps?: ApprovalProcessStepConfigDto[];
+        onApproveActions?: ApprovalActionConfigDto[];
+        onRejectActions?: ApprovalActionConfigDto[];
+      }
+    ) =>
+      request<ApprovalProcessDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approval-processes/${encodeURIComponent(processId)}`,
+        'PATCH',
+        payload
+      ),
+    listApprovalRequests: (
+      tenantId: string,
+      scope: 'assigned' | 'submitted' | 'completed' | 'rejected' | 'all' = 'assigned'
+    ) =>
+      request<ApprovalRequestDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approval-requests?scope=${encodeURIComponent(scope)}`
+      ),
+    submitForApproval: (
+      tenantId: string,
+      payload: { processId: string; objectId: string; recordId: string; summary?: string }
+    ) =>
+      request<ApprovalRequestDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approvals/submit`,
+        'POST',
+        payload
+      ),
+    decideApprovalStep: (
+      tenantId: string,
+      stepId: string,
+      payload: { decision: 'APPROVED' | 'REJECTED'; comment?: string; version?: number }
+    ) =>
+      request<ApprovalRequestDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approvals/steps/${encodeURIComponent(stepId)}/decide`,
+        'POST',
+        payload
+      ),
+    recallApprovalRequest: (tenantId: string, requestId: string, comment?: string) =>
+      request<ApprovalRequestDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approvals/${encodeURIComponent(requestId)}/recall`,
+        'POST',
+        { comment }
+      ),
+    reassignApprovalStep: (
+      tenantId: string,
+      stepId: string,
+      payload: { newAssigneeUserId: string; comment?: string }
+    ) =>
+      request<ApprovalStepInstanceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/approvals/steps/${encodeURIComponent(stepId)}/reassign`,
+        'POST',
+        payload
+      ),
+    listWorkflowTasks: (tenantId: string) =>
+      request<WorkflowTaskDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/tasks`
+      ),
+    updateWorkflowTask: (
+      tenantId: string,
+      taskId: string,
+      payload: { status: 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' }
+    ) =>
+      request<WorkflowTaskDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/tasks/${encodeURIComponent(taskId)}`,
+        'PATCH',
+        payload
+      ),
+    listInAppNotifications: (tenantId: string) =>
+      request<InAppNotificationDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/notifications`
+      ),
+    markNotificationRead: (tenantId: string, notificationId: string) =>
+      request<InAppNotificationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/notifications/${encodeURIComponent(notificationId)}/read`,
+        'POST'
+      ),
+    setUserManager: (tenantId: string, userId: string, managerUserId: string | null) =>
+      request<{ userId: string; managerUserId: string | null }>(
+        `/tenants/${encodeURIComponent(tenantId)}/automation/users/${encodeURIComponent(userId)}/manager`,
+        'PATCH',
+        { managerUserId }
       )
   };
 }

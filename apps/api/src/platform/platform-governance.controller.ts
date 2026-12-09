@@ -141,10 +141,14 @@ export class PlatformGovernanceController {
           max_organizations: number;
           max_branches: number;
           max_warehouses: number;
+          max_custom_objects: number;
+          max_custom_fields: number;
+          max_automation_executions: number;
           storage_limit_mb: number;
           code: string;
         }>(
-          `SELECT id, max_seats, max_organizations, max_branches, max_warehouses, storage_limit_mb, code
+          `SELECT id, max_seats, max_organizations, max_branches, max_warehouses,
+                  max_custom_objects, max_custom_fields, max_automation_executions, storage_limit_mb, code
            FROM sv_control.subscription_plan WHERE id = $1 AND active = true`,
           [data.planId]
         )
@@ -228,6 +232,9 @@ export class PlatformGovernanceController {
         ['organizations', 1, plan.max_organizations],
         ['branches', 0, plan.max_branches],
         ['warehouses', 0, plan.max_warehouses],
+        ['custom_objects', 0, plan.max_custom_objects],
+        ['custom_fields', 0, plan.max_custom_fields],
+        ['automation_executions', 0, plan.max_automation_executions],
         ['file_storage_mb', 0, plan.storage_limit_mb]
       ] as Array<[string, number, number]>) {
         await client.query(

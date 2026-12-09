@@ -54,6 +54,13 @@ model Tenant {
   companyProfile         CompanyProfile?
   sessionRevocations     TenantSessionRevocation[]
   customObjects          CustomObjectDefinition[]
+  workflows              WorkflowDefinition[]
+  automationOutboxes     AutomationOutbox[]
+  workflowExecutions     WorkflowExecution[]
+  approvalProcesses      ApprovalProcessDefinition[]
+  approvalRequests       ApprovalRequest[]
+  workflowTasks          WorkflowTask[]
+  inAppNotifications     InAppNotification[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -113,6 +120,7 @@ model SubscriptionPlan {
   maxWarehouses     Int            @default(5) @map("max_warehouses")
   maxCustomObjects  Int            @default(15) @map("max_custom_objects")
   maxCustomFields   Int            @default(150) @map("max_custom_fields")
+  maxAutomationExecutions Int      @default(1000) @map("max_automation_executions")
   storageLimitMb    Int            @default(5120) @map("storage_limit_mb")
   apiRateLimitRpm   Int            @default(120) @map("api_rate_limit_rpm")
   trialDays         Int            @default(14) @map("trial_days")
@@ -870,6 +878,8 @@ model CustomObjectDefinition {
   validationRules  ValidationRuleDefinition[]
   customTab        CustomTabDefinition?
   records          DynamicRecord[]
+  workflows        WorkflowDefinition[]
+  approvalProcesses ApprovalProcessDefinition[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, apiName])
@@ -1075,6 +1085,8 @@ model DynamicRecord {
   name           String
   dataJson       Json                       @default("{}") @map("data_json")
   archived       Boolean                    @default(false)
+  approvalLocked Boolean                    @default(false) @map("approval_locked")
+  approvalStatus String                     @default("NONE") @map("approval_status")
   version        Int                        @default(1)
   createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
@@ -1083,8 +1095,9 @@ model DynamicRecord {
   organization   Organization?              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
   branch         Branch?                    @relation(fields: [tenantId, branchId], references: [tenantId, id])
   warehouse      Warehouse?                 @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
-  uniqueIndexes  DynamicRecordUniqueIndex[]
-  historyEntries DynamicRecordHistory[]
+  uniqueIndexes    DynamicRecordUniqueIndex[]
+  historyEntries   DynamicRecordHistory[]
+  approvalRequests ApprovalRequest[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, objectId, id])
@@ -1187,16 +1200,271 @@ model FieldPermission {
 }
 
 model UserAccessAssignment {
-  tenantId   String           @map("tenant_id") @db.Uuid
-  userId     String           @map("user_id") @db.Uuid
-  profileId  String?          @map("profile_id") @db.Uuid
-  roleId     String?          @map("role_id") @db.Uuid
-  updatedAt  DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
-  membership TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
-  profile    Profile?         @relation(fields: [tenantId, profileId], references: [tenantId, id])
-  role       Role?            @relation(fields: [tenantId, roleId], references: [tenantId, id])
+  tenantId      String           @map("tenant_id") @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  profileId     String?          @map("profile_id") @db.Uuid
+  roleId        String?          @map("role_id") @db.Uuid
+  managerUserId String?          @map("manager_user_id") @db.Uuid
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  membership    TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId])
+  profile       Profile?         @relation(fields: [tenantId, profileId], references: [tenantId, id])
+  role          Role?            @relation(fields: [tenantId, roleId], references: [tenantId, id])
 
   @@id([tenantId, userId])
   @@map("user_access_assignment")
+  @@schema("sv_data")
+}
+
+model WorkflowDefinition {
+  id                  String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String                 @map("tenant_id") @db.Uuid
+  apiName             String                 @map("api_name")
+  name                String
+  description         String                 @default("")
+  triggerType         String                 @map("trigger_type")
+  objectId            String?                @map("object_id") @db.Uuid
+  triggerFieldApiName String?                @map("trigger_field_api_name")
+  entryConditionJson  Json?                  @map("entry_condition_json")
+  graphJson           Json                   @default("{\"nodes\":[],\"edges\":[]}") @map("graph_json")
+  priority            Int                    @default(100)
+  active              Boolean                @default(false)
+  status              String                 @default("DRAFT")
+  publishedVersion    Int                    @default(0) @map("published_version")
+  scheduleCron        String?                @map("schedule_cron")
+  nextRunAt           DateTime?              @map("next_run_at") @db.Timestamptz(6)
+  dateFieldApiName    String?                @map("date_field_api_name")
+  dateOffsetDays      Int                    @default(0) @map("date_offset_days")
+  maxDepth            Int                    @default(3) @map("max_depth")
+  createdBy           String                 @map("created_by") @db.Uuid
+  updatedBy           String                 @map("updated_by") @db.Uuid
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant              Tenant                 @relation(fields: [tenantId], references: [id])
+  object              CustomObjectDefinition? @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  versions            WorkflowVersion[]
+  executions          WorkflowExecution[]
+
+  @@unique([tenantId, apiName])
+  @@unique([tenantId, id])
+  @@map("workflow_definition")
+  @@schema("sv_data")
+}
+
+model WorkflowVersion {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String             @map("tenant_id") @db.Uuid
+  workflowId        String             @map("workflow_id") @db.Uuid
+  versionNumber     Int                @map("version_number")
+  graphJson         Json               @map("graph_json")
+  triggerConfigJson Json               @default("{}") @map("trigger_config_json")
+  publishedBy       String             @map("published_by") @db.Uuid
+  publishedAt       DateTime           @default(now()) @map("published_at") @db.Timestamptz(6)
+  workflow          WorkflowDefinition @relation(fields: [tenantId, workflowId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, workflowId, versionNumber])
+  @@map("workflow_version")
+  @@schema("sv_data")
+}
+
+model AutomationOutbox {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  idempotencyKey String    @map("idempotency_key")
+  eventType      String    @map("event_type")
+  objectId       String?   @map("object_id") @db.Uuid
+  recordId       String?   @map("record_id") @db.Uuid
+  actorUserId    String    @map("actor_user_id") @db.Uuid
+  depth          Int       @default(0)
+  correlationId  String    @map("correlation_id")
+  payloadJson    Json      @default("{}") @map("payload_json")
+  beforeDataJson Json?     @map("before_data_json")
+  afterDataJson  Json      @default("{}") @map("after_data_json")
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  maxRetries     Int       @default(3) @map("max_retries")
+  availableAt    DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  lockedBy       String?   @map("locked_by")
+  lockedAt       DateTime? @map("locked_at") @db.Timestamptz(6)
+  lastError      String?   @map("last_error")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, id])
+  @@map("automation_outbox")
+  @@schema("sv_data")
+}
+
+model WorkflowExecution {
+  id              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String                  @map("tenant_id") @db.Uuid
+  workflowId      String                  @map("workflow_id") @db.Uuid
+  versionNumber   Int                     @map("version_number")
+  outboxId        String?                 @map("outbox_id") @db.Uuid
+  idempotencyKey  String                  @map("idempotency_key")
+  triggerType     String                  @map("trigger_type")
+  objectId        String?                 @map("object_id") @db.Uuid
+  recordId        String?                 @map("record_id") @db.Uuid
+  executionUserId String                  @map("execution_user_id") @db.Uuid
+  depth           Int                     @default(0)
+  correlationId   String                  @map("correlation_id")
+  status          String                  @default("QUEUED")
+  currentNodeId   String?                 @map("current_node_id")
+  resumeAt        DateTime?               @map("resume_at") @db.Timestamptz(6)
+  lockedBy        String?                 @map("locked_by")
+  lockedAt        DateTime?               @map("locked_at") @db.Timestamptz(6)
+  variablesJson   Json                    @default("{}") @map("variables_json")
+  retryCount      Int                     @default(0) @map("retry_count")
+  maxRetries      Int                     @default(3) @map("max_retries")
+  timeoutAt       DateTime                @map("timeout_at") @db.Timestamptz(6)
+  errorMessage    String?                 @map("error_message")
+  startedAt       DateTime?               @map("started_at") @db.Timestamptz(6)
+  completedAt     DateTime?               @map("completed_at") @db.Timestamptz(6)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id])
+  workflow        WorkflowDefinition      @relation(fields: [tenantId, workflowId], references: [tenantId, id], onDelete: Cascade)
+  steps           WorkflowExecutionStep[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, id])
+  @@map("workflow_execution")
+  @@schema("sv_data")
+}
+
+model WorkflowExecutionStep {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String            @map("tenant_id") @db.Uuid
+  executionId  String            @map("execution_id") @db.Uuid
+  nodeId       String            @map("node_id")
+  nodeType     String            @map("node_type")
+  nodeLabel    String            @default("") @map("node_label")
+  status       String
+  inputJson    Json              @default("{}") @map("input_json")
+  outputJson   Json              @default("{}") @map("output_json")
+  errorMessage String?           @map("error_message")
+  executedAt   DateTime          @default(now()) @map("executed_at") @db.Timestamptz(6)
+  execution    WorkflowExecution @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@map("workflow_execution_step")
+  @@schema("sv_data")
+}
+
+model ApprovalProcessDefinition {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                 @map("tenant_id") @db.Uuid
+  apiName              String                 @map("api_name")
+  name                 String
+  description          String                 @default("")
+  objectId             String                 @map("object_id") @db.Uuid
+  entryConditionJson   Json?                  @map("entry_condition_json")
+  recordLockOnSubmit   Boolean                @default(true) @map("record_lock_on_submit")
+  allowRecall          Boolean                @default(true) @map("allow_recall")
+  allowSelfApproval    Boolean                @default(false) @map("allow_self_approval")
+  active               Boolean                @default(true)
+  stepsJson            Json                   @default("[]") @map("steps_json")
+  onApproveActionsJson Json                   @default("[]") @map("on_approve_actions_json")
+  onRejectActionsJson  Json                   @default("[]") @map("on_reject_actions_json")
+  createdBy            String                 @map("created_by") @db.Uuid
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant               Tenant                 @relation(fields: [tenantId], references: [id])
+  object               CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  requests             ApprovalRequest[]
+
+  @@unique([tenantId, apiName])
+  @@unique([tenantId, id])
+  @@map("approval_process_definition")
+  @@schema("sv_data")
+}
+
+model ApprovalRequest {
+  id               String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String                    @map("tenant_id") @db.Uuid
+  processId        String                    @map("process_id") @db.Uuid
+  executionId      String?                   @map("execution_id") @db.Uuid
+  objectId         String                    @map("object_id") @db.Uuid
+  recordId         String                    @map("record_id") @db.Uuid
+  submittedBy      String                    @map("submitted_by") @db.Uuid
+  currentStepOrder Int                       @default(1) @map("current_step_order")
+  status           String                    @default("PENDING")
+  summary          String                    @default("")
+  lockReleasedAt   DateTime?                 @map("lock_released_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?                 @map("resolved_at") @db.Timestamptz(6)
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant           Tenant                    @relation(fields: [tenantId], references: [id])
+  process          ApprovalProcessDefinition @relation(fields: [tenantId, processId], references: [tenantId, id])
+  record           DynamicRecord             @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Cascade)
+  steps            ApprovalStepInstance[]
+
+  @@unique([tenantId, id])
+  @@map("approval_request")
+  @@schema("sv_data")
+}
+
+model ApprovalStepInstance {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  approvalRequestId    String          @map("approval_request_id") @db.Uuid
+  stepOrder            Int             @map("step_order")
+  stepName             String          @map("step_name")
+  approverType         String          @map("approver_type")
+  targetUserId         String?         @map("target_user_id") @db.Uuid
+  targetRoleId         String?         @map("target_role_id") @db.Uuid
+  assignedUserId       String?         @map("assigned_user_id") @db.Uuid
+  status               String          @default("PENDING")
+  decisionBy           String?         @map("decision_by") @db.Uuid
+  comment              String          @default("")
+  decidedAt            DateTime?       @map("decided_at") @db.Timestamptz(6)
+  reassignedFromUserId String?         @map("reassigned_from_user_id") @db.Uuid
+  reassignedBy         String?         @map("reassigned_by") @db.Uuid
+  version              Int             @default(1)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  request              ApprovalRequest @relation(fields: [tenantId, approvalRequestId], references: [tenantId, id], onDelete: Cascade)
+
+  @@map("approval_step_instance")
+  @@schema("sv_data")
+}
+
+model WorkflowTask {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  executionId      String?   @map("execution_id") @db.Uuid
+  objectId         String?   @map("object_id") @db.Uuid
+  recordId         String?   @map("record_id") @db.Uuid
+  assignedToUserId String    @map("assigned_to_user_id") @db.Uuid
+  createdByUserId  String    @map("created_by_user_id") @db.Uuid
+  title            String
+  description      String    @default("")
+  priority         String    @default("MEDIUM")
+  status           String    @default("OPEN")
+  dueDate          DateTime? @map("due_date") @db.Date
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant           Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@map("workflow_task")
+  @@schema("sv_data")
+}
+
+model InAppNotification {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  title               String
+  body                String    @default("")
+  category            String    @default("AUTOMATION")
+  linkObjectApiName   String?   @map("link_object_api_name")
+  linkRecordId        String?   @map("link_record_id") @db.Uuid
+  readAt              DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant              Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@map("in_app_notification")
   @@schema("sv_data")
 }

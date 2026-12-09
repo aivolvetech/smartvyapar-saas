@@ -14,6 +14,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private tenantPool: Pool | null = null;
   private platformPool: Pool | null = null;
   private authPool: Pool | null = null;
+  private workerPool: Pool | null = null;
 
   constructor(private readonly env: AppEnv) {
     if (env.TENANT_DATABASE_URL && env.PLATFORM_DATABASE_URL) {
@@ -32,6 +33,16 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         max: 5
       });
     }
+    if (env.WORKER_DATABASE_URL) {
+      this.workerPool = createDatabasePool({
+        connectionString: env.WORKER_DATABASE_URL,
+        max: 6
+      });
+    }
+  }
+
+  get isWorkerConfigured(): boolean {
+    return Boolean(this.workerPool);
   }
 
   get isConfigured(): boolean {
@@ -60,11 +71,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (this.authPool) {
       checks.push({ pool: this.authPool, expectedRole: 'sv_auth_api' });
     }
+    if (this.workerPool) {
+      checks.push({ pool: this.workerPool, expectedRole: 'sv_worker_api' });
+    }
     await assertRestrictedDatabaseRoles(checks);
   }
 
   async onModuleDestroy(): Promise<void> {
-    await Promise.all([this.tenantPool?.end(), this.platformPool?.end(), this.authPool?.end()]);
+    await Promise.all([
+      this.tenantPool?.end(),
+      this.platformPool?.end(),
+      this.authPool?.end(),
+      this.workerPool?.end()
+    ]);
   }
 
   async withAuth<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -90,5 +109,23 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException('Database is not configured');
     }
     return withTransaction(this.platformPool, work);
+  }
+
+  async withWorker<T>(
+    userId: string,
+    tenantId: string,
+    work: (client: PoolClient) => Promise<T>
+  ): Promise<T> {
+    if (!this.workerPool) {
+      throw new ServiceUnavailableException('Worker database pool is not configured');
+    }
+    return withTenantScope(this.workerPool, userId, tenantId, work);
+  }
+
+  async withWorkerControl<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.workerPool) {
+      throw new ServiceUnavailableException('Worker database pool is not configured');
+    }
+    return withTransaction(this.workerPool, work);
   }
 }

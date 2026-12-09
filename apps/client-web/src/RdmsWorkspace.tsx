@@ -4,12 +4,14 @@ import type {
   BranchDto,
   BrandingConfig,
   CustomTabDto,
+  InAppNotificationDto,
   OrganizationDto,
   TenantContext,
   TenantSummary,
   WarehouseDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace } from './setup/SetupWorkspace.js';
 
@@ -44,6 +46,7 @@ type StandardRoute =
   | 'payments'
   | 'receipts'
   | 'outstanding'
+  | 'approvals'
   | 'administration'
   | 'reports';
 
@@ -55,7 +58,13 @@ interface NavGroup {
 }
 
 const NAVIGATION: NavGroup[] = [
-  { label: 'Workspace', items: [{ route: 'dashboard', label: 'Dashboard' }] },
+  {
+    label: 'Workspace',
+    items: [
+      { route: 'dashboard', label: 'Dashboard' },
+      { route: 'approvals', label: 'My Approvals & Tasks' }
+    ]
+  },
   {
     label: 'Master Data',
     items: [
@@ -150,6 +159,10 @@ const DETAIL: Record<StandardRoute, { title: string; description: string }> = {
   payments: { title: 'Payments', description: 'Supplier payment recording and outstanding settlement.' },
   receipts: { title: 'Receipts', description: 'Customer receipt recording and allocation workflow.' },
   outstanding: { title: 'Outstanding Balances', description: 'Receivables and payables aging by approved party.' },
+  approvals: {
+    title: 'My Approvals & Tasks',
+    description: 'Pending approval steps, submitted requests, assigned tasks and real-time in-app notifications.'
+  },
   administration: {
     title: 'Client Setup & Administration',
     description: 'Centralized setup home, users, role hierarchy, profiles, permission sets, company settings, security center & licensing.'
@@ -356,6 +369,7 @@ export function RdmsWorkspace({
   const [closed, setClosed] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [notifications, setNotifications] = useState(false);
+  const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
   const [showProfileCard, setShowProfileCard] = useState(false);
 
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
@@ -536,6 +550,9 @@ export function RdmsWorkspace({
               <p>Quick access</p>
               <button type="button" onClick={() => visit('dashboard')}>
                 <span>Dashboard</span>
+              </button>
+              <button type="button" onClick={() => visit('approvals')}>
+                <span>My Approvals &amp; Tasks</span>
               </button>
               <button type="button" onClick={() => visit('administration')}>
                 <span>Administration</span>
@@ -732,9 +749,15 @@ export function RdmsWorkspace({
             className="rdms-icon-button"
             aria-label="Notifications"
             aria-expanded={notifications}
-            onClick={() => setNotifications(!notifications)}
+            onClick={() => {
+              const next = !notifications;
+              setNotifications(next);
+              if (next) {
+                void api.listInAppNotifications(tenantId).then(setNotificationFeed).catch(() => {});
+              }
+            }}
           >
-            ♢
+            ♢{notificationFeed.filter((n) => !n.read_at).length > 0 ? ` (${notificationFeed.filter((n) => !n.read_at).length})` : ''}
           </button>
           <button
             type="button"
@@ -749,11 +772,28 @@ export function RdmsWorkspace({
         <main className="rdms-content">
           {notifications && (
             <div role="status" className="panel">
-              <h2>Notifications</h2>
-              <p>Notifications feed is scheduled for M06+.</p>
-              <button type="button" onClick={() => setNotifications(false)}>
-                Close
-              </button>
+              <div className="actions" style={{ justifyContent: 'space-between' }}>
+                <h2 style={{ margin: 0 }}>In-App Notifications</h2>
+                <div className="actions">
+                  <button type="button" onClick={() => { setNotifications(false); visit('approvals'); }}>
+                    Open Approvals &amp; Tasks
+                  </button>
+                  <button type="button" onClick={() => setNotifications(false)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+              {notificationFeed.length === 0 ? (
+                <p className="rdms-muted">No notifications yet.</p>
+              ) : (
+                <ul style={{ marginBottom: 0 }}>
+                  {notificationFeed.slice(0, 5).map((n) => (
+                    <li key={n.id}>
+                      <strong>{n.title}:</strong> {n.body} {!n.read_at ? '(Unread)' : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
@@ -831,6 +871,16 @@ export function RdmsWorkspace({
               selectedBranchId={selectedBranchId}
               selectedWarehouseId={selectedWarehouseId}
               onMessage={onMessage}
+            />
+          ) : route === 'approvals' ? (
+            <MyApprovalsWorkspace
+              tenantId={tenantId}
+              api={api}
+              onOpenCustomRecord={(objectApiName) => visit(`custom:${objectApiName}`)}
+              onMessage={onMessage}
+              onNotificationsChanged={() => {
+                void api.listInAppNotifications(tenantId).then(setNotificationFeed).catch(() => {});
+              }}
             />
           ) : route === 'administration' ? (
             canAdmin ? (

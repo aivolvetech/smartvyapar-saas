@@ -846,6 +846,22 @@ test('M07 live security & Service Request acceptance across Neon PostgreSQL + Ne
     );
     assert.equal(flsSortAttempt.status, 403);
 
+    // Phase 0 regression: custom-field sort + count query must NOT fail with PG 08P01
+    const ownerCustomNumSort = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records?sortField=estimated_amount&sortDir=DESC`,
+      { cookie: ownerCookie }
+    );
+    assert.equal(ownerCustomNumSort.status, 200);
+    assert.equal(ownerCustomNumSort.json.total, 1);
+    const ownerCustomPickSort = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records?sortField=priority&sortDir=ASC`,
+      { cookie: ownerCookie }
+    );
+    assert.equal(ownerCustomPickSort.status, 200);
+    assert.equal(ownerCustomPickSort.json.total, 1);
+
     // Optimistic Concurrency Control: Member updates SR-0001 to version 2, stale version 1 fails with 409
     const updOk = await jsonReq(apiBase, `/v1/tenants/${tenantA}/objects/service_request/records/${sr1.json.id}`, {
       method: 'PATCH',
@@ -889,6 +905,135 @@ test('M07 live security & Service Request acceptance across Neon PostgreSQL + Ne
       { cookie: tenantBCookie }
     );
     assert.equal(crossTenantList.status, 403);
+
+    // Phase 0 regression: parent-child org -> branch -> warehouse validation & strict NULL scope blocking
+    const org1Id = randomUUID();
+    const org2Id = randomUUID();
+    const br1Id = randomUUID();
+    const br2Id = randomUUID();
+    const wh1Id = randomUUID();
+    const wh2Id = randomUUID();
+    await adminPool.query(
+      `INSERT INTO sv_data.organization (id, tenant_id, code, name, legal_name)
+       VALUES ($1,$3,'ORG1','Org One','Org One Pvt Ltd'), ($2,$3,'ORG2','Org Two','Org Two Pvt Ltd')`,
+      [org1Id, org2Id, tenantA]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.branch (id, tenant_id, organization_id, code, name)
+       VALUES ($1,$3,$4,'BR1','Branch One'), ($2,$3,$5,'BR2','Branch Two')`,
+      [br1Id, br2Id, tenantA, org1Id, org2Id]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.warehouse (id, tenant_id, organization_id, branch_id, code, name)
+       VALUES ($1,$3,$6,$4,'WH1','WH One'), ($2,$3,$7,$5,'WH2','WH Two')`,
+      [wh1Id, wh2Id, tenantA, br1Id, br2Id, org1Id, org2Id]
+    );
+
+    const mismatchedScopeCreate = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records`,
+      {
+        method: 'POST',
+        cookie: ownerCookie,
+        body: {
+          recordTypeId: rtStd.json.id,
+          branchId: br1Id,
+          warehouseId: wh2Id,
+          data: {
+            customer_name: 'Mismatch',
+            request_date: '2026-12-09',
+            priority: 'Low',
+            status: 'Open'
+          }
+        }
+      }
+    );
+    assert.equal(mismatchedScopeCreate.status, 400);
+
+    // Account record strictly in branch2 / warehouse2 for cross-branch lookup rejection
+    const acctBr2 = await jsonReq(apiBase, `/v1/tenants/${tenantA}/objects/account_ref/records`, {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: { name: 'Branch2 Account', organizationId: org2Id, branchId: br2Id, warehouseId: wh2Id, data: {} }
+    });
+    assert.equal(acctBr2.status, 201);
+
+    // Scope memberUser strictly to org1 / branch1 / warehouse1
+    await adminPool.query(
+      `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id) VALUES ($1,$2,$3)`,
+      [tenantA, memberUser.id, br1Id]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.user_warehouse_assignment (tenant_id, user_id, warehouse_id) VALUES ($1,$2,$3)`,
+      [tenantA, memberUser.id, wh1Id]
+    );
+
+    // Scoped member CANNOT read or mutate NULL-scoped sr1
+    const scopedNullList = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records`,
+      { cookie: memberCookie }
+    );
+    assert.equal(scopedNullList.status, 200);
+    assert.equal(scopedNullList.json.total, 0);
+    const scopedNullGet = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records/${sr1.json.id}`,
+      { cookie: memberCookie }
+    );
+    assert.equal(scopedNullGet.status, 403);
+    const scopedNullPatch = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records/${sr1.json.id}`,
+      { method: 'PATCH', cookie: memberCookie, body: { version: 2, data: { status: 'Closed' } } }
+    );
+    assert.equal(scopedNullPatch.status, 403);
+
+    // Scoped member CANNOT bind lookup record belonging to branch2 / wh2
+    const crossScopeLookup = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records`,
+      {
+        method: 'POST',
+        cookie: memberCookie,
+        body: {
+          recordTypeId: rtUrgent.json.id,
+          warehouseId: wh1Id,
+          data: {
+            customer_name: 'Branch1 Customer',
+            request_date: '2026-12-09',
+            priority: 'High',
+            status: 'Open',
+            customer_account: acctBr2.json.id
+          }
+        }
+      }
+    );
+    assert.equal(crossScopeLookup.status, 403);
+
+    // Scoped member CAN create using warehouseId only (auto-derives branch1 & org1)
+    const srScopedOk = await jsonReq(
+      apiBase,
+      `/v1/tenants/${tenantA}/objects/service_request/records`,
+      {
+        method: 'POST',
+        cookie: memberCookie,
+        body: {
+          recordTypeId: rtUrgent.json.id,
+          warehouseId: wh1Id,
+          data: {
+            customer_name: 'Branch1 Customer',
+            request_date: '2026-12-09',
+            priority: 'High',
+            status: 'Open'
+          }
+        }
+      }
+    );
+    assert.equal(srScopedOk.status, 201);
+    assert.equal(srScopedOk.json.organization_id, org1Id);
+    assert.equal(srScopedOk.json.branch_id, br1Id);
+    assert.equal(srScopedOk.json.warehouse_id, wh1Id);
 
     // Archiving account_ref releases custom_objects quota so a replacement object can be created
     const archAcct = await jsonReq(
@@ -948,6 +1093,11 @@ test('M07 live security & Service Request acceptance across Neon PostgreSQL + Ne
       'sv_data.field_permission',
       'sv_data.profile_permission',
       'sv_data.user_access_assignment',
+      'sv_data.user_warehouse_assignment',
+      'sv_data.user_branch_assignment',
+      'sv_data.warehouse',
+      'sv_data.branch',
+      'sv_data.organization',
       'sv_data.profile',
       'sv_control.tenant_quota',
       'sv_control.license_assignment',
