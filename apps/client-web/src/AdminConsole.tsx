@@ -18,7 +18,7 @@ type AdminTab = 'users' | 'orgs' | 'access' | 'subscription';
 export interface AdminConsoleProps {
   tenantId: string;
   api: ApiClient;
-  onMessage: (msg: string) => void;
+  onMessage: (msg: string, kind?: 'success' | 'error') => void;
 }
 
 export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
@@ -33,9 +33,11 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [permSets, setPermSets] = useState<PermissionSetDto[]>([]);
+  const [permCatalog, setPermCatalog] = useState<Array<{ code: string; object_name: string; action: string; description: string }>>([]);
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'OPERATOR' | 'ADMIN'>('OPERATOR');
+  const [lastCreatedInvite, setLastCreatedInvite] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
   const [orgCode, setOrgCode] = useState('');
   const [orgName, setOrgName] = useState('');
   const [orgLegal, setOrgLegal] = useState('');
@@ -54,11 +56,17 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
   const [assignUserId, setAssignUserId] = useState('');
   const [assignProfileId, setAssignProfileId] = useState('');
   const [assignRoleId, setAssignRoleId] = useState('');
+  const [targetProfileId, setTargetProfileId] = useState('');
+  const [targetPermSetId, setTargetPermSetId] = useState('');
+  const [permCodeChoice, setPermCodeChoice] = useState('');
+  const [permSetAssignUserId, setPermSetAssignUserId] = useState('');
+  const [parentRoleId, setParentRoleId] = useState('');
+  const [childRoleId, setChildRoleId] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [u, inv, o, b, w, p, r, ps] = await Promise.all([
+      const [u, inv, o, b, w, p, r, ps, cat] = await Promise.all([
         api.listTenantUsers(tenantId),
         api.listInvitations(tenantId).catch(() => []),
         api.listOrganizations(tenantId),
@@ -66,7 +74,8 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
         api.listWarehouses(tenantId),
         api.listProfiles(tenantId),
         api.listRoles(tenantId),
-        api.listPermissionSets(tenantId)
+        api.listPermissionSets(tenantId),
+        api.getPermissionCatalog(tenantId).catch(() => [])
       ]);
       setUsers(u);
       setInvitations(inv);
@@ -76,14 +85,18 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
       setProfiles(p);
       setRoles(r);
       setPermSets(ps);
+      setPermCatalog(cat);
       if (o[0] && !branchOrgId) setBranchOrgId(o[0].id);
       if (b[0] && !whBranchId) setWhBranchId(b[0].id);
+      if (p[0] && !targetProfileId) setTargetProfileId(p[0].id);
+      if (ps[0] && !targetPermSetId) setTargetPermSetId(ps[0].id);
+      if (cat[0] && !permCodeChoice) setPermCodeChoice(cat[0].code);
     } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Unable to load administration data.');
+      onMessage(err instanceof Error ? err.message : 'Unable to load administration data.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [api, tenantId, branchOrgId, whBranchId, onMessage]);
+  }, [api, tenantId, branchOrgId, whBranchId, targetProfileId, targetPermSetId, permCodeChoice, onMessage]);
 
   useEffect(() => {
     void loadData();
@@ -93,10 +106,10 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
     setLoading(true);
     try {
       await action();
-      onMessage(successMessage);
+      onMessage(successMessage, 'success');
       await loadData();
     } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Operation failed.');
+      onMessage(err instanceof Error ? err.message : 'Operation failed.', 'error');
     } finally {
       setLoading(false);
     }
@@ -159,18 +172,36 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
               disabled={loading || !inviteEmail}
               onClick={() =>
                 void runAction(async () => {
+                  const targetEmail = inviteEmail.trim();
                   const res = await api.createInvitation(tenantId, {
-                    email: inviteEmail,
+                    email: targetEmail,
                     role: inviteRole
                   });
+                  setLastCreatedInvite({
+                    email: targetEmail,
+                    token: res.token,
+                    expiresAt: res.expiresAt
+                  });
                   setInviteEmail('');
-                  onMessage(`Invitation created. Token: ${res.token}`);
-                }, 'Invitation created.')
+                }, 'Invitation created cleanly. Share the generated token below with the recipient.')
               }
             >
               Send Invite
             </button>
           </div>
+
+          {lastCreatedInvite && (
+            <div className="message success" style={{ margin: '12px 0' }}>
+              <div className="actions" style={{ justifyContent: 'space-between' }}>
+                <strong>Invitation Token Created for {lastCreatedInvite.email}</strong>
+                <button type="button" onClick={() => setLastCreatedInvite(null)}>Dismiss</button>
+              </div>
+              <p style={{ margin: '6px 0 0', color: 'inherit', wordBreak: 'break-all' }}>
+                <strong>Token (share securely):</strong> <code>{lastCreatedInvite.token}</code> ·{' '}
+                Expires: {lastCreatedInvite.expiresAt}
+              </p>
+            </div>
+          )}
 
           <h3>Tenant Users</h3>
           {users.length === 0 ? (
@@ -359,6 +390,9 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
       {tab === 'access' && (
         <>
           <h3>Profiles ({profiles.length})</h3>
+          {profiles.length > 0 && (
+            <ul>{profiles.map((p) => <li key={p.id}><strong>{p.code}</strong> — {p.name}</li>)}</ul>
+          )}
           <div className="actions">
             <input placeholder="PROFILE_CODE" value={profileCode} onChange={(e) => setProfileCode(e.target.value)} />
             <input placeholder="Profile Name" value={profileName} onChange={(e) => setProfileName(e.target.value)} />
@@ -378,7 +412,35 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
             </button>
           </div>
 
+          {profiles.length > 0 && permCatalog.length > 0 && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              <select value={targetProfileId} onChange={(e) => setTargetProfileId(e.target.value)}>
+                <option value="">Select Profile</option>
+                {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select value={permCodeChoice} onChange={(e) => setPermCodeChoice(e.target.value)}>
+                <option value="">Select Permission</option>
+                {permCatalog.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.description}</option>)}
+              </select>
+              <button
+                type="button"
+                disabled={loading || !targetProfileId || !permCodeChoice}
+                onClick={() =>
+                  void runAction(
+                    () => api.setProfilePermissions(tenantId, targetProfileId, [{ code: permCodeChoice, allowed: true }]).then(() => {}),
+                    `Granted ${permCodeChoice} to profile.`
+                  )
+                }
+              >
+                Grant to Profile
+              </button>
+            </div>
+          )}
+
           <h3>Roles ({roles.length})</h3>
+          {roles.length > 0 && (
+            <ul>{roles.map((r) => <li key={r.id}><strong>{r.code}</strong> — {r.name}</li>)}</ul>
+          )}
           <div className="actions">
             <input placeholder="ROLE_CODE" value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
             <input placeholder="Role Name" value={roleName} onChange={(e) => setRoleName(e.target.value)} />
@@ -398,7 +460,35 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
             </button>
           </div>
 
+          {roles.length >= 2 && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              <select value={parentRoleId} onChange={(e) => setParentRoleId(e.target.value)}>
+                <option value="">Parent Role</option>
+                {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <select value={childRoleId} onChange={(e) => setChildRoleId(e.target.value)}>
+                <option value="">Child Role</option>
+                {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <button
+                type="button"
+                disabled={loading || !parentRoleId || !childRoleId || parentRoleId === childRoleId}
+                onClick={() =>
+                  void runAction(
+                    () => api.linkRoleHierarchy(tenantId, parentRoleId, childRoleId).then(() => {}),
+                    'Role hierarchy linked.'
+                  )
+                }
+              >
+                Link Hierarchy
+              </button>
+            </div>
+          )}
+
           <h3>Permission Sets ({permSets.length})</h3>
+          {permSets.length > 0 && (
+            <ul>{permSets.map((ps) => <li key={ps.id}><strong>{ps.code}</strong> — {ps.name}</li>)}</ul>
+          )}
           <div className="actions">
             <input placeholder="PERMSET_CODE" value={permSetCode} onChange={(e) => setPermSetCode(e.target.value)} />
             <input placeholder="Permission Set Name" value={permSetName} onChange={(e) => setPermSetName(e.target.value)} />
@@ -417,6 +507,51 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
               Add Permission Set
             </button>
           </div>
+
+          {permSets.length > 0 && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              <select value={targetPermSetId} onChange={(e) => setTargetPermSetId(e.target.value)}>
+                <option value="">Select Permission Set</option>
+                {permSets.map((ps) => <option key={ps.id} value={ps.id}>{ps.name}</option>)}
+              </select>
+              {permCatalog.length > 0 && (
+                <>
+                  <select value={permCodeChoice} onChange={(e) => setPermCodeChoice(e.target.value)}>
+                    <option value="">Select Permission</option>
+                    {permCatalog.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={loading || !targetPermSetId || !permCodeChoice}
+                    onClick={() =>
+                      void runAction(
+                        () => api.setPermissionSetPermissions(tenantId, targetPermSetId, [{ code: permCodeChoice, allowed: true }]).then(() => {}),
+                        `Added ${permCodeChoice} to permission set.`
+                      )
+                    }
+                  >
+                    Grant to Set
+                  </button>
+                </>
+              )}
+              <select value={permSetAssignUserId} onChange={(e) => setPermSetAssignUserId(e.target.value)}>
+                <option value="">Assign Set to User</option>
+                {users.map((u) => <option key={u.user_id} value={u.user_id}>{u.email || u.user_id}</option>)}
+              </select>
+              <button
+                type="button"
+                disabled={loading || !targetPermSetId || !permSetAssignUserId}
+                onClick={() =>
+                  void runAction(
+                    () => api.assignPermissionSet(tenantId, targetPermSetId, permSetAssignUserId).then(() => {}),
+                    'Permission set assigned to user.'
+                  )
+                }
+              >
+                Assign Set
+              </button>
+            </div>
+          )}
 
           <h3>User Access Assignment</h3>
           <div className="actions">

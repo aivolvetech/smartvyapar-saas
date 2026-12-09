@@ -2,7 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
-import { resolveBranding, type TenantContext, type TenantSummary } from '@sv/shared-types';
+import {
+  resolveBranding,
+  type TenantContext,
+  type TenantSummary
+} from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { AdminConsole } from './AdminConsole.js';
 import '@sv/ui/styles.css';
@@ -29,18 +33,30 @@ type AuthView = 'login' | 'forgot' | 'accept_invite';
 
 function ClientApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [authView, setAuthView] = useState<AuthView>('login');
-  const [resetEmail, setResetEmail] = useState('');
-  const [inviteToken, setInviteToken] = useState('');
-  const [inviteDisplayName, setInviteDisplayName] = useState('');
-
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [ctx, setCtx] = useState<TenantContext | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [authView, setAuthView] = useState<AuthView>('login');
+  const [pendingMfaLogin, setPendingMfaLogin] = useState(false);
+
+  const [resetEmail, setResetEmail] = useState('');
+  const [inviteMode, setInviteMode] = useState<'new_user' | 'existing_user'>('new_user');
+  const [inviteToken, setInviteToken] = useState('');
+  const [inviteDisplayName, setInviteDisplayName] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+
+  const [showMfaPasswordPrompt, setShowMfaPasswordPrompt] = useState(false);
+  const [mfaPassword, setMfaPassword] = useState('');
   const [factor, setFactor] = useState('');
   const [qr, setQr] = useState('');
+  const [totpUri, setTotpUri] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [code, setCode] = useState('');
+
+  const [showAcceptInSession, setShowAcceptInSession] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
 
   const api = useMemo(
@@ -52,6 +68,16 @@ function ClientApp() {
     []
   );
 
+  function showMessage(msg: string, kind: 'success' | 'error' = 'success') {
+    if (kind === 'error') {
+      setError(msg);
+      setNotice('');
+    } else {
+      setNotice(msg);
+      setError('');
+    }
+  }
+
   useEffect(() => {
     void api
       .getHealth()
@@ -60,33 +86,37 @@ function ClientApp() {
   }, [api]);
 
   useEffect(() => {
-    return authClient.onAuthStateChange((nextSession) => {
+    return authClient.onAuthStateChange(async (nextSession) => {
       setSession(nextSession);
+      setCtx(null);
       if (!nextSession) {
         setTenants([]);
-        setCtx(null);
         setFactor('');
         setQr('');
+        setTotpUri('');
+        setTotpSecret('');
+        setBackupCodes([]);
+        setShowMfaPasswordPrompt(false);
+        return;
+      }
+      try {
+        const list = await api.listTenants();
+        setTenants(list);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Unable to load workspaces.');
       }
     });
-  }, []);
+  }, [api]);
 
-  useEffect(() => {
-    if (session?.user.id) {
-      void api
-        .listTenants()
-        .then(setTenants)
-        .catch((err: unknown) =>
-          setError(err instanceof Error ? err.message : 'Unable to load workspaces')
-        );
-    }
-  }, [session?.user.id, api]);
-
-  async function run(fn: () => Promise<void>) {
+  async function run(fn: () => Promise<void>, successMessage?: string) {
     setBusy(true);
     setError('');
+    if (successMessage) setNotice('');
     try {
       await fn();
+      if (successMessage) {
+        setNotice(successMessage);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Request failed');
     } finally {
@@ -95,7 +125,58 @@ function ClientApp() {
   }
 
   async function login(email: string, password: string) {
-    await run(() => authClient.signInWithPassword(email, password));
+    await run(async () => {
+      const res = await authClient.signInWithPassword(email, password);
+      if (res && res.twoFactorRequired) {
+        setPendingMfaLogin(true);
+        setCode('');
+        setNotice('Password accepted. Enter your 6-digit authenticator code to complete sign-in.');
+      }
+    });
+  }
+
+  async function registerAndAcceptInvitation() {
+    const token = inviteToken.trim();
+    const displayName = inviteDisplayName.trim();
+    if (!token || !displayName) {
+      throw new Error('Invitation token and display name are required.');
+    }
+    if (inviteMode === 'new_user') {
+      if (invitePassword.length < 12) {
+        throw new Error('Password must be at least 12 characters.');
+      }
+      const reg = await api.registerFromInvitation(token, displayName, invitePassword);
+      const signInRes = await authClient.signInWithPassword(reg.email, invitePassword);
+      if (signInRes && signInRes.twoFactorRequired) {
+        setPendingMfaLogin(true);
+        return;
+      }
+      const accepted = await api.acceptInvitation(token, displayName);
+      setInviteToken('');
+      setInviteDisplayName('');
+      setInvitePassword('');
+      const refreshed = await api.listTenants();
+      setTenants(refreshed);
+      const joined = await api.getTenantContext(accepted.tenantId);
+      setCtx(joined);
+      setNotice(`Account registered and invitation accepted as ${accepted.role}. Complete MFA setup next for admin actions.`);
+    } else {
+      setAuthView('login');
+      setNotice('Sign in with your verified account first, then open "Accept New Invitation" in your workspace sidebar.');
+    }
+  }
+
+  async function acceptSignedInInvitation() {
+    const token = inviteToken.trim();
+    const displayName = inviteDisplayName.trim() || session?.user.email || 'Member';
+    const accepted = await api.acceptInvitation(token, displayName);
+    setInviteToken('');
+    setInviteDisplayName('');
+    setShowAcceptInSession(false);
+    const refreshed = await api.listTenants();
+    setTenants(refreshed);
+    const joined = await api.getTenantContext(accepted.tenantId);
+    setCtx(joined);
   }
 
   async function setupMfa() {
@@ -104,18 +185,42 @@ function ClientApp() {
     if (existing) {
       setFactor(existing.id);
       setQr('');
+      setTotpUri('');
+      setTotpSecret('');
+      setBackupCodes([]);
+      setShowMfaPasswordPrompt(false);
       return;
     }
-    const enrollment = await authClient.enrollTotp();
+    setShowMfaPasswordPrompt(true);
+  }
+
+  async function submitMfaEnrollment() {
+    const enrollment = await authClient.enrollTotp(mfaPassword);
+    setMfaPassword('');
+    setShowMfaPasswordPrompt(false);
     setFactor(enrollment.factorId);
     setQr(enrollment.qrCode ?? '');
+    setTotpUri(enrollment.totpUri ?? '');
+    setTotpSecret(enrollment.secret ?? '');
+    setBackupCodes(enrollment.backupCodes ?? []);
+    setNotice('Authenticator secret generated. Add the Manual Setup Key to your app, then enter the 6-digit code.');
   }
 
   async function verifyMfa() {
-    await authClient.verifyTotp(factor, code);
+    await authClient.verifyTotp(factor || 'totp', code);
+    setPendingMfaLogin(false);
     setFactor('');
     setQr('');
+    setTotpUri('');
+    setTotpSecret('');
+    setBackupCodes([]);
     setCode('');
+    const list = await api.listTenants();
+    setTenants(list);
+    if (ctx) {
+      setCtx(await api.getTenantContext(ctx.tenantId));
+    }
+    setNotice('MFA verified (aal2) for this session.');
   }
 
   return (
@@ -130,92 +235,144 @@ function ClientApp() {
 
       {!session ? (
         <div>
-          {authView === 'login' && (
-            <LoginPanel
-              eyebrow={`${branding.companyName} · ${branding.description}`}
-              headline="Run your business. On your terms."
-              description={`${branding.productName} — secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules.`}
-              notice={
-                authClient.isConfigured
-                  ? 'Invitation-only registration. Email verification and MFA supported.'
-                  : 'Auth unconfigured: copy apps/client-web/.env.example to .env with your auth provider settings.'
-              }
-              busy={busy}
-              onSubmit={login}
-            />
-          )}
-
-          {authView === 'forgot' && (
+          {pendingMfaLogin ? (
             <div className="login">
-              <div className="panel">
-                <h2>Password Recovery</h2>
-                <p>Enter your verified account email to receive a reset link.</p>
-                <label>
-                  Email
-                  <input
-                    type="email"
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy || !resetEmail}
-                  onClick={() =>
-                    void run(async () => {
-                      if (!authClient.requestPasswordReset) {
-                        throw new Error('Password reset requires Better Auth configuration.');
+              <div />
+              <MfaPanel
+                title="Complete Two-Factor Sign-In"
+                subtitle="Enter the 6-digit code from your authenticator app to complete login."
+                code={code}
+                busy={busy}
+                onCodeChange={setCode}
+                onVerify={() => run(verifyMfa)}
+                onCancel={() => {
+                  setPendingMfaLogin(false);
+                  setCode('');
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              {authView === 'login' && (
+                <LoginPanel
+                  eyebrow={`${branding.companyName} · ${branding.description}`}
+                  headline="Run your business. On your terms."
+                  description={`${branding.productName} — secure multi-tenant workspaces, configurable UI modes (Classic & Modern), and entitlement-controlled modules.`}
+                  notice={
+                    authClient.isConfigured
+                      ? 'Invitation-only registration. Email verification and MFA supported.'
+                      : 'Auth unconfigured: copy apps/client-web/.env.example to .env with your auth provider settings.'
+                  }
+                  busy={busy}
+                  onSubmit={login}
+                />
+              )}
+
+              {authView === 'forgot' && (
+                <div className="login">
+                  <div className="panel">
+                    <h2>Password Recovery</h2>
+                    <p>Enter your verified account email to receive a reset link.</p>
+                    <label>
+                      Email
+                      <input
+                        type="email"
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || !resetEmail}
+                      onClick={() =>
+                        void run(async () => {
+                          if (!authClient.requestPasswordReset) {
+                            throw new Error('Password reset requires Better Auth configuration.');
+                          }
+                          await authClient.requestPasswordReset(resetEmail, window.location.origin);
+                          setNotice('If the account exists, a password reset link has been sent.');
+                        })
                       }
-                      await authClient.requestPasswordReset(resetEmail, window.location.origin);
-                      setError('If the account exists, a password reset link has been sent.');
-                    })
-                  }
-                >
-                  Send recovery link
-                </button>
-              </div>
-            </div>
-          )}
+                    >
+                      Send recovery link
+                    </button>
+                  </div>
+                </div>
+              )}
 
-          {authView === 'accept_invite' && (
-            <div className="login">
-              <div className="panel">
-                <h2>Accept Organization Invitation</h2>
-                <p>Sign in first, then submit your invitation token to join the workspace.</p>
-                <label>
-                  Invitation Token
-                  <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
-                </label>
-                <label>
-                  Display Name
-                  <input
-                    value={inviteDisplayName}
-                    onChange={(e) => setInviteDisplayName(e.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy || !inviteToken || !inviteDisplayName}
-                  onClick={() =>
-                    void run(async () => {
-                      await api.acceptInvitation(inviteToken, inviteDisplayName);
-                      setAuthView('login');
-                    })
-                  }
-                >
-                  Accept Invitation
-                </button>
-              </div>
-            </div>
-          )}
+              {authView === 'accept_invite' && (
+                <div className="login">
+                  <div className="panel">
+                    <h2>Accept Organization Invitation</h2>
+                    <div className="actions" style={{ marginBottom: 12 }}>
+                      <button
+                        type="button"
+                        className={inviteMode === 'new_user' ? 'primary' : ''}
+                        onClick={() => setInviteMode('new_user')}
+                      >
+                        New User Registration
+                      </button>
+                      <button
+                        type="button"
+                        className={inviteMode === 'existing_user' ? 'primary' : ''}
+                        onClick={() => setInviteMode('existing_user')}
+                      >
+                        Existing Account
+                      </button>
+                    </div>
+                    <p>
+                      {inviteMode === 'new_user'
+                        ? 'Invitation-only registration: enter the invitation token issued by your administrator and set your password.'
+                        : 'Sign in with your verified account first, then enter your invitation token inside your workspace sidebar.'}
+                    </p>
+                    {inviteMode === 'new_user' && (
+                      <>
+                        <label>
+                          Invitation Token
+                          <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
+                        </label>
+                        <label>
+                          Display Name
+                          <input
+                            value={inviteDisplayName}
+                            onChange={(e) => setInviteDisplayName(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Set Password (min 12 characters)
+                          <input
+                            type="password"
+                            value={invitePassword}
+                            onChange={(e) => setInvitePassword(e.target.value)}
+                            autoComplete="new-password"
+                          />
+                        </label>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={
+                        busy ||
+                        (inviteMode === 'new_user' &&
+                          (!inviteToken || !inviteDisplayName || invitePassword.length < 12))
+                      }
+                      onClick={() => void run(registerAndAcceptInvitation)}
+                    >
+                      {inviteMode === 'new_user' ? 'Register & Accept Invitation' : 'Continue to Sign In'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
-          <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
-            <button type="button" onClick={() => setAuthView('login')}>Sign In</button>
-            <button type="button" onClick={() => setAuthView('forgot')}>Forgot Password</button>
-            <button type="button" onClick={() => setAuthView('accept_invite')}>Accept Invitation</button>
-          </div>
+              <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
+                <button type="button" onClick={() => setAuthView('login')}>Sign In</button>
+                <button type="button" onClick={() => setAuthView('forgot')}>Forgot Password</button>
+                <button type="button" onClick={() => setAuthView('accept_invite')}>Register / Accept Invitation</button>
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <main className="workspace">
@@ -225,6 +382,7 @@ function ClientApp() {
               <button
                 key={tenant.id}
                 type="button"
+                className={ctx?.tenantId === tenant.id ? 'primary' : ''}
                 onClick={() =>
                   void run(async () => {
                     setCtx(null);
@@ -237,6 +395,9 @@ function ClientApp() {
               </button>
             ))}
             <hr />
+            <button type="button" disabled={busy} onClick={() => setShowAcceptInSession(!showAcceptInSession)}>
+              Accept New Invitation
+            </button>
             <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
               Verify / set up MFA
             </button>
@@ -254,13 +415,86 @@ function ClientApp() {
           <section className="content">
             <p className="eyebrow">SIGNED IN · {session.user.email}</p>
 
+            {showAcceptInSession && (
+              <div className="panel">
+                <h2>Accept Organization Invitation</h2>
+                <label>
+                  Invitation Token
+                  <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
+                </label>
+                <label>
+                  Display Name
+                  <input value={inviteDisplayName} onChange={(e) => setInviteDisplayName(e.target.value)} />
+                </label>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !inviteToken}
+                    onClick={() =>
+                      void run(acceptSignedInInvitation, 'Invitation accepted and workspace activated.')
+                    }
+                  >
+                    Accept Invitation
+                  </button>
+                  <button type="button" onClick={() => setShowAcceptInSession(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
+
+            {showMfaPasswordPrompt && (
+              <div className="panel">
+                <h2>Enroll TOTP Authenticator (Mandatory for Tenant Admin)</h2>
+                <p>Confirm your current account password to generate an authenticator setup key.</p>
+                <label>
+                  Current Password
+                  <input
+                    type="password"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                </label>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !mfaPassword}
+                    onClick={() => void run(submitMfaEnrollment)}
+                  >
+                    Generate Authenticator Secret
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMfaPasswordPrompt(false);
+                      setMfaPassword('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
             {factor && (
               <MfaPanel
+                title={totpSecret ? 'Complete Authenticator Enrollment' : 'Step-Up Verification (aal2)'}
                 qrCode={qr}
+                totpUri={totpUri}
+                secret={totpSecret}
+                backupCodes={backupCodes}
                 code={code}
                 busy={busy}
                 onCodeChange={setCode}
-                onVerify={verifyMfa}
+                onVerify={() => run(verifyMfa)}
+                onCancel={() => {
+                  setFactor('');
+                  setQr('');
+                  setTotpUri('');
+                  setTotpSecret('');
+                  setCode('');
+                }}
               />
             )}
 
@@ -295,7 +529,7 @@ function ClientApp() {
                           void run(async () => {
                             await api.updatePreference(ctx.tenantId, mode);
                             setCtx({ ...ctx, uiMode: mode });
-                          })
+                          }, `UI mode updated to ${mode}.`)
                         }
                       >
                         {mode}
@@ -305,24 +539,30 @@ function ClientApp() {
                 </div>
 
                 {(ctx.role === 'OWNER' || ctx.role === 'ADMIN') && (
-                  <AdminConsole tenantId={ctx.tenantId} api={api} onMessage={setError} />
+                  <AdminConsole tenantId={ctx.tenantId} api={api} onMessage={showMessage} />
                 )}
               </>
             ) : (
-              <h1>Select a workspace</h1>
+              <h1>{tenants.length === 0 ? 'No active workspaces yet — accept an invitation or contact your admin.' : 'Select a workspace'}</h1>
             )}
           </section>
         </main>
       )}
 
+      {notice && (
+        <div role="status" className="message success">
+          {notice}
+        </div>
+      )}
+
       {error && (
-        <div role="status" className="message">
+        <div role="alert" className="message error">
           {error}
         </div>
       )}
 
       <StatusFooter
-        label={`${branding.productName} · ${branding.tagline} · M03 Access Foundation`}
+        label={`${branding.productName} · ${branding.tagline} · Client Workspace Portal`}
       />
     </div>
   );

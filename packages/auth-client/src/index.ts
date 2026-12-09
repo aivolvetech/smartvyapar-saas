@@ -22,7 +22,12 @@ export interface MfaEnrollment {
   factorId: string;
   qrCode?: string;
   totpUri?: string;
+  secret?: string;
   backupCodes?: string[];
+}
+
+export interface SignInResult {
+  twoFactorRequired?: boolean;
 }
 
 export interface AuthClient {
@@ -30,7 +35,7 @@ export interface AuthClient {
   readonly isConfigured: boolean;
   getAccessToken(): Promise<string | null>;
   onAuthStateChange(callback: (session: AuthSession | null) => void): () => void;
-  signInWithPassword(email: string, password: string): Promise<void>;
+  signInWithPassword(email: string, password: string): Promise<SignInResult | void>;
   signOut(): Promise<void>;
   revokeAllSessions?(): Promise<void>;
   requestPasswordReset?(email: string, redirectTo: string): Promise<void>;

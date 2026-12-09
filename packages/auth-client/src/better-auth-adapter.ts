@@ -48,12 +48,17 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
       };
     },
 
-    async signInWithPassword(email: string, password: string): Promise<void> {
+    async signInWithPassword(email: string, password: string): Promise<{ twoFactorRequired: boolean }> {
       const result = await client.signIn.email({ email, password });
       if (result.error) {
         throw new Error('Sign in failed. Check credentials or email verification.');
       }
+      const data = result.data as { twoFactorRedirect?: boolean } | null;
+      if (data?.twoFactorRedirect) {
+        return { twoFactorRequired: true };
+      }
       await refreshSession();
+      return { twoFactorRequired: false };
     },
 
     async signOut(): Promise<void> {
@@ -94,9 +99,18 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
         throw new Error('Unable to enable TOTP MFA.');
       }
       const data = result.data as { totpURI?: string; backupCodes?: string[] };
+      let secret: string | undefined;
+      if (data.totpURI) {
+        try {
+          secret = new URL(data.totpURI).searchParams.get('secret') ?? undefined;
+        } catch {
+          secret = undefined;
+        }
+      }
       return {
         factorId: 'totp',
         totpUri: data.totpURI,
+        secret,
         backupCodes: data.backupCodes
       };
     },

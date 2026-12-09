@@ -13,6 +13,7 @@ import type { AppEnv } from '../config/env.js';
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private tenantPool: Pool | null = null;
   private platformPool: Pool | null = null;
+  private authPool: Pool | null = null;
 
   constructor(private readonly env: AppEnv) {
     if (env.TENANT_DATABASE_URL && env.PLATFORM_DATABASE_URL) {
@@ -22,6 +23,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       });
       this.platformPool = createDatabasePool({
         connectionString: env.PLATFORM_DATABASE_URL,
+        max: 5
+      });
+    }
+    if (env.AUTH_DATABASE_URL) {
+      this.authPool = createDatabasePool({
+        connectionString: env.AUTH_DATABASE_URL,
         max: 5
       });
     }
@@ -46,14 +53,25 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (!this.tenantPool || !this.platformPool) {
       return;
     }
-    await assertRestrictedDatabaseRoles([
+    const checks: Array<{ pool: Pool; expectedRole: string }> = [
       { pool: this.tenantPool, expectedRole: 'sv_tenant_api' },
       { pool: this.platformPool, expectedRole: 'sv_platform_api' }
-    ]);
+    ];
+    if (this.authPool) {
+      checks.push({ pool: this.authPool, expectedRole: 'sv_auth_api' });
+    }
+    await assertRestrictedDatabaseRoles(checks);
   }
 
   async onModuleDestroy(): Promise<void> {
-    await Promise.all([this.tenantPool?.end(), this.platformPool?.end()]);
+    await Promise.all([this.tenantPool?.end(), this.platformPool?.end(), this.authPool?.end()]);
+  }
+
+  async withAuth<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!this.authPool) {
+      throw new ServiceUnavailableException('Auth database pool is not configured');
+    }
+    return withTransaction(this.authPool, work);
   }
 
   async withTenant<T>(

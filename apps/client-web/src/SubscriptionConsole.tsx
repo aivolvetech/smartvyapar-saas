@@ -8,7 +8,7 @@ export interface SubscriptionConsoleProps {
   tenantId: string;
   users: TenantUserDto[];
   api: ApiClient;
-  onMessage: (msg: string) => void;
+  onMessage: (msg: string, kind?: 'success' | 'error') => void;
 }
 
 export function SubscriptionConsole({
@@ -34,7 +34,7 @@ export function SubscriptionConsole({
         setSelectedTypeId(data.licenseTypes[0].id);
       }
     } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Unable to load subscription overview.');
+      onMessage(err instanceof Error ? err.message : 'Unable to load subscription overview.', 'error');
     } finally {
       setBusy(false);
     }
@@ -48,10 +48,10 @@ export function SubscriptionConsole({
     setBusy(true);
     try {
       await fn();
-      onMessage(successMsg);
+      onMessage(successMsg, 'success');
       await load();
     } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Operation failed.');
+      onMessage(err instanceof Error ? err.message : 'Operation failed.', 'error');
     } finally {
       setBusy(false);
     }

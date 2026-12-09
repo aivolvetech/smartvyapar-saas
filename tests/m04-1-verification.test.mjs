@@ -7,10 +7,10 @@ import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 import { BetterAuthIdentityProvider } from '../apps/api/dist/auth/better-auth-identity.provider.js';
 import { canPlatformAdmin, canTenantAdmin } from '../packages/authorization/dist/index.js';
 
-test('listOrderedMigrations returns 000..010 in strict order with no duplicates', () => {
+test('listOrderedMigrations returns 000..014 in strict order with no duplicates', () => {
   const migrations = listOrderedMigrations();
   const prefixes = migrations.map((m) => m.prefix);
-  assert.deepEqual(prefixes, ['000', '001', '002', '003', '004', '005', '006', '007', '008', '009', '010']);
+  assert.deepEqual(prefixes, ['000', '001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013', '014']);
 });
 
 test('listOrderedMigrations rejects duplicate migration numeric prefixes', () => {

@@ -46,9 +46,16 @@ function mapQuotaError(error: unknown, metricCode: QuotaMetricCode): never {
     message.startsWith('ACTIVE_USER_REQUIRED') ||
     message.startsWith('TENANT_ADMIN_MEMBERSHIP_REQUIRED') ||
     message.startsWith('ACTIVE_TENANT_SUBSCRIPTION_REQUIRED') ||
-    message.startsWith('UNAUTHORIZED_NEGATIVE_QUOTA_ADJUSTMENT')
+    message.startsWith('UNAUTHORIZED_NEGATIVE_QUOTA_ADJUSTMENT') ||
+    message.startsWith('INVITATION_QUOTA_CONTEXT_REQUIRED') ||
+    message.startsWith('VALID_PENDING_INVITATION_REQUIRED') ||
+    message.startsWith('INVITATION_QUOTA_ALREADY_CONSUMED') ||
+    message.startsWith('INVITATION_RECIPIENT_MISMATCH') ||
+    message.startsWith('USER_ALREADY_HAS_ACTIVE_LICENSE') ||
+    message.startsWith('INVITATION_ACCEPT_CONTEXT_REQUIRED') ||
+    message.startsWith('ACTIVE_LICENSE_TYPE_REQUIRED')
   ) {
-    throw new ForbiddenException('Unauthorized tenant quota mutation');
+    throw new ForbiddenException(`Unauthorized tenant quota or invitation operation: ${message.split(':')[0]}`);
   }
   throw error;
 }

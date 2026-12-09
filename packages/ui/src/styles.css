@@ -194,6 +194,26 @@ td {
   border-radius: 8px;
 }
 
+.message.success {
+  background: #e9f7ef;
+  border-color: #9dd4b3;
+  color: #124d31;
+}
+
+.message.error {
+  background: #fdecec;
+  border-color: #e5a3a3;
+  color: #7b1e1e;
+}
+
+.note {
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #dbe3eb;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
 .badge {
   display: inline-block;
   padding: 3px 8px;

@@ -6,17 +6,21 @@ import {
   resolveBranding,
   type AuditLogDto,
   type FeatureCatalogDto,
+  type LicenseHistoryDto,
+  type LicenseStatus,
   type LicenseTypeDto,
   type PlatformDashboardDto,
   type PlatformOperatorDto,
+  type PlatformRole,
   type PlatformTenantDetailDto,
   type PlatformTenantSummary,
   type SubscriptionPlanDto,
   type TenantLifecycleStatus,
+  type TenantQuotaDto,
   type UpgradeRequestDto
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
-import { OnboardingWizard } from './OnboardingWizard.js';
+import { OnboardingWizard, type OnboardingSuccessDetails } from './OnboardingWizard.js';
 import '@sv/ui/styles.css';
 
 const branding = resolveBranding({
@@ -72,7 +76,11 @@ function PlatformAdminApp() {
   const [dashboard, setDashboard] = useState<PlatformDashboardDto | null>(null);
   const [tenants, setTenants] = useState<PlatformTenantSummary[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<PlatformTenantDetailDto | null>(null);
+  const [tenantQuotas, setTenantQuotas] = useState<TenantQuotaDto[]>([]);
+  const [tenantLicHistory, setTenantLicHistory] = useState<LicenseHistoryDto[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [onboardingResult, setOnboardingResult] = useState<OnboardingSuccessDetails | null>(null);
+
   const [plans, setPlans] = useState<SubscriptionPlanDto[]>([]);
   const [licenseTypes, setLicenseTypes] = useState<LicenseTypeDto[]>([]);
   const [subscriptions, setSubscriptions] = useState<
@@ -93,14 +101,53 @@ function PlatformAdminApp() {
   const [tenantSearch, setTenantSearch] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
 
+  // Tenant Inspect form states
+  const [licStatus, setLicStatus] = useState<LicenseStatus>('ACTIVE');
+  const [licSeats, setLicSeats] = useState(5);
+  const [licExpiry, setLicExpiry] = useState('2027-12-31T23:59:59Z');
+  const [allocTypeId, setAllocTypeId] = useState('');
+  const [allocSeats, setAllocSeats] = useState(5);
+  const [allocActive, setAllocActive] = useState(true);
+
+  // Plan creation form state
+  const [newPlanCode, setNewPlanCode] = useState('');
+  const [newPlanName, setNewPlanName] = useState('');
+  const [newPlanInterval, setNewPlanInterval] = useState<'MONTHLY' | 'ANNUAL' | 'CUSTOM'>('MONTHLY');
+  const [newPlanSeats, setNewPlanSeats] = useState(10);
+  const [newPlanPrice, setNewPlanPrice] = useState(199900);
+
+  // License Type creation form state
+  const [newLtCode, setNewLtCode] = useState('');
+  const [newLtName, setNewLtName] = useState('');
+  const [newLtModules, setNewLtModules] = useState('sales_orders,sales_invoices,reports');
+  const [newLtMaxPerms, setNewLtMaxPerms] = useState(150);
+  const [newLtApi, setNewLtApi] = useState(false);
+  const [newLtDesktop, setNewLtDesktop] = useState(true);
+  const [newLtMobile, setNewLtMobile] = useState(true);
+  const [newLtReadOnly, setNewLtReadOnly] = useState(false);
+
+  // Operator creation state
+  const [newOpUserId, setNewOpUserId] = useState('');
+  const [newOpEmail, setNewOpEmail] = useState('');
+  const [newOpRole, setNewOpRole] = useState<PlatformRole>('PLATFORM_ADMIN');
+
+  // Auth & MFA states
   const [unauthorized, setUnauthorized] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pendingMfaLogin, setPendingMfaLogin] = useState(false);
+  const [showMfaPasswordPrompt, setShowMfaPasswordPrompt] = useState(false);
+  const [mfaPassword, setMfaPassword] = useState('');
   const [factor, setFactor] = useState('');
   const [qr, setQr] = useState('');
+  const [totpUri, setTotpUri] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [code, setCode] = useState('');
+
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
 
   const api = useMemo(
@@ -118,20 +165,6 @@ function PlatformAdminApp() {
       .then(() => setApiStatus('online'))
       .catch(() => setApiStatus('offline'));
   }, [api]);
-
-  useEffect(() => {
-    return authClient.onAuthStateChange((nextSession) => {
-      setSession(nextSession);
-      if (!nextSession) {
-        setDashboard(null);
-        setTenants([]);
-        setSelectedTenant(null);
-        setUnauthorized(false);
-        setFactor('');
-        setQr('');
-      }
-    });
-  }, []);
 
   const loadControlPlane = useCallback(async () => {
     setBusy(true);
@@ -158,26 +191,71 @@ function PlatformAdminApp() {
       setLicenseTypes(ltList);
       setSubscriptions(subList);
       setUpgradeRequests(uqList);
+      if (ltList[0] && !allocTypeId) {
+        setAllocTypeId(ltList[0].id);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Request failed';
-      if (msg.includes('Access denied')) {
+      if (msg.toLowerCase().includes('access denied') || msg.toLowerCase().includes('mfa')) {
         setUnauthorized(true);
       }
       setError(msg);
     } finally {
       setBusy(false);
     }
-  }, [api, auditSearch]);
+  }, [api, auditSearch, allocTypeId]);
 
-  async function run(fn: () => Promise<void>) {
+  useEffect(() => {
+    return authClient.onAuthStateChange((nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setDashboard(null);
+        setTenants([]);
+        setSelectedTenant(null);
+        setUnauthorized(false);
+        setFactor('');
+        setQr('');
+        setTotpUri('');
+        setTotpSecret('');
+        setBackupCodes([]);
+        setShowMfaPasswordPrompt(false);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (session) {
+      void loadControlPlane();
+    }
+  }, [session, loadControlPlane]);
+
+  async function inspectTenant(tenantId: string) {
+    const [detail, quotas, history] = await Promise.all([
+      api.getPlatformTenantDetail(tenantId),
+      api.listPlatformQuotas(tenantId),
+      api.listLicenseHistory(tenantId)
+    ]);
+    setSelectedTenant(detail);
+    setTenantQuotas(quotas);
+    setTenantLicHistory(history);
+    if (detail.license_status) setLicStatus(detail.license_status);
+    if (detail.seats) setLicSeats(detail.seats);
+    if (detail.expires_at) setLicExpiry(detail.expires_at);
+  }
+
+  async function run(fn: () => Promise<void>, successMessage?: string) {
     setBusy(true);
     setError('');
+    if (successMessage) setNotice('');
     setUnauthorized(false);
     try {
       await fn();
+      if (successMessage) {
+        setNotice(successMessage);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Request failed';
-      if (msg.includes('Access denied')) {
+      if (msg.toLowerCase().includes('access denied')) {
         setUnauthorized(true);
       }
       setError(msg);
@@ -186,28 +264,65 @@ function PlatformAdminApp() {
     }
   }
 
+  async function handleSignIn(email: string, password: string) {
+    await run(async () => {
+      const res = await authClient.signInWithPassword(email, password);
+      if (res && res.twoFactorRequired) {
+        setPendingMfaLogin(true);
+        setCode('');
+        setNotice('Password accepted. Enter your 6-digit TOTP code to complete aal2 login.');
+      }
+    });
+  }
+
   async function setupMfa() {
+    setError('');
+    setNotice('');
     const factors = await authClient.listVerifiedTotpFactors();
     const existing = factors[0];
     if (existing) {
       setFactor(existing.id);
       setQr('');
+      setTotpUri('');
+      setTotpSecret('');
+      setBackupCodes([]);
+      setShowMfaPasswordPrompt(false);
       return;
     }
-    const enrollment = await authClient.enrollTotp();
+    setShowMfaPasswordPrompt(true);
+  }
+
+  async function submitMfaEnrollment() {
+    const enrollment = await authClient.enrollTotp(mfaPassword);
+    setMfaPassword('');
+    setShowMfaPasswordPrompt(false);
     setFactor(enrollment.factorId);
     setQr(enrollment.qrCode ?? '');
+    setTotpUri(enrollment.totpUri ?? '');
+    setTotpSecret(enrollment.secret ?? '');
+    setBackupCodes(enrollment.backupCodes ?? []);
+    setNotice('Authenticator secret generated. Scan or enter the Manual Setup Key, then verify your 6-digit code.');
   }
 
   async function verifyMfa() {
-    await authClient.verifyTotp(factor, code);
+    await authClient.verifyTotp(factor || 'totp', code);
+    setPendingMfaLogin(false);
     setFactor('');
     setQr('');
+    setTotpUri('');
+    setTotpSecret('');
+    setBackupCodes([]);
     setCode('');
+    setNotice('MFA verified (aal2). Control plane access unlocked.');
+    await loadControlPlane();
   }
 
   const filteredTenants = tenants.filter((t) =>
     t.name.toLowerCase().includes(tenantSearch.trim().toLowerCase())
+  );
+
+  const expiringSubs = subscriptions.filter(
+    (s) => Date.parse(s.ends_at) - Date.now() < 30 * 86_400_000
   );
 
   return (
@@ -222,7 +337,23 @@ function PlatformAdminApp() {
 
       {!session ? (
         <div>
-          {!showRecovery ? (
+          {pendingMfaLogin ? (
+            <div className="login">
+              <div />
+              <MfaPanel
+                title="Two-Factor Operator Sign-In"
+                subtitle="Enter the 6-digit authenticator code from your enrolled device to complete aal2 login."
+                code={code}
+                busy={busy}
+                onCodeChange={setCode}
+                onVerify={() => run(verifyMfa)}
+                onCancel={() => {
+                  setPendingMfaLogin(false);
+                  setCode('');
+                }}
+              />
+            </div>
+          ) : !showRecovery ? (
             <LoginPanel
               eyebrow={`${branding.companyName} · ${branding.productName}`}
               headline="Platform Control Center."
@@ -233,9 +364,7 @@ function PlatformAdminApp() {
                   : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
               }
               busy={busy}
-              onSubmit={(email, password) =>
-                run(() => authClient.signInWithPassword(email, password))
-              }
+              onSubmit={handleSignIn}
             />
           ) : (
             <div className="login">
@@ -259,7 +388,7 @@ function PlatformAdminApp() {
                         throw new Error('Password reset requires Better Auth configuration.');
                       }
                       await authClient.requestPasswordReset(recoveryEmail, window.location.origin);
-                      setError('If the operator account exists, recovery instructions were sent.');
+                      setNotice('If the operator account exists, recovery instructions were sent.');
                     })
                   }
                 >
@@ -268,11 +397,13 @@ function PlatformAdminApp() {
               </div>
             </div>
           )}
-          <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
-            <button type="button" onClick={() => setShowRecovery(!showRecovery)}>
-              {showRecovery ? 'Back to Sign In' : 'Forgot Password?'}
-            </button>
-          </div>
+          {!pendingMfaLogin && (
+            <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
+              <button type="button" onClick={() => setShowRecovery(!showRecovery)}>
+                {showRecovery ? 'Back to Sign In' : 'Forgot Password?'}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <main className="workspace">
@@ -316,22 +447,86 @@ function PlatformAdminApp() {
 
             {unauthorized && (
               <div className="panel">
-                <h2>Unauthorized Access</h2>
+                <h2>MFA / Operator Verification Required</h2>
                 <p>
                   This account either lacks an active <code>sv_control.operator</code> record or
-                  has not completed MFA (<code>aal2</code>) verification.
+                  your current session is <code>aal1</code>. Click <strong>Verify / Set Up MFA</strong> on the left to enroll or verify your 6-digit TOTP authenticator.
                 </p>
+              </div>
+            )}
+
+            {showMfaPasswordPrompt && (
+              <div className="panel">
+                <h2>Enroll TOTP Authenticator (Mandatory for Platform Control)</h2>
+                <p>Confirm your current operator password to generate a TOTP Authenticator secret.</p>
+                <label>
+                  Current Password
+                  <input
+                    type="password"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                </label>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !mfaPassword}
+                    onClick={() => void run(submitMfaEnrollment)}
+                  >
+                    Generate Authenticator Secret
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMfaPasswordPrompt(false);
+                      setMfaPassword('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
 
             {factor && (
               <MfaPanel
+                title={totpSecret ? 'Complete Authenticator Enrollment' : 'Step-Up Verification (aal2)'}
                 qrCode={qr}
+                totpUri={totpUri}
+                secret={totpSecret}
+                backupCodes={backupCodes}
                 code={code}
                 busy={busy}
                 onCodeChange={setCode}
-                onVerify={verifyMfa}
+                onVerify={() => run(verifyMfa)}
+                onCancel={() => {
+                  setFactor('');
+                  setQr('');
+                  setTotpUri('');
+                  setTotpSecret('');
+                  setCode('');
+                }}
               />
+            )}
+
+            {onboardingResult && (
+              <div className="message success" style={{ margin: '0 0 16px' }}>
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <strong>{onboardingResult.message}</strong>
+                  <button type="button" onClick={() => setOnboardingResult(null)}>
+                    Dismiss
+                  </button>
+                </div>
+                <p style={{ margin: '8px 0 4px', color: 'inherit' }}>
+                  <strong>Initial Admin Email:</strong> {onboardingResult.adminEmail}
+                </p>
+                <p style={{ margin: '4px 0', color: 'inherit', wordBreak: 'break-all' }}>
+                  <strong>Client Admin Invitation Token (share securely once):</strong>{' '}
+                  <code>{onboardingResult.invitationToken}</code>
+                </p>
+              </div>
             )}
 
             {section === 'overview' && (
@@ -344,7 +539,7 @@ function PlatformAdminApp() {
                 </div>
                 {!dashboard ? (
                   <div className="panel">
-                    <p>Verify MFA and click <strong>Load Live Metrics</strong> to query control-plane telemetry.</p>
+                    <p>Complete MFA (<code>aal2</code>) verification to load live control-plane telemetry.</p>
                   </div>
                 ) : (
                   <>
@@ -355,6 +550,26 @@ function PlatformAdminApp() {
                       <div className="panel"><p>Registered Users</p><h2>{dashboard.totalRegisteredUsers}</h2></div>
                       <div className="panel"><p>Active Subscriptions</p><h2>{dashboard.activeSubscriptions}</h2></div>
                       <div className="panel"><p>Seats (Assigned / Purchased)</p><h2>{dashboard.assignedLicenses} / {dashboard.purchasedLicenses}</h2></div>
+                    </div>
+                    <div className="panel">
+                      <h2>Expiring Subscriptions (&lt; 30 Days: {expiringSubs.length})</h2>
+                      {expiringSubs.length === 0 ? (
+                        <p>No subscriptions expiring within the next 30 days.</p>
+                      ) : (
+                        <table>
+                          <thead><tr><th>Tenant</th><th>Plan</th><th>Status</th><th>Ends</th></tr></thead>
+                          <tbody>
+                            {expiringSubs.map((s) => (
+                              <tr key={s.id}>
+                                <td>{s.tenant_name}</td>
+                                <td>{s.plan_name}</td>
+                                <td>{s.status}</td>
+                                <td>{s.ends_at}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                     <div className="panel">
                       <h2>Recent Platform Activities</h2>
@@ -401,9 +616,10 @@ function PlatformAdminApp() {
                     api={api}
                     plans={plans}
                     features={features}
-                    onComplete={(msg) => {
+                    onComplete={(details) => {
                       setShowOnboarding(false);
-                      setError(msg);
+                      setOnboardingResult(details);
+                      setNotice(details.message);
                       void loadControlPlane();
                     }}
                     onCancel={() => setShowOnboarding(false)}
@@ -415,9 +631,11 @@ function PlatformAdminApp() {
                       <button type="button" onClick={() => setSelectedTenant(null)}>Back to List</button>
                     </div>
                     <p><strong>Company:</strong> {selectedTenant.company_name ?? '—'} · <strong>Contact:</strong> {selectedTenant.contact_email ?? '—'}</p>
-                    <p><strong>License:</strong> {selectedTenant.license_status ?? 'Unlicensed'} · <strong>Seats:</strong> {selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</p>
+                    <p><strong>License:</strong> {selectedTenant.license_status ?? 'Unlicensed'} · <strong>Seats:</strong> {selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0} · <strong>Expires:</strong> {selectedTenant.expires_at ?? '—'}</p>
+
+                    <h3>Lifecycle Transition</h3>
                     <div className="actions">
-                      {(['ACTIVE', 'SUSPENDED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
+                      {(['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
                         <button
                           key={nextStatus}
                           type="button"
@@ -428,14 +646,125 @@ function PlatformAdminApp() {
                                 nextStatus,
                                 `Platform admin transition to ${nextStatus}`
                               );
-                              setSelectedTenant(await api.getPlatformTenantDetail(selectedTenant.id));
-                            })
+                              await inspectTenant(selectedTenant.id);
+                              await loadControlPlane();
+                            }, `Tenant status updated to ${nextStatus}.`)
                           }
                         >
                           Set {nextStatus}
                         </button>
                       ))}
                     </div>
+
+                    <h3>Tenant Master License Settings</h3>
+                    <div className="actions">
+                      <select value={licStatus} onChange={(e) => setLicStatus(e.target.value as LicenseStatus)}>
+                        <option value="ACTIVE">ACTIVE</option>
+                        <option value="READ_ONLY">READ_ONLY</option>
+                        <option value="SUSPENDED">SUSPENDED</option>
+                      </select>
+                      <input type="number" min={1} value={licSeats} onChange={(e) => setLicSeats(Number(e.target.value))} placeholder="Seats" />
+                      <input value={licExpiry} onChange={(e) => setLicExpiry(e.target.value)} placeholder="Expires ISO-8601" />
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() =>
+                          void run(async () => {
+                            await api.updateTenantLicense(selectedTenant.id, {
+                              status: licStatus,
+                              seats: licSeats,
+                              expiresAt: licExpiry
+                            });
+                            await inspectTenant(selectedTenant.id);
+                            await loadControlPlane();
+                          }, 'Tenant license capacity/status updated.')
+                        }
+                      >
+                        Update Tenant License
+                      </button>
+                    </div>
+
+                    <h3>Allocate License Type Pool</h3>
+                    <div className="actions">
+                      <select value={allocTypeId} onChange={(e) => setAllocTypeId(e.target.value)}>
+                        {licenseTypes.map((lt) => (
+                          <option key={lt.id} value={lt.id}>{lt.name} ({lt.code})</option>
+                        ))}
+                      </select>
+                      <input type="number" min={0} value={allocSeats} onChange={(e) => setAllocSeats(Number(e.target.value))} placeholder="Allocated Seats" />
+                      <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input type="checkbox" style={{ width: 'auto' }} checked={allocActive} onChange={(e) => setAllocActive(e.target.checked)} />
+                        Active
+                      </label>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!allocTypeId}
+                        onClick={() =>
+                          void run(async () => {
+                            await api.setTenantLicenseAllocation(selectedTenant.id, {
+                              licenseTypeId: allocTypeId,
+                              allocatedSeats: allocSeats,
+                              active: allocActive
+                            });
+                            await inspectTenant(selectedTenant.id);
+                          }, 'License type allocation saved.')
+                        }
+                      >
+                        Save Allocation
+                      </button>
+                    </div>
+
+                    <h3>Tenant Feature Entitlements</h3>
+                    <div className="actions">
+                      {features.map((f) => (
+                        <span key={f.code} className="actions" style={{ border: '1px solid #dbe3eb', padding: '6px 10px', borderRadius: 6 }}>
+                          <strong>{f.label}</strong>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void run(
+                                () => api.updateTenantFeature(selectedTenant.id, { code: f.code, enabled: true }).then(() => {}),
+                                `Enabled ${f.code}.`
+                              )
+                            }
+                          >
+                            Enable
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void run(
+                                () => api.updateTenantFeature(selectedTenant.id, { code: f.code, enabled: false }).then(() => {}),
+                                `Disabled ${f.code}.`
+                              )
+                            }
+                          >
+                            Disable
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+
+                    <h3>Quota Usage ({tenantQuotas.length})</h3>
+                    <table>
+                      <thead><tr><th>Metric</th><th>Used</th><th>Limit</th></tr></thead>
+                      <tbody>
+                        {tenantQuotas.map((q) => (
+                          <tr key={q.metric_code}><td>{q.metric_code}</td><td>{q.used_count}</td><td>{q.limit_value}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+
+                    <h3>License Audit History ({tenantLicHistory.length})</h3>
+                    <table>
+                      <thead><tr><th>Action</th><th>Reason</th><th>Timestamp</th></tr></thead>
+                      <tbody>
+                        {tenantLicHistory.map((h) => (
+                          <tr key={h.id}><td>{h.action}</td><td>{h.reason}</td><td>{h.created_at}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 ) : (
                   <div className="panel scroll">
@@ -461,11 +790,7 @@ function PlatformAdminApp() {
                               <td>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    void run(async () => {
-                                      setSelectedTenant(await api.getPlatformTenantDetail(t.id));
-                                    })
-                                  }
+                                  onClick={() => void run(() => inspectTenant(t.id))}
                                 >
                                   Inspect
                                 </button>
@@ -484,7 +809,7 @@ function PlatformAdminApp() {
               <div className="panel scroll">
                 <h1>Subscriptions ({subscriptions.length})</h1>
                 <table>
-                  <thead><tr><th>Tenant</th><th>Plan</th><th>Cycle</th><th>Status</th><th>Ends</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Tenant</th><th>Plan</th><th>Cycle</th><th>Status</th><th>Ends</th><th>Actions</th></tr></thead>
                   <tbody>
                     {subscriptions.map((s) => (
                       <tr key={s.id}>
@@ -493,7 +818,7 @@ function PlatformAdminApp() {
                         <td>{s.billing_cycle}</td>
                         <td>{s.status}</td>
                         <td>{s.ends_at}</td>
-                        <td>
+                        <td className="actions">
                           <button
                             type="button"
                             onClick={() =>
@@ -504,11 +829,48 @@ function PlatformAdminApp() {
                                   'Platform admin annual renewal'
                                 );
                                 await loadControlPlane();
-                              })
+                              }, 'Subscription renewed for +1 year.')
                             }
                           >
                             Renew +1y
                           </button>
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              const nextPlanId = e.target.value;
+                              if (!nextPlanId) return;
+                              void run(async () => {
+                                await api.changeSubscriptionPlan(s.tenant_id, nextPlanId, 'Platform admin plan change');
+                                await loadControlPlane();
+                              }, 'Subscription plan updated.');
+                            }}
+                          >
+                            <option value="">Change Plan...</option>
+                            {plans.map((p) => (
+                              <option key={p.id} value={p.id}>{p.name}</option>
+                            ))}
+                          </select>
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              const nextSt = e.target.value as 'ACTIVE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | '';
+                              if (!nextSt) return;
+                              void run(async () => {
+                                await api.updateSubscriptionStatus(s.tenant_id, {
+                                  status: nextSt,
+                                  graceEndsAt: nextSt === 'GRACE_PERIOD' ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined,
+                                  reason: `Platform admin transition to ${nextSt}`
+                                });
+                                await loadControlPlane();
+                              }, `Subscription status set to ${nextSt}.`);
+                            }}
+                          >
+                            <option value="">Transition Status...</option>
+                            <option value="ACTIVE">ACTIVE</option>
+                            <option value="GRACE_PERIOD">GRACE_PERIOD</option>
+                            <option value="SUSPENDED">SUSPENDED</option>
+                            <option value="CANCELLED">CANCELLED</option>
+                          </select>
                         </td>
                       </tr>
                     ))}
@@ -516,7 +878,7 @@ function PlatformAdminApp() {
                 </table>
                 <h2>Client Upgrade Requests ({upgradeRequests.length})</h2>
                 <table>
-                  <thead><tr><th>Tenant</th><th>Seats</th><th>Status</th><th>Notes</th></tr></thead>
+                  <thead><tr><th>Tenant</th><th>Seats</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
                   <tbody>
                     {upgradeRequests.map((uq) => (
                       <tr key={uq.id}>
@@ -524,6 +886,35 @@ function PlatformAdminApp() {
                         <td>{uq.requested_seats}</td>
                         <td>{uq.status}</td>
                         <td>{uq.notes || '—'}</td>
+                        <td className="actions">
+                          {uq.status === 'PENDING' && (
+                            <>
+                              <button
+                                type="button"
+                                className="primary"
+                                onClick={() =>
+                                  void run(async () => {
+                                    await api.reviewUpgradeRequest(uq.id, 'APPROVED');
+                                    await loadControlPlane();
+                                  }, 'Upgrade request approved.')
+                                }
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void run(async () => {
+                                    await api.reviewUpgradeRequest(uq.id, 'REJECTED');
+                                    await loadControlPlane();
+                                  }, 'Upgrade request rejected.')
+                                }
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -536,20 +927,67 @@ function PlatformAdminApp() {
                 <h1>{NAV_ITEMS.find((i) => i.id === section)?.label}</h1>
                 <h2>Configurable License Types ({licenseTypes.length})</h2>
                 <table>
-                  <thead><tr><th>Code</th><th>Name</th><th>Modules</th><th>API</th><th>Desktop</th><th>Mobile</th></tr></thead>
+                  <thead><tr><th>Code</th><th>Name</th><th>Modules</th><th>Read-Only</th><th>API</th><th>Desktop</th><th>Mobile</th><th>Active</th></tr></thead>
                   <tbody>
                     {licenseTypes.map((lt) => (
                       <tr key={lt.id}>
                         <td>{lt.code}</td>
                         <td>{lt.name}</td>
                         <td>{lt.allowed_modules.join(', ')}</td>
+                        <td>{lt.is_read_only ? 'Yes' : 'No'}</td>
                         <td>{lt.api_access ? 'Yes' : 'No'}</td>
                         <td>{lt.desktop_access ? 'Yes' : 'No'}</td>
                         <td>{lt.mobile_access ? 'Yes' : 'No'}</td>
+                        <td>{lt.active ? 'Yes' : 'No'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+
+                <h3>Create Configurable License Type</h3>
+                <div className="actions">
+                  <input placeholder="code_slug" value={newLtCode} onChange={(e) => setNewLtCode(e.target.value)} />
+                  <input placeholder="Display Name" value={newLtName} onChange={(e) => setNewLtName(e.target.value)} />
+                  <input placeholder="allowed_modules comma-separated" value={newLtModules} onChange={(e) => setNewLtModules(e.target.value)} />
+                  <input type="number" min={1} value={newLtMaxPerms} onChange={(e) => setNewLtMaxPerms(Number(e.target.value))} placeholder="Max Perms" />
+                  <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={newLtApi} onChange={(e) => setNewLtApi(e.target.checked)} /> API
+                  </label>
+                  <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={newLtDesktop} onChange={(e) => setNewLtDesktop(e.target.checked)} /> Desktop
+                  </label>
+                  <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={newLtMobile} onChange={(e) => setNewLtMobile(e.target.checked)} /> Mobile
+                  </label>
+                  <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={newLtReadOnly} onChange={(e) => setNewLtReadOnly(e.target.checked)} /> Read-Only
+                  </label>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !newLtCode || !newLtName}
+                    onClick={() =>
+                      void run(async () => {
+                        await api.createLicenseType({
+                          code: newLtCode.trim(),
+                          name: newLtName.trim(),
+                          allowedModules: newLtModules.split(',').map((s) => s.trim()).filter(Boolean),
+                          maxPermissions: newLtMaxPerms,
+                          apiAccess: newLtApi,
+                          desktopAccess: newLtDesktop,
+                          mobileAccess: newLtMobile,
+                          isReadOnly: newLtReadOnly
+                        });
+                        setNewLtCode('');
+                        setNewLtName('');
+                        await loadControlPlane();
+                      }, 'License type created.')
+                    }
+                  >
+                    + Add License Type
+                  </button>
+                </div>
+
                 <h2>Tenant Seat Capacity</h2>
                 <table>
                   <thead><tr><th>Organization</th><th>Status</th><th>Assigned</th><th>Purchased</th><th>Expires</th></tr></thead>
@@ -585,13 +1023,48 @@ function PlatformAdminApp() {
                     ))}
                   </tbody>
                 </table>
+
+                <h3>Create Subscription Plan</h3>
+                <div className="actions">
+                  <input placeholder="PLAN_CODE" value={newPlanCode} onChange={(e) => setNewPlanCode(e.target.value)} />
+                  <input placeholder="Plan Name" value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} />
+                  <select value={newPlanInterval} onChange={(e) => setNewPlanInterval(e.target.value as 'MONTHLY' | 'ANNUAL' | 'CUSTOM')}>
+                    <option value="MONTHLY">MONTHLY</option>
+                    <option value="ANNUAL">ANNUAL</option>
+                    <option value="CUSTOM">CUSTOM</option>
+                  </select>
+                  <input type="number" min={1} value={newPlanSeats} onChange={(e) => setNewPlanSeats(Number(e.target.value))} placeholder="Max Seats" />
+                  <input type="number" min={0} value={newPlanPrice} onChange={(e) => setNewPlanPrice(Number(e.target.value))} placeholder="Price Minor" />
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !newPlanCode || !newPlanName}
+                    onClick={() =>
+                      void run(async () => {
+                        await api.createSubscriptionPlan({
+                          code: newPlanCode.trim(),
+                          name: newPlanName.trim(),
+                          billingInterval: newPlanInterval,
+                          maxSeats: newPlanSeats,
+                          monthlyPriceMinor: newPlanPrice,
+                          currencyCode: 'INR'
+                        });
+                        setNewPlanCode('');
+                        setNewPlanName('');
+                        await loadControlPlane();
+                      }, 'Subscription plan created.')
+                    }
+                  >
+                    + Add Plan
+                  </button>
+                </div>
               </div>
             )}
 
             {section === 'features' && (
               <div className="panel scroll">
                 <h1>Commercial Feature Catalog ({features.length})</h1>
-                <p>Implementation availability is tracked independently of tenant commercial entitlements.</p>
+                <p>Implementation availability is tracked independently of tenant commercial entitlements. Toggle per-tenant features inside Tenants &rarr; Inspect.</p>
                 <table>
                   <thead><tr><th>Code</th><th>Label</th><th>Category</th><th>Implemented</th><th>Dependencies</th></tr></thead>
                   <tbody>
@@ -613,7 +1086,7 @@ function PlatformAdminApp() {
               <div className="panel scroll">
                 <h1>Platform Operators ({operators.length})</h1>
                 <table>
-                  <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Active</th></tr></thead>
+                  <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
                   <tbody>
                     {operators.map((op) => (
                       <tr key={op.user_id}>
@@ -621,21 +1094,73 @@ function PlatformAdminApp() {
                         <td>{op.email ?? '—'}</td>
                         <td>{op.role}</td>
                         <td>{op.active ? 'ACTIVE' : 'SUSPENDED'}</td>
+                        <td>
+                          {op.user_id !== session.user.id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void run(async () => {
+                                  await api.updatePlatformOperator(op.user_id, { active: !op.active });
+                                  await loadControlPlane();
+                                }, `Operator ${op.active ? 'suspended' : 'activated'}.`)
+                              }
+                            >
+                              {op.active ? 'Suspend' : 'Activate'}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+
+                <h3>Grant Platform Operator Role</h3>
+                <div className="actions">
+                  <input placeholder="Provisioned User UUID" value={newOpUserId} onChange={(e) => setNewOpUserId(e.target.value)} />
+                  <input type="email" placeholder="Operator Email" value={newOpEmail} onChange={(e) => setNewOpEmail(e.target.value)} />
+                  <select value={newOpRole} onChange={(e) => setNewOpRole(e.target.value as PlatformRole)}>
+                    <option value="PLATFORM_ADMIN">PLATFORM_ADMIN</option>
+                    <option value="BILLING_ADMIN">BILLING_ADMIN</option>
+                    <option value="SUPPORT_ADMIN">SUPPORT_ADMIN</option>
+                    <option value="SECURITY_AUDITOR">SECURITY_AUDITOR</option>
+                    <option value="READ_ONLY">READ_ONLY</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !newOpUserId || !newOpEmail}
+                    onClick={() =>
+                      void run(async () => {
+                        await api.createPlatformOperator({
+                          userId: newOpUserId.trim(),
+                          email: newOpEmail.trim(),
+                          role: newOpRole
+                        });
+                        setNewOpUserId('');
+                        setNewOpEmail('');
+                        await loadControlPlane();
+                      }, 'Platform operator provisioned.')
+                    }
+                  >
+                    + Add Operator
+                  </button>
+                </div>
               </div>
             )}
 
             {section === 'audit' && (
               <div className="panel scroll">
                 <h1>Platform Audit Logs</h1>
-                <input
-                  placeholder="Filter by action or reason..."
-                  value={auditSearch}
-                  onChange={(e) => setAuditSearch(e.target.value)}
-                />
+                <div className="actions" style={{ marginBottom: 12 }}>
+                  <input
+                    placeholder="Filter by action or reason..."
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                  />
+                  <button type="button" onClick={() => void loadControlPlane()}>
+                    Search Logs
+                  </button>
+                </div>
                 <table>
                   <thead><tr><th>Action</th><th>Actor</th><th>Outcome</th><th>Reason</th><th>Timestamp</th></tr></thead>
                   <tbody>
@@ -682,8 +1207,14 @@ function PlatformAdminApp() {
         </main>
       )}
 
+      {notice && (
+        <div role="status" className="message success">
+          {notice}
+        </div>
+      )}
+
       {error && (
-        <div role="status" className="message">
+        <div role="alert" className="message error">
           {error}
         </div>
       )}

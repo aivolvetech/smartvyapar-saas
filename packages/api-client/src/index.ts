@@ -70,13 +70,27 @@ export function createApiClient(config: ApiClientConfig) {
     });
 
     if (!response.ok) {
+      let detail = '';
+      try {
+        const errBody = (await response.json()) as { message?: string | string[] };
+        if (Array.isArray(errBody?.message)) {
+          detail = errBody.message.join(', ');
+        } else if (typeof errBody?.message === 'string') {
+          detail = errBody.message;
+        }
+      } catch {
+        detail = '';
+      }
       if (response.status === 403) {
-        throw new ApiClientError('Access denied. Check your permissions or MFA.', 403);
+        throw new ApiClientError(detail || 'Access denied. Check your permissions or MFA.', 403);
       }
       if (response.status === 401) {
-        throw new ApiClientError('Authentication required or session expired.', 401);
+        throw new ApiClientError(detail || 'Authentication required or session expired.', 401);
       }
-      throw new ApiClientError(`Request failed (${response.status}).`, response.status);
+      throw new ApiClientError(
+        response.status < 500 && detail ? detail : `Request failed (${response.status}).`,
+        response.status
+      );
     }
 
     return (await response.json()) as T;
@@ -116,6 +130,13 @@ export function createApiClient(config: ApiClientConfig) {
       request<{ id: string; token: string; expiresAt: string }>(`/tenants/${encodeURIComponent(tenantId)}/invitations`, 'POST', payload),
     revokeInvitation: (tenantId: string, invitationId: string) =>
       request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`, 'DELETE'),
+    registerFromInvitation: (token: string, displayName: string, password: string) =>
+      request<{ email: string; registered: boolean }>(
+        '/invitations/register',
+        'POST',
+        { token, displayName, password },
+        false
+      ),
     acceptInvitation: (token: string, displayName: string) =>
       request<{ tenantId: string; role: string }>('/invitations/accept', 'POST', { token, displayName }),
     listOrganizations: (tenantId: string) =>
@@ -130,18 +151,53 @@ export function createApiClient(config: ApiClientConfig) {
       request<WarehouseDto[]>(`/tenants/${encodeURIComponent(tenantId)}/warehouses`),
     createWarehouse: (tenantId: string, payload: { organizationId: string; branchId: string; code: string; name: string }) =>
       request<WarehouseDto>(`/tenants/${encodeURIComponent(tenantId)}/warehouses`, 'POST', payload),
+    getPermissionCatalog: (tenantId: string) =>
+      request<Array<{ code: string; object_name: string; action: string; description: string }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/permissions/catalog`
+      ),
     listProfiles: (tenantId: string) =>
       request<ProfileDto[]>(`/tenants/${encodeURIComponent(tenantId)}/profiles`),
     createProfile: (tenantId: string, payload: { code: string; name: string; description?: string }) =>
       request<ProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/profiles`, 'POST', payload),
+    setProfilePermissions: (
+      tenantId: string,
+      profileId: string,
+      permissions: Array<{ code: string; allowed: boolean }>
+    ) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/profiles/${encodeURIComponent(profileId)}/permissions`,
+        'PUT',
+        { permissions }
+      ),
     listRoles: (tenantId: string) =>
       request<RoleDto[]>(`/tenants/${encodeURIComponent(tenantId)}/roles`),
     createRole: (tenantId: string, payload: { code: string; name: string }) =>
       request<RoleDto>(`/tenants/${encodeURIComponent(tenantId)}/roles`, 'POST', payload),
+    linkRoleHierarchy: (tenantId: string, parentRoleId: string, childRoleId: string) =>
+      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/roles/hierarchy`, 'PUT', {
+        parentRoleId,
+        childRoleId
+      }),
     listPermissionSets: (tenantId: string) =>
       request<PermissionSetDto[]>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`),
     createPermissionSet: (tenantId: string, payload: { code: string; name: string }) =>
       request<PermissionSetDto>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`, 'POST', payload),
+    setPermissionSetPermissions: (
+      tenantId: string,
+      setId: string,
+      permissions: Array<{ code: string; allowed: boolean }>
+    ) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}/permissions`,
+        'PUT',
+        { permissions }
+      ),
+    assignPermissionSet: (tenantId: string, setId: string, userId: string) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}/assign`,
+        'PUT',
+        { userId }
+      ),
     getPlatformDashboard: () => request<PlatformDashboardDto>('/platform/dashboard'),
     getPlatformTenantDetail: (tenantId: string) =>
       request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
@@ -188,10 +244,22 @@ export function createApiClient(config: ApiClientConfig) {
       description?: string;
       allowedModules: string[];
       maxPermissions?: number;
+      defaultValidityDays?: number;
+      userCapacity?: number;
       apiAccess?: boolean;
       desktopAccess?: boolean;
       mobileAccess?: boolean;
+      isReadOnly?: boolean;
     }) => request<LicenseTypeDto>('/platform/license-types', 'POST', payload),
+    setTenantLicenseAllocation: (
+      tenantId: string,
+      payload: { licenseTypeId: string; allocatedSeats: number; active: boolean }
+    ) =>
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/license-allocations`,
+        'PUT',
+        payload
+      ),
     listPlatformSubscriptions: () =>
       request<
         Array<{
@@ -215,11 +283,28 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         { planId, reason }
       ),
+    updateSubscriptionStatus: (
+      tenantId: string,
+      payload: {
+        status: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD' | 'PAST_DUE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+        graceEndsAt?: string;
+        reason: string;
+      }
+    ) =>
+      request<{ ok: boolean }>(
+        `/platform/subscriptions/${encodeURIComponent(tenantId)}/status`,
+        'PATCH',
+        payload
+      ),
     listLicenseHistory: (tenantId: string) =>
       request<LicenseHistoryDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/license-history`),
     listPlatformQuotas: (tenantId: string) =>
       request<TenantQuotaDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/quotas`),
     listUpgradeRequests: () => request<UpgradeRequestDto[]>('/platform/upgrade-requests'),
+    reviewUpgradeRequest: (reqId: string, status: 'APPROVED' | 'REJECTED') =>
+      request<{ ok: boolean }>(`/platform/upgrade-requests/${encodeURIComponent(reqId)}`, 'PATCH', {
+        status
+      }),
     getTenantSubscriptionOverview: (tenantId: string) =>
       request<TenantSubscriptionOverviewDto>(`/tenants/${encodeURIComponent(tenantId)}/subscription`),
     assignUserLicense: (

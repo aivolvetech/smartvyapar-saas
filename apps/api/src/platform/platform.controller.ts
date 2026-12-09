@@ -226,8 +226,8 @@ export class PlatformController {
 
       await client.query(
         `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, outcome, after_state)
-         VALUES ($1, $2, 'LICENSE_UPDATED', 'license', $1, 'SUCCESS', $3)`,
-        [tenantId, identity.id, JSON.stringify(data)]
+         VALUES ($1, $2, 'LICENSE_UPDATED', 'license', $4, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify(data), tenantId]
       );
 
       return { ok: true };

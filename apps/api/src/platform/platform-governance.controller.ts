@@ -274,8 +274,8 @@ export class PlatformGovernanceController {
 
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, after_state)
-         VALUES ($1, $2, 'TENANT_ONBOARDED', 'tenant', $1, 'SUCCESS', $3)`,
-        [tenant.id, identity.id, JSON.stringify({ code: data.tenantCode, planId: data.planId })]
+         VALUES ($1, $2, 'TENANT_ONBOARDED', 'tenant', $4, 'SUCCESS', $3)`,
+        [tenant.id, identity.id, JSON.stringify({ code: data.tenantCode, planId: data.planId }), tenant.id]
       );
 
       return {
@@ -328,13 +328,14 @@ export class PlatformGovernanceController {
       );
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, reason, outcome, before_state, after_state)
-         VALUES ($1, $2, 'TENANT_STATUS_TRANSITION', 'tenant', $1, $3, 'SUCCESS', $4, $5)`,
+         VALUES ($1, $2, 'TENANT_STATUS_TRANSITION', 'tenant', $6, $3, 'SUCCESS', $4, $5)`,
         [
           tenantId,
           identity.id,
           data.reason,
           JSON.stringify({ status: current.status }),
-          JSON.stringify({ status: data.status })
+          JSON.stringify({ status: data.status }),
+          tenantId
         ]
       );
       return { ok: true };

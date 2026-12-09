@@ -1,14 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { FeatureCatalogDto, SubscriptionPlanDto } from '@sv/shared-types';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
+export interface OnboardingSuccessDetails {
+  message: string;
+  tenantId: string;
+  invitationToken: string;
+  adminEmail: string;
+}
+
 export interface OnboardingWizardProps {
   api: ApiClient;
   plans: SubscriptionPlanDto[];
   features: FeatureCatalogDto[];
-  onComplete: (message: string) => void;
+  onComplete: (details: OnboardingSuccessDetails) => void;
   onCancel: () => void;
 }
 
@@ -47,6 +54,42 @@ export function OnboardingWizard({
   const [orgLegalName, setOrgLegalName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
 
+  useEffect(() => {
+    if (!planId && plans[0]?.id) {
+      setPlanId(plans[0].id);
+    }
+  }, [plans, planId]);
+
+  function validateStep(currentStep: number): string | null {
+    if (currentStep === 0) {
+      if (!tenantName.trim() || !/^[a-z0-9-]{2,64}$/.test(tenantCode.trim())) {
+        return 'Enter a valid Tenant Name and lowercase slug Tenant Code (2-64 chars: a-z, 0-9, -).';
+      }
+      if (!companyName.trim() || !contactPerson.trim() || !contactEmail.includes('@')) {
+        return 'Company Legal Name, Contact Person, and valid Contact Email are required.';
+      }
+    } else if (currentStep === 1 && !planId) {
+      return 'Select a subscription plan.';
+    } else if (currentStep === 2 && (!Number.isFinite(seats) || seats < 1 || !expiresAt.trim())) {
+      return 'Purchased seats (>= 1) and ISO-8601 expiry timestamp are required.';
+    } else if (currentStep === 4 && !/^[A-Za-z0-9_-]{2,32}$/.test(orgCode.trim())) {
+      return 'Enter a valid Primary Organization Code (2-32 alphanumeric/-/_ chars).';
+    } else if (currentStep === 5 && !(adminEmail.trim() || contactEmail.trim()).includes('@')) {
+      return 'Enter a valid Primary Tenant Administrator Email.';
+    }
+    return null;
+  }
+
+  function nextStep() {
+    const validationError = validateStep(step);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setError('');
+    setStep(step + 1);
+  }
+
   function toggleFeature(code: string) {
     setSelectedFeatures((prev) =>
       prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
@@ -56,27 +99,31 @@ export function OnboardingWizard({
   async function submitOnboarding() {
     setBusy(true);
     setError('');
+    const resolvedAdminEmail = (adminEmail || contactEmail).trim();
     try {
       const idempotencyKey = `onboard-${tenantCode}-${Date.now()}`;
       const res = await api.onboardTenant({
         idempotencyKey,
-        tenantName,
-        tenantCode,
-        companyName,
-        contactPerson,
-        contactEmail,
+        tenantName: tenantName.trim(),
+        tenantCode: tenantCode.trim(),
+        companyName: companyName.trim(),
+        contactPerson: contactPerson.trim(),
+        contactEmail: contactEmail.trim(),
         planId,
         seats,
-        expiresAt,
+        expiresAt: expiresAt.trim(),
         featureCodes: selectedFeatures,
-        initialOrgCode: orgCode.toUpperCase(),
-        initialOrgName: orgName || companyName,
-        initialOrgLegalName: orgLegalName || companyName,
-        adminEmail: adminEmail || contactEmail
+        initialOrgCode: orgCode.trim().toUpperCase(),
+        initialOrgName: (orgName || companyName).trim(),
+        initialOrgLegalName: (orgLegalName || companyName).trim(),
+        adminEmail: resolvedAdminEmail
       });
-      onComplete(
-        `Tenant ${tenantName} provisioned (ID: ${res.tenantId}). Invitation token: ${res.invitationToken}`
-      );
+      onComplete({
+        message: `Tenant "${tenantName}" provisioned cleanly (ID: ${res.tenantId}).`,
+        tenantId: res.tenantId,
+        invitationToken: res.invitationToken,
+        adminEmail: resolvedAdminEmail
+      });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Provisioning failed.');
     } finally {
@@ -180,7 +227,7 @@ export function OnboardingWizard({
           <button type="button" onClick={() => setStep(step - 1)}>Back</button>
         )}
         {step < 6 ? (
-          <button type="button" className="primary" onClick={() => setStep(step + 1)}>Next</button>
+          <button type="button" className="primary" onClick={nextStep}>Next</button>
         ) : (
           <button type="button" className="primary" disabled={busy} onClick={() => void submitOnboarding()}>
             {busy ? 'Provisioning...' : 'Confirm & Provision Tenant'}

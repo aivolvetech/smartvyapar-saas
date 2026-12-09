@@ -1,4 +1,12 @@
+import dns from 'node:dns';
+import net from 'node:net';
 import { Pool, type PoolClient } from 'pg';
+
+// Avoid dual-stack IPv6 stalls on networks without IPv6 routing to managed PostgreSQL endpoints.
+dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(false);
+}
 
 export interface DatabasePoolConfig {
   connectionString: string;
@@ -8,12 +16,18 @@ export interface DatabasePoolConfig {
 }
 
 export function createDatabasePool(config: DatabasePoolConfig): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString: config.connectionString,
     max: config.max ?? 10,
-    connectionTimeoutMillis: config.connectionTimeoutMillis ?? 5000,
-    statement_timeout: config.statementTimeoutMillis ?? 10000
+    connectionTimeoutMillis: config.connectionTimeoutMillis ?? 30000,
+    statement_timeout: config.statementTimeoutMillis ?? 30000,
+    idleTimeoutMillis: 25000,
+    keepAlive: true
   });
+  pool.on('error', (err: Error) => {
+    console.warn(`PostgreSQL pool idle client notice: ${err.message}`);
+  });
+  return pool;
 }
 
 export async function withTransaction<T>(
@@ -209,35 +223,37 @@ interface RoleCheckRow {
 export async function assertRestrictedDatabaseRoles(
   checks: ReadonlyArray<{ pool: Pool; expectedRole: string }>
 ): Promise<void> {
-  for (const { pool, expectedRole } of checks) {
-    const result = await pool.query<RoleCheckRow>(
-      `SELECT
-        current_user AS name,
-        rolsuper,
-        rolbypassrls,
-        rolcreaterole,
-        rolcreatedb,
-        EXISTS(
-          SELECT 1
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname IN ('sv_control', 'sv_data')
-            AND pg_has_role(c.relowner, 'MEMBER')
-        ) AS owns
-      FROM pg_roles
-      WHERE rolname = current_user`
-    );
-    const row = result.rows[0];
-    if (
-      !row ||
-      row.name !== expectedRole ||
-      row.rolsuper ||
-      row.rolbypassrls ||
-      row.rolcreaterole ||
-      row.rolcreatedb ||
-      row.owns
-    ) {
-      throw new Error(`Unsafe runtime database role detected for expected role ${expectedRole}`);
-    }
-  }
+  await Promise.all(
+    checks.map(async ({ pool, expectedRole }) => {
+      const result = await pool.query<RoleCheckRow>(
+        `SELECT
+          current_user AS name,
+          rolsuper,
+          rolbypassrls,
+          rolcreaterole,
+          rolcreatedb,
+          EXISTS(
+            SELECT 1
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname IN ('sv_control', 'sv_data')
+              AND pg_has_role(c.relowner, 'MEMBER')
+          ) AS owns
+        FROM pg_roles
+        WHERE rolname = current_user`
+      );
+      const row = result.rows[0];
+      if (
+        !row ||
+        row.name !== expectedRole ||
+        row.rolsuper ||
+        row.rolbypassrls ||
+        row.rolcreaterole ||
+        row.rolcreatedb ||
+        row.owns
+      ) {
+        throw new Error(`Unsafe runtime database role detected for expected role ${expectedRole}`);
+      }
+    })
+  );
 }

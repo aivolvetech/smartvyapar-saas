@@ -1,10 +1,14 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 05.2 — Final Security Closure (`v0.1.0`)
-- **Date**: 2026-12-08
+- **Milestone**: 05.3 — Manual Acceptance Hardening & Invitation Quota Closure (`v0.1.0`)
+- **Date**: 2026-12-09
 
-## Implemented Functionality (M01 – M05.2)
+## Implemented Functionality (M01 – M05.3)
+- **M05.3 Manual Acceptance Hardening & Invitation Quota Closure (`011`–`014`)**:
+  - **Targeted Security Closure (`011`–`012`)**: Added `quota_consumed_at` on `sv_auth.user_invitation`, hardened `sv_control.consume_invitation_seat_quota()` to lock the `PENDING` invitation row (`FOR UPDATE`), bind recipient identity to caller's verified email, block replay/double consumption, and prevent duplicate active licenses; implemented atomic `SECURITY DEFINER` `sv_control.accept_tenant_invitation()` (`#variable_conflict use_column`) plus `POST /v1/invitations/register` (strictly invitation-token gated).
+  - **Tenant Onboarding RLS & Audit Fixes (`013`–`014`)**: Restored `CURRENT_USER` insert policies on `sv_data.organization` and `sv_data.organization_settings`, `sv_auth` schema usage + `SELECT (id)` + `INSERT` policy on `sv_auth.user_invitation` for `sv_platform_api`, and fixed PostgreSQL `42P08` parameter collision on `sv_control.audit` inserts.
+  - **CLI Bootstrap & Portal Acceptance Fixes**: Fixed `ADMIN_DATABASE_URL` lookup and added masked TTY password input (`*`) with confirmation in `scripts/bootstrap-admin.mjs`; added `ipv4first` DNS order + idle pool error handling (`pool.on('error')`) in `packages/database`; fixed Better Auth `twoFactorRedirect` + TOTP `secret` extraction, MFA enrollment password prompts, persistent `Send Invite` token banner, invitation registration UI, and RBAC/licensing controls across `@sv/platform-admin` and `@sv/client-web`.
 - **M05.2 Final Security Closure (`010_m05_2_security_closure.sql`)**:
   - Fixed `SECURITY DEFINER` caller validation in `sv_control.consume_tenant_quota()`: removed flawed `current_user = 'sv_tenant_api'` check, revoked execution from `sv_platform_api`/`sv_auth_api`/`sv_worker_api`, enforced tenant GUCs (`sv.tenant_id`, `sv.user_id`), active user (`sv_auth.is_user_active`), active `OWNER`/`ADMIN` membership (`sv_control.is_active_tenant_admin`), active subscription, single-step delta (`-1`/`+1`), reserved-metric blocking (`0A000`), and authoritative live-row anti-tampering (`UNAUTHORIZED_NEGATIVE_QUOTA_ADJUSTMENT`); added `sv_control.consume_invitation_seat_quota` for onboarding and `session_user` caller verification in `sv_control.provision_initial_organization`.
   - Replaced optional fallback defaults in `verifyTenantContext()` with strict discriminated-union `TenantEndpointPolicy` (`CORE_TENANT`, `CORE_ADMIN`, `COMMERCIAL_MODULE`, `SUBSCRIPTION_RECOVERY`), seeded explicit core permissions (`core.context.read`, `core.preference.write`, `admin.organization`, `admin.access`, `admin.licensing`, `admin.subscription`), added `sv_data.permission_set_permission` + `PUT /v1/tenants/:id/permission-sets/:setId/permissions`, and eliminated all runtime permission fabrication.

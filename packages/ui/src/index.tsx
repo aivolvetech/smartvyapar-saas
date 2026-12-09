@@ -90,24 +90,75 @@ export function LoginPanel({
 }
 
 export interface MfaPanelProps {
+  title?: string;
+  subtitle?: string;
   qrCode?: string;
+  totpUri?: string;
+  secret?: string;
+  backupCodes?: string[];
   code: string;
   busy: boolean;
   onCodeChange: (value: string) => void;
   onVerify: () => Promise<void>;
+  onCancel?: () => void;
 }
 
-export function MfaPanel({ qrCode, code, busy, onCodeChange, onVerify }: MfaPanelProps) {
+export function MfaPanel({
+  title = 'Authenticator verification',
+  subtitle,
+  qrCode,
+  totpUri,
+  secret,
+  backupCodes,
+  code,
+  busy,
+  onCodeChange,
+  onVerify,
+  onCancel
+}: MfaPanelProps) {
   return (
     <div className="panel">
-      <h2>Authenticator verification</h2>
+      <div className="actions" style={{ justifyContent: 'space-between' }}>
+        <h2>{title}</h2>
+        {onCancel && (
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+      {subtitle && <p>{subtitle}</p>}
       {qrCode && <img src={qrCode} alt="Authenticator enrollment QR" width={180} />}
+      {(secret || totpUri) && (
+        <div className="note" style={{ marginBottom: 14, wordBreak: 'break-all' }}>
+          <p style={{ margin: '0 0 6px' }}>
+            <strong>Add to Authenticator App (Google Authenticator / Authy / 1Password):</strong>
+          </p>
+          {secret && (
+            <p style={{ margin: '0 0 6px' }}>
+              <strong>Manual Setup Key:</strong> <code>{secret}</code>
+            </p>
+          )}
+          {totpUri && (
+            <details>
+              <summary>Show otpauth:// provisioning URI</summary>
+              <code style={{ fontSize: 12 }}>{totpUri}</code>
+            </details>
+          )}
+        </div>
+      )}
+      {backupCodes && backupCodes.length > 0 && (
+        <details style={{ marginBottom: 14 }}>
+          <summary>Save one-time recovery backup codes ({backupCodes.length})</summary>
+          <code>{backupCodes.join('  ')}</code>
+        </details>
+      )}
       <label>
-        Six-digit code
+        Six-digit authenticator code
         <input
           inputMode="numeric"
+          placeholder="000000"
           value={code}
-          onChange={(event) => onCodeChange(event.target.value)}
+          onChange={(event) => onCodeChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
           maxLength={6}
         />
       </label>
@@ -117,7 +168,7 @@ export function MfaPanel({ qrCode, code, busy, onCodeChange, onVerify }: MfaPane
         disabled={busy || !/^\d{6}$/.test(code)}
         onClick={() => void onVerify()}
       >
-        Verify
+        Verify Code
       </button>
     </div>
   );

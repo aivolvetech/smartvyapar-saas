@@ -430,16 +430,17 @@ model UserIdentity {
 }
 
 model UserInvitation {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  email     String
-  role      String
-  tokenHash String   @unique @map("token_hash")
-  status    String   @default("PENDING")
-  invitedBy String   @map("invited_by") @db.Uuid
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  email           String
+  role            String
+  tokenHash       String    @unique @map("token_hash")
+  status          String    @default("PENDING")
+  invitedBy       String    @map("invited_by") @db.Uuid
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  quotaConsumedAt DateTime? @map("quota_consumed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, id])
   @@map("user_invitation")

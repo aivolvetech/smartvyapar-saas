@@ -45,7 +45,7 @@ function generateTotp(secretBase32) {
   return String(((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000)).padStart(6, '0');
 }
 
-async function waitForUrl(url, retries = 35) {
+async function waitForUrl(url, retries = 90) {
   for (let i = 0; i < retries; i++) {
     try {
       const res = await fetch(url);
@@ -53,7 +53,7 @@ async function waitForUrl(url, retries = 35) {
     } catch {
       // retry until server boots
     }
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`Timeout waiting for ${url}`);
 }
@@ -272,7 +272,7 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
   const port = 3111;
   const baseUrl = `http://127.0.0.1:${port}`;
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
-    stdio: 'pipe',
+    stdio: 'ignore',
     env: { ...process.env, PORT: String(port), BETTER_AUTH_URL: baseUrl }
   });
 

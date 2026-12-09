@@ -18,12 +18,12 @@ const skipReason = hasLiveE2E
   ? false
   : 'BLOCKED: Live PostgreSQL and Better Auth environment not configured locally';
 
-async function waitForUrl(url, retries = 30) {
+async function waitForUrl(url, retries = 90) {
   for (let i = 0; i < retries; i++) {
     try {
       return await fetch(url);
     } catch {
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 500));
     }
   }
   throw new Error(`Timeout waiting for ${url}`);
@@ -51,7 +51,7 @@ test('E2E Better Auth: login, pre-MFA denial on admin route, and session revocat
   });
 
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
-    stdio: 'pipe',
+    stdio: 'ignore',
     env: { ...process.env, PORT: '3105', BETTER_AUTH_URL: 'http://127.0.0.1:3105' }
   });
 
@@ -114,7 +114,7 @@ test('E2E Better Auth: login, pre-MFA denial on admin route, and session revocat
 
 test('E2E Platform Admin: protected routes fail closed without MFA operator session', { skip: skipReason }, async () => {
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
-    stdio: 'pipe',
+    stdio: 'ignore',
     env: { ...process.env, PORT: '3106' }
   });
   try {
@@ -129,7 +129,7 @@ test('E2E Platform Admin: protected routes fail closed without MFA operator sess
 
 test('E2E Client Portal: protected tenant routes fail closed without session', { skip: skipReason }, async () => {
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
-    stdio: 'pipe',
+    stdio: 'ignore',
     env: { ...process.env, PORT: '3107' }
   });
   try {
@@ -187,7 +187,7 @@ test('E2E Better Auth MFA: pre-MFA operator denied 403, verified TOTP session gr
   );
 
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
-    stdio: 'pipe',
+    stdio: 'ignore',
     env: { ...process.env, PORT: '3108', BETTER_AUTH_URL: 'http://127.0.0.1:3108' }
   });
 

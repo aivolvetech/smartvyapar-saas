@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Inject,
   Param,
@@ -14,10 +15,11 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { InvitationDto, TenantUserDto } from '@sv/shared-types';
+import { hashPassword } from 'better-auth/crypto';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
-import { assertAndConsumeQuota, consumeInvitationSeatQuota } from '../common/quota.helper.js';
+import { assertAndConsumeQuota } from '../common/quota.helper.js';
 import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -33,6 +35,14 @@ const acceptInvitationSchema = z
   .object({
     token: z.string().min(32).max(256),
     displayName: z.string().trim().min(1).max(120)
+  })
+  .strict();
+
+const registerInvitationSchema = z
+  .object({
+    token: z.string().min(32).max(256),
+    displayName: z.string().trim().min(1).max(120),
+    password: z.string().min(12).max(128)
   })
   .strict();
 
@@ -206,6 +216,84 @@ export class IdentityController {
     });
   }
 
+  @Post('invitations/register')
+  @ApiOperation({
+    summary:
+      'Create an invitation-only Better Auth account bound strictly to a pending non-expired invitation token'
+  })
+  async registerFromInvitation(
+    @Body() body: unknown
+  ): Promise<{ email: string; registered: boolean }> {
+    const data = validateInput(registerInvitationSchema, body);
+    const tokenHash = hashInvitationToken(data.token);
+    const passwordHash = await hashPassword(data.password);
+
+    return this.databaseService.withAuth(async (client) => {
+      const invitation = (
+        await client.query<{
+          id: string;
+          email: string;
+          status: string;
+          expires_at: string;
+          quota_consumed_at: string | null;
+        }>(
+          `SELECT id, email, status, expires_at, quota_consumed_at
+           FROM sv_auth.user_invitation
+           WHERE token_hash = $1
+           FOR UPDATE`,
+          [tokenHash]
+        )
+      ).rows[0];
+
+      if (
+        !invitation ||
+        invitation.status !== 'PENDING' ||
+        invitation.quota_consumed_at !== null ||
+        Date.parse(invitation.expires_at) <= Date.now()
+      ) {
+        throw new BadRequestException('Invitation is invalid, expired, or already used.');
+      }
+
+      const normalizedEmail = invitation.email.toLowerCase();
+      const existingBa = await client.query<{ id: string }>(
+        `SELECT id FROM sv_auth.ba_user WHERE lower(email) = $1 LIMIT 1`,
+        [normalizedEmail]
+      );
+      if (existingBa.rowCount && existingBa.rowCount > 0) {
+        throw new ConflictException(
+          'An account already exists for this invited email. Please sign in and accept the invitation.'
+        );
+      }
+
+      const existingCore = await client.query<{ id: string }>(
+        `SELECT id FROM sv_auth.user WHERE lower(email) = $1 LIMIT 1`,
+        [normalizedEmail]
+      );
+      const userId = existingCore.rows[0]?.id ?? randomUUID();
+
+      await client.query(
+        `INSERT INTO sv_auth.ba_user (id, name, email, "emailVerified", "twoFactorEnabled")
+         VALUES ($1, $2, $3, true, false)`,
+        [userId, data.displayName, normalizedEmail]
+      );
+
+      await client.query(
+        `INSERT INTO sv_auth.ba_account (id, "userId", "accountId", "providerId", password)
+         VALUES ($1, $2, $3, 'credential', $4)`,
+        [randomUUID(), userId, userId, passwordHash]
+      );
+
+      await client.query(
+        `INSERT INTO sv_auth.user (id, email, display_name, status, mfa_enabled)
+         VALUES ($1, $2, $3, 'ACTIVE', false)
+         ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name, status = 'ACTIVE'`,
+        [userId, normalizedEmail, data.displayName]
+      );
+
+      return { email: normalizedEmail, registered: true };
+    });
+  }
+
   @Post('invitations/accept')
   @ApiOperation({ summary: 'Accept a valid invitation using the authenticated external identity' })
   async acceptInvitation(
@@ -217,144 +305,53 @@ export class IdentityController {
     const tokenHash = hashInvitationToken(data.token);
 
     return this.databaseService.withTenant(identity.id, null, async (client) => {
-      const invitation = (
-        await client.query<{
-          id: string;
-          tenant_id: string;
-          email: string;
-          role: 'OWNER' | 'ADMIN' | 'OPERATOR';
-          status: string;
-          expires_at: string;
-        }>(
-          `SELECT id, tenant_id, email, role, status, expires_at
-           FROM sv_auth.user_invitation
-           WHERE token_hash = $1
-           FOR UPDATE`,
-          [tokenHash]
-        )
-      ).rows[0];
-
-      if (
-        !invitation ||
-        invitation.status !== 'PENDING' ||
-        Date.parse(invitation.expires_at) <= Date.now()
-      ) {
-        throw new BadRequestException('Invitation is invalid, expired, or already used');
+      try {
+        const res = await client.query<{ tenant_id: string; role: string }>(
+          `SELECT tenant_id, role FROM sv_control.accept_tenant_invitation($1, $2)`,
+          [tokenHash, data.displayName]
+        );
+        const row = res.rows[0];
+        if (!row) {
+          throw new BadRequestException('Invitation could not be accepted.');
+        }
+        return { tenantId: row.tenant_id, role: row.role };
+      } catch (error: unknown) {
+        if (error instanceof BadRequestException || error instanceof ConflictException || error instanceof ForbiddenException) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : '';
+        if (message.startsWith('QUOTA_EXCEEDED:')) {
+          const [, metric, used, limit] = message.split(':');
+          throw new ConflictException(
+            `Tenant seat or license capacity exceeded for ${metric ?? 'active_users'} (${used ?? '?'} / ${limit ?? '?'})`
+          );
+        }
+        if (
+          message.startsWith('USER_ALREADY_HAS_ACTIVE_LICENSE') ||
+          message.startsWith('ACTIVE_TENANT_SUBSCRIPTION_REQUIRED')
+        ) {
+          throw new ConflictException(
+            'Tenant subscription is inactive or user already holds an active license.'
+          );
+        }
+        if (message.startsWith('INVITATION_RECIPIENT_MISMATCH')) {
+          throw new ForbiddenException('Authenticated email does not match invitation recipient.');
+        }
+        if (
+          message.startsWith('ACTIVE_USER_REQUIRED') ||
+          message.startsWith('ACTIVE_LICENSE_TYPE_REQUIRED') ||
+          message.startsWith('INVITATION_ACCEPT_CONTEXT_REQUIRED')
+        ) {
+          throw new ForbiddenException('User account or tenant license configuration is not active.');
+        }
+        if (
+          message.startsWith('VALID_PENDING_INVITATION_REQUIRED') ||
+          message.startsWith('INVITATION_QUOTA_ALREADY_CONSUMED')
+        ) {
+          throw new BadRequestException('Invitation is invalid, expired, or already used.');
+        }
+        throw error;
       }
-
-      if (identity.email && identity.email.toLowerCase() !== invitation.email.toLowerCase()) {
-        throw new BadRequestException('Authenticated email does not match invitation');
-      }
-
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        invitation.tenant_id
-      ]);
-
-      const seatStats = (
-        await client.query<{
-          seats: number;
-          expires_at: string;
-          default_license_type_id: string | null;
-          default_validity_days: number | null;
-          assigned: number;
-          sub_status: string | null;
-          sub_ends_at: string | null;
-          sub_grace_ends_at: string | null;
-          tenant_status: string;
-        }>(
-          `SELECT l.seats, l.expires_at, l.license_type_id AS default_license_type_id,
-                  lt.default_validity_days,
-                  (SELECT count(*)::int FROM sv_control.license_assignment la WHERE la.tenant_id = $1 AND la.status = 'ACTIVE') AS assigned,
-                  sub.status AS sub_status, sub.ends_at AS sub_ends_at, sub.grace_ends_at AS sub_grace_ends_at,
-                  t.status AS tenant_status
-           FROM sv_control.tenant t
-           JOIN sv_control.license l ON l.tenant_id = t.id
-           LEFT JOIN sv_control.license_type lt ON lt.id = l.license_type_id AND lt.active = true
-           LEFT JOIN LATERAL (
-             SELECT status, ends_at, grace_ends_at FROM sv_control.subscription
-             WHERE tenant_id = t.id ORDER BY created_at DESC LIMIT 1
-           ) sub ON true
-           WHERE t.id = $1 AND l.status = 'ACTIVE' AND l.expires_at > now()`,
-          [invitation.tenant_id]
-        )
-      ).rows[0];
-
-      const nowMs = Date.now();
-      const subOk =
-        seatStats &&
-        (seatStats.tenant_status === 'ACTIVE' || seatStats.tenant_status === 'TRIAL') &&
-        (((seatStats.sub_status === 'ACTIVE' || seatStats.sub_status === 'TRIAL') &&
-          seatStats.sub_ends_at &&
-          Date.parse(seatStats.sub_ends_at) > nowMs) ||
-          (seatStats.sub_status === 'GRACE_PERIOD' &&
-            seatStats.sub_grace_ends_at &&
-            Date.parse(seatStats.sub_grace_ends_at) > nowMs));
-
-      if (!seatStats || !subOk || !seatStats.default_license_type_id || seatStats.assigned >= seatStats.seats) {
-        throw new ConflictException('Tenant subscription inactive, or license seats exhausted');
-      }
-
-      const resolvedExpiry = new Date(
-        Math.min(
-          Date.parse(seatStats.expires_at),
-          nowMs + (seatStats.default_validity_days ?? 365) * 86_400_000
-        )
-      ).toISOString();
-
-      await consumeInvitationSeatQuota(client, invitation.tenant_id, invitation.id);
-
-      const defaultGrants =
-        invitation.role === 'OWNER' || invitation.role === 'ADMIN'
-          ? [
-              'core.context.read',
-              'core.preference.write',
-              'admin.users',
-              'admin.organization',
-              'admin.access',
-              'admin.licensing',
-              'admin.subscription'
-            ]
-          : ['core.context.read', 'core.preference.write'];
-
-      await client.query(
-        `INSERT INTO sv_auth.user (id, email, display_name, status)
-         VALUES ($1, lower($2), $3, 'ACTIVE')
-         ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name`,
-        [identity.id, invitation.email, data.displayName]
-      );
-
-      await client.query(
-        `INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
-         VALUES ($1, $2, true, $3, $4)
-         ON CONFLICT (tenant_id, user_id) DO UPDATE SET active = true, role = excluded.role, grants = excluded.grants`,
-        [invitation.tenant_id, identity.id, invitation.role, defaultGrants]
-      );
-
-      await client.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
-         VALUES ($1, $2, 'ACTIVE', $3, $4, $2)
-         ON CONFLICT DO NOTHING`,
-        [invitation.tenant_id, identity.id, seatStats.default_license_type_id, resolvedExpiry]
-      );
-
-      await client.query(
-        `INSERT INTO sv_control.license_history (tenant_id, user_id, license_type_id, action, actor, reason)
-         VALUES ($1, $2, $3, 'ASSIGNED', $2, 'Invitation accepted onboarding')`,
-        [invitation.tenant_id, identity.id, seatStats.default_license_type_id]
-      );
-
-      await client.query(
-        `UPDATE sv_auth.user_invitation SET status = 'ACCEPTED' WHERE id = $1`,
-        [invitation.id]
-      );
-
-      await client.query(
-        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, details)
-         VALUES ($1, $2, 'INVITATION_ACCEPTED', 'user_invitation', $3, $4)`,
-        [invitation.tenant_id, identity.id, invitation.id, JSON.stringify({ role: invitation.role })]
-      );
-
-      return { tenantId: invitation.tenant_id, role: invitation.role };
     });
   }
 
