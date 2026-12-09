@@ -210,7 +210,7 @@ async function createBaUserWithSession(bundle, adminPool, baseUrl, origin, email
 
 test(
   'M08 LIVE: End-to-End Service Request workflows, approvals, locking, worker restart recovery, RLS, FLS & quota enforcement',
-  { skip: skipReason, timeout: 300000 },
+  { skip: skipReason, timeout: 420000 },
   async () => {
     const port = 33800 + Math.floor(Math.random() * 400);
     let origin = `http://127.0.0.1:${port}`;

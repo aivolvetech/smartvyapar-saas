@@ -196,7 +196,9 @@ const layoutSchema = z
       )
       .max(15)
       .optional(),
-    profileAssignments: z.record(z.uuid(), z.boolean()).optional()
+    profileAssignments: z.record(z.uuid(), z.boolean()).optional(),
+    highlightsFields: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,48}$/)).max(8).optional(),
+    quickActions: z.array(z.enum(['EDIT', 'CLONE', 'SUBMIT_APPROVAL', 'RUN_WORKFLOW', 'ARCHIVE'])).max(6).optional()
   })
   .strict();
 
@@ -1080,6 +1082,7 @@ export class CustomizationController {
         await client.query<PageLayoutDto>(
           `SELECT id, tenant_id, object_id, name, layout_type, status, is_default,
                   sections_json, related_sections_json, profile_assignments_json,
+                  highlights_fields_json, quick_actions_json,
                   published_version, created_at, updated_at
            FROM sv_data.page_layout_definition
            WHERE tenant_id = $1 AND object_id = $2
@@ -1128,6 +1131,12 @@ export class CustomizationController {
         }
       }
 
+      for (const hf of data.highlightsFields ?? []) {
+        if (hf !== 'name' && hf !== 'record_number' && !knownFields.has(hf)) {
+          throw new BadRequestException(`Unknown highlights field: ${hf}`);
+        }
+      }
+
       if (data.isDefault) {
         await client.query(
           `UPDATE sv_data.page_layout_definition SET is_default = false WHERE tenant_id = $1 AND object_id = $2`,
@@ -1139,10 +1148,12 @@ export class CustomizationController {
         await client.query<PageLayoutDto>(
           `INSERT INTO sv_data.page_layout_definition (
              tenant_id, object_id, name, layout_type, status, is_default,
-             sections_json, related_sections_json, profile_assignments_json
-           ) VALUES ($1,$2,$3,$4,'DRAFT',$5,$6::jsonb,$7::jsonb,$8::jsonb)
+             sections_json, related_sections_json, profile_assignments_json,
+             highlights_fields_json, quick_actions_json
+           ) VALUES ($1,$2,$3,$4,'DRAFT',$5,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb)
            RETURNING id, tenant_id, object_id, name, layout_type, status, is_default,
                      sections_json, related_sections_json, profile_assignments_json,
+                     highlights_fields_json, quick_actions_json,
                      published_version, created_at, updated_at`,
           [
             tenantId,
@@ -1152,7 +1163,9 @@ export class CustomizationController {
             data.isDefault ?? false,
             JSON.stringify(data.sections),
             JSON.stringify(data.relatedSections ?? []),
-            JSON.stringify(data.profileAssignments ?? {})
+            JSON.stringify(data.profileAssignments ?? {}),
+            JSON.stringify(data.highlightsFields ?? []),
+            JSON.stringify(data.quickActions ?? ['EDIT', 'SUBMIT_APPROVAL', 'ARCHIVE'])
           ]
         )
       ).rows[0]!;
@@ -1209,6 +1222,22 @@ export class CustomizationController {
         }
       }
 
+      if (data.highlightsFields) {
+        const knownFields = new Set(
+          (
+            await client.query<{ api_name: string }>(
+              `SELECT api_name FROM sv_data.custom_field_definition WHERE tenant_id = $1 AND object_id = $2 AND status <> 'ARCHIVED'`,
+              [tenantId, current.object_id]
+            )
+          ).rows.map((r) => r.api_name)
+        );
+        for (const hf of data.highlightsFields) {
+          if (hf !== 'name' && hf !== 'record_number' && !knownFields.has(hf)) {
+            throw new BadRequestException(`Unknown highlights field: ${hf}`);
+          }
+        }
+      }
+
       if (data.isDefault) {
         await client.query(
           `UPDATE sv_data.page_layout_definition SET is_default = false WHERE tenant_id = $1 AND object_id = $2`,
@@ -1225,10 +1254,13 @@ export class CustomizationController {
                sections_json = COALESCE($6::jsonb, sections_json),
                related_sections_json = COALESCE($7::jsonb, related_sections_json),
                profile_assignments_json = COALESCE($8::jsonb, profile_assignments_json),
+               highlights_fields_json = COALESCE($9::jsonb, highlights_fields_json),
+               quick_actions_json = COALESCE($10::jsonb, quick_actions_json),
                updated_at = now()
            WHERE tenant_id = $1 AND id = $2
            RETURNING id, tenant_id, object_id, name, layout_type, status, is_default,
                      sections_json, related_sections_json, profile_assignments_json,
+                     highlights_fields_json, quick_actions_json,
                      published_version, created_at, updated_at`,
           [
             tenantId,
@@ -1238,7 +1270,9 @@ export class CustomizationController {
             data.isDefault ?? null,
             data.sections ? JSON.stringify(data.sections) : null,
             data.relatedSections ? JSON.stringify(data.relatedSections) : null,
-            data.profileAssignments ? JSON.stringify(data.profileAssignments) : null
+            data.profileAssignments ? JSON.stringify(data.profileAssignments) : null,
+            data.highlightsFields ? JSON.stringify(data.highlightsFields) : null,
+            data.quickActions ? JSON.stringify(data.quickActions) : null
           ]
         )
       ).rows[0]!;
@@ -1269,6 +1303,7 @@ export class CustomizationController {
         await client.query<PageLayoutDto>(
           `SELECT id, tenant_id, object_id, name, layout_type, status, is_default,
                   sections_json, related_sections_json, profile_assignments_json,
+                  highlights_fields_json, quick_actions_json,
                   published_version, created_at, updated_at
            FROM sv_data.page_layout_definition
            WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
@@ -1287,6 +1322,7 @@ export class CustomizationController {
            WHERE tenant_id = $1 AND id = $2
            RETURNING id, tenant_id, object_id, name, layout_type, status, is_default,
                      sections_json, related_sections_json, profile_assignments_json,
+                     highlights_fields_json, quick_actions_json,
                      published_version, created_at, updated_at`,
           [tenantId, layoutId, nextVer]
         )

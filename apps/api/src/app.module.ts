@@ -21,6 +21,8 @@ import { DynamicRecordsController } from './customization/dynamic-records.contro
 import { DynamicRecordsService } from './customization/dynamic-records.service.js';
 import { SecurityController } from './security/security.controller.js';
 import { TenancyController } from './tenancy/tenancy.controller.js';
+import { WorkspaceController } from './workspace/workspace.controller.js';
+import { WorkspaceService } from './workspace/workspace.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -46,7 +48,8 @@ export const APP_ENV = 'APP_ENV';
     SecurityController,
     CustomizationController,
     DynamicRecordsController,
-    AutomationController
+    AutomationController,
+    WorkspaceController
   ],
   providers: [
     {
@@ -70,7 +73,8 @@ export const APP_ENV = 'APP_ENV';
     DynamicRecordsService,
     ApprovalService,
     AutomationEngineService,
-    AutomationWorkerService
+    AutomationWorkerService,
+    WorkspaceService
   ]
 })
 export class AppModule {}

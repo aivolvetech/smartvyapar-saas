@@ -221,7 +221,8 @@ export class DynamicRecordsService {
     const rawLayouts = (
       await client.query<PageLayoutDto>(
         `SELECT id, tenant_id, object_id, name, layout_type, status, is_default, sections_json,
-                related_sections_json, profile_assignments_json, published_version, created_at, updated_at
+                related_sections_json, profile_assignments_json, highlights_fields_json, quick_actions_json,
+                published_version, created_at, updated_at
          FROM sv_data.page_layout_definition
          WHERE tenant_id = $1 AND object_id = $2 AND status = 'PUBLISHED'
          ORDER BY is_default DESC, created_at`,
@@ -234,7 +235,11 @@ export class DynamicRecordsService {
       sections_json: (layout.sections_json ?? []).map((sec) => ({
         ...sec,
         fields: (sec.fields ?? []).filter((f) => readableFieldMap.has(f.fieldApiName))
-      }))
+      })),
+      highlights_fields_json: (layout.highlights_fields_json ?? []).filter(
+        (fname) => fname === 'name' || fname === 'record_number' || readableFieldMap.has(fname)
+      ),
+      quick_actions_json: layout.quick_actions_json ?? ['EDIT', 'SUBMIT_APPROVAL', 'ARCHIVE']
     }));
 
     const listViews = (

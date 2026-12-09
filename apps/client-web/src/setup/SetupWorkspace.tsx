@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
-import type { TenantUserDto } from '@sv/shared-types';
+import type { TenantBrandingDto, TenantUserDto, WorkspacePreferenceDto } from '@sv/shared-types';
 import { ApprovalProcessPanel } from '../automation/ApprovalProcessPanel.js';
 import { WorkflowManagerPanel } from '../automation/WorkflowManagerPanel.js';
 import { ObjectManagerPanel } from '../customization/ObjectManagerPanel.js';
@@ -14,6 +14,8 @@ import { ProfilesPanel } from './ProfilesPanel.js';
 import { RoleHierarchyPanel } from './RoleHierarchyPanel.js';
 import { SecurityCenterPanel } from './SecurityCenterPanel.js';
 import { UsersManagementPanel } from './UsersManagementPanel.js';
+import { ApplicationManagerPanel } from '../workspace/ApplicationManagerPanel.js';
+import { BrandingPersonalizationPanel } from '../workspace/BrandingPersonalizationPanel.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -31,7 +33,9 @@ export type SetupSectionId =
   | 'page-layouts'
   | 'record-types-rules'
   | 'workflows'
-  | 'approvals';
+  | 'approvals'
+  | 'app-manager'
+  | 'branding';
 
 interface SetupCatalogItem {
   id: SetupSectionId;
@@ -41,7 +45,8 @@ interface SetupCatalogItem {
     | 'Company & Structure'
     | 'Security & Licensing'
     | 'Customization (M07)'
-    | 'Automation (M08)';
+    | 'Automation (M08)'
+    | 'Workspace & Apps (M09)';
   title: string;
   summary: string;
   keywords: string;
@@ -145,6 +150,20 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     title: 'Approval Processes',
     summary: 'Sequential multi-level approvals, record locking, manager hierarchy & final actions.',
     keywords: 'approvals manager sequential locking submit approve reject recall'
+  },
+  {
+    id: 'app-manager',
+    category: 'Workspace & Apps (M09)',
+    title: 'Application Manager',
+    summary: 'Configure business applications, navigation menus, profile availability & default routes.',
+    keywords: 'application manager app launcher navigation retail sales inventory accounting service'
+  },
+  {
+    id: 'branding',
+    category: 'Workspace & Apps (M09)',
+    title: 'Branding & Theme Settings',
+    summary: 'Company logo, application display name, brand color, theme defaults & preference reset.',
+    keywords: 'branding theme dark light compact color logo personalization defaults'
   }
 ];
 
@@ -156,16 +175,24 @@ interface SetupStats {
 export function SetupWorkspace({
   tenantId,
   api,
+  initialSection,
   onMessage,
-  onTabsUpdated
+  onTabsUpdated,
+  onAppsUpdated,
+  onBrandingUpdated,
+  onPreferencesReset
 }: {
   tenantId: string;
   api: ApiClient;
+  initialSection?: SetupSectionId;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
   onTabsUpdated?: () => void;
+  onAppsUpdated?: () => void;
+  onBrandingUpdated?: (branding: TenantBrandingDto) => void;
+  onPreferencesReset?: (prefs: WorkspacePreferenceDto) => void;
 }) {
   const storageKey = `sv_setup_nav_${tenantId}`;
-  const [activeSection, setActiveSection] = useState<SetupSectionId>('home');
+  const [activeSection, setActiveSection] = useState<SetupSectionId>(initialSection ?? 'home');
   const [quickFind, setQuickFind] = useState('');
   const [inspectUserId, setInspectUserId] = useState<string | undefined>(undefined);
   const [subUsers, setSubUsers] = useState<TenantUserDto[]>([]);
@@ -177,6 +204,12 @@ export function SetupWorkspace({
       return { recent: ['users', 'profiles', 'security'], counts: {} };
     }
   });
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
 
   useEffect(() => {
     try {
@@ -378,6 +411,23 @@ export function SetupWorkspace({
         )}
         {activeSection === 'approvals' && (
           <ApprovalProcessPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+        )}
+        {activeSection === 'app-manager' && (
+          <ApplicationManagerPanel
+            tenantId={tenantId}
+            api={api}
+            onMessage={onMessage}
+            onAppsUpdated={onAppsUpdated}
+          />
+        )}
+        {activeSection === 'branding' && (
+          <BrandingPersonalizationPanel
+            tenantId={tenantId}
+            api={api}
+            onMessage={onMessage}
+            onBrandingUpdated={onBrandingUpdated}
+            onPreferencesReset={onPreferencesReset}
+          />
         )}
       </div>
     </div>

@@ -150,26 +150,49 @@ export function RecordList({
 
 export function RecordDetail({
   title,
+  highlights,
   fields,
   related,
   history,
+  approvals,
+  workflows,
   actions
 }: {
   title: string;
+  highlights?: Array<{ label: string; value: string }>;
   fields: Record<string, string>;
   related?: React.ReactNode;
   history?: React.ReactNode;
+  approvals?: React.ReactNode;
+  workflows?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
   const [tab, setTab] = useState('Details');
+  const tabs = [
+    'Details',
+    'Related',
+    'Activity',
+    ...(approvals ? ['Approvals'] : []),
+    ...(workflows ? ['Workflows'] : [])
+  ];
   return (
     <section className="panel">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
         <h2>{title}</h2>
         {actions}
       </div>
+      {highlights && highlights.length > 0 && (
+        <div className="rdms-highlights" aria-label="Record highlights">
+          {highlights.map((h) => (
+            <div key={h.label} className="rdms-highlight-item">
+              <small>{h.label}</small>
+              <strong>{h.value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="actions" style={{ marginBottom: 12 }}>
-        {['Details', 'Related', 'Activity'].map((t) => (
+        {tabs.map((t) => (
           <button
             type="button"
             key={t}
@@ -194,6 +217,10 @@ export function RecordDetail({
         </dl>
       ) : tab === 'Related' ? (
         related ?? <p>No related records available.</p>
+      ) : tab === 'Approvals' ? (
+        approvals ?? <p>No approval history available.</p>
+      ) : tab === 'Workflows' ? (
+        workflows ?? <p>No workflow executions recorded.</p>
       ) : (
         history ?? <p>No activity available.</p>
       )}

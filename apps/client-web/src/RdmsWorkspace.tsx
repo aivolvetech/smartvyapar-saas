@@ -1,19 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
   BranchDto,
   BrandingConfig,
+  BusinessApplicationDto,
   CustomTabDto,
   InAppNotificationDto,
   OrganizationDto,
+  TenantBrandingDto,
   TenantContext,
   TenantSummary,
-  WarehouseDto
+  WarehouseDto,
+  WorkspaceDensity,
+  WorkspacePreferenceDto,
+  WorkspaceTabDescriptorDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
 import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
-import { SetupWorkspace } from './setup/SetupWorkspace.js';
+import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
+import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
+import { UniversalSearchModal, type UniversalSearchTarget } from './workspace/UniversalSearchModal.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -361,6 +368,14 @@ export function RdmsWorkspace({
   onSwitchWorkspace: () => void;
   onSignOutAll?: () => void;
 }) {
+  const DEFAULT_DASHBOARD_TAB: WorkspaceTabDescriptorDto = {
+    id: 'mod:dashboard',
+    kind: 'DASHBOARD',
+    route: 'dashboard',
+    title: 'Executive Dashboard',
+    pinned: true
+  };
+
   const [route, setRoute] = useState<Route>('dashboard');
   const storageKey = 'rdms-ui:' + tenantId + ':' + userEmail;
   const [collapsed, setCollapsed] = useState(false);
@@ -386,6 +401,18 @@ export function RdmsWorkspace({
 
   const [search, setSearch] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [density, setDensity] = useState<WorkspaceDensity>('comfortable');
+  const [workspaceApps, setWorkspaceApps] = useState<BusinessApplicationDto[]>([]);
+  const [activeAppId, setActiveAppId] = useState<string>('');
+  const [tenantBranding, setTenantBranding] = useState<TenantBrandingDto | null>(null);
+  const [workspacePrefs, setWorkspacePrefs] = useState<WorkspacePreferenceDto | null>(null);
+  const [openTabs, setOpenTabs] = useState<WorkspaceTabDescriptorDto[]>([DEFAULT_DASHBOARD_TAB]);
+  const [activeTabId, setActiveTabId] = useState<string>(DEFAULT_DASHBOARD_TAB.id);
+  const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [showOverflowTabs, setShowOverflowTabs] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [setupSectionOverride, setSetupSectionOverride] = useState<SetupSectionId | undefined>(undefined);
 
   useEffect(() => {
     try {
@@ -402,7 +429,9 @@ export function RdmsWorkspace({
           : []
       );
       setClosed(Array.isArray(saved.closed) ? saved.closed : []);
-      setTheme(saved.theme === 'dark' ? 'dark' : 'light');
+      if (saved.theme === 'dark' || saved.theme === 'light') {
+        setTheme(saved.theme);
+      }
     } catch {
       /* Preferences are optional on restricted browsers. */
     }
@@ -423,24 +452,105 @@ export function RdmsWorkspace({
   }, [ready, storageKey, collapsed, favorites, recent, closed, theme]);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.altKey || e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchModalOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const persistWorkspacePrefs = useCallback(
+    (patch: Parameters<ApiClient['updateWorkspacePreferences']>[1]) => {
+      void api
+        .updateWorkspacePreferences(tenantId, patch)
+        .then(setWorkspacePrefs)
+        .catch(() => {
+          /* Non-blocking persistence for read-only/transient errors. */
+        });
+    },
+    [api, tenantId]
+  );
+
+  const refreshAppsAndBranding = useCallback(() => {
+    void Promise.all([
+      api.listWorkspaceApps(tenantId, false).catch(() => []),
+      api.getTenantBranding(tenantId).catch(() => null),
+      api.getWorkspacePreferences(tenantId).catch(() => null)
+    ]).then(([apps, brandInfo, prefs]) => {
+      setWorkspaceApps(apps);
+      if (brandInfo) setTenantBranding(brandInfo);
+      if (prefs) {
+        setWorkspacePrefs(prefs);
+        setTheme(prefs.theme);
+        setDensity(prefs.density);
+        if (prefs.default_app_id && apps.some((a) => a.id === prefs.default_app_id)) {
+          setActiveAppId(prefs.default_app_id);
+        } else if (apps[0] && !activeAppId) {
+          setActiveAppId(apps[0].id);
+        }
+      } else if (brandInfo) {
+        setTheme(brandInfo.default_theme);
+        setDensity(brandInfo.default_density);
+      }
+    });
+  }, [api, tenantId, activeAppId]);
+
+  useEffect(() => {
     let active = true;
     void Promise.all([
       api.listOrganizations(tenantId).catch(() => []),
       api.listBranches(tenantId).catch(() => []),
       api.listWarehouses(tenantId).catch(() => []),
-      api.listCustomTabs(tenantId).catch(() => [])
-    ]).then(([orgList, branchList, whList, tabList]) => {
+      api.listCustomTabs(tenantId).catch(() => []),
+      api.listWorkspaceApps(tenantId, false).catch(() => []),
+      api.getTenantBranding(tenantId).catch(() => null),
+      api.getWorkspacePreferences(tenantId).catch(() => null)
+    ]).then(([orgList, branchList, whList, tabList, appList, brandInfo, prefs]) => {
       if (!active) return;
       setOrgs(orgList);
       setBranches(branchList);
       setWarehouses(whList);
       setCustomTabs(tabList);
+      setWorkspaceApps(appList);
+      if (brandInfo) setTenantBranding(brandInfo);
+      if (prefs) {
+        setWorkspacePrefs(prefs);
+        setTheme(prefs.theme);
+        setDensity(prefs.density);
+        if (prefs.default_app_id && appList.some((a) => a.id === prefs.default_app_id)) {
+          setActiveAppId(prefs.default_app_id);
+        } else if (appList[0]) {
+          setActiveAppId(appList[0].id);
+        }
+        const allowedObjNames = new Set(tabList.map((t) => t.object_api_name).filter(Boolean));
+        const isAdminUser = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+        if (Array.isArray(prefs.open_tabs_json) && prefs.open_tabs_json.length > 0) {
+          const validRestored = prefs.open_tabs_json.filter((tb) => {
+            if (tb.kind === 'SETUP') return isAdminUser;
+            if ((tb.kind === 'CUSTOM_OBJECT' || tb.kind === 'RECORD') && tb.objectApiName) {
+              return allowedObjNames.has(tb.objectApiName);
+            }
+            return true;
+          });
+          if (validRestored.length > 0) {
+            setOpenTabs(validRestored);
+            setActiveTabId(validRestored[0]!.id);
+            setRoute(validRestored[0]!.route as Route);
+          }
+        }
+      } else if (brandInfo) {
+        setTheme(brandInfo.default_theme);
+        setDensity(brandInfo.default_density);
+      }
       if (orgList[0]) setSelectedOrgId((prev) => prev || orgList[0]!.id);
     });
     return () => {
       active = false;
     };
-  }, [api, tenantId]);
+  }, [api, tenantId, ctx.role]);
 
   function refreshCustomTabs() {
     void api
@@ -449,10 +559,129 @@ export function RdmsWorkspace({
       .catch(() => setCustomTabs([]));
   }
 
+  function buildTabDescriptor(id: Route, titleOverride?: string): WorkspaceTabDescriptorDto {
+    if (id === 'dashboard') return DEFAULT_DASHBOARD_TAB;
+    if (id === 'approvals') {
+      return { id: 'mod:approvals', kind: 'APPROVALS', route: 'approvals', title: 'My Approvals & Tasks' };
+    }
+    if (id === 'administration') {
+      return { id: 'mod:administration', kind: 'SETUP', route: 'administration', title: 'Client Setup' };
+    }
+    if (id.startsWith('custom:')) {
+      const apiName = id.slice('custom:'.length);
+      return {
+        id: `obj:${apiName}`,
+        kind: 'CUSTOM_OBJECT',
+        route: id,
+        title: titleOverride ?? (customTabs.find((t) => t.object_api_name === apiName)?.label ?? apiName),
+        objectApiName: apiName
+      };
+    }
+    const stdTitle = titleOverride ?? (DETAIL[id as StandardRoute]?.title ?? id);
+    return { id: `mod:${id}`, kind: 'MODULE', route: id, title: stdTitle };
+  }
+
+  function openWorkspaceTab(tab: WorkspaceTabDescriptorDto) {
+    setOpenTabs((prev) => {
+      const existing = prev.find(
+        (t) => t.id === tab.id || (tab.recordId && t.recordId === tab.recordId)
+      );
+      const next = existing ? prev : [...prev.slice(-19), tab];
+      const sorted = [...next.filter((t) => t.pinned), ...next.filter((t) => !t.pinned)];
+      persistWorkspacePrefs({ openTabsJson: sorted });
+      return sorted;
+    });
+    setActiveTabId(tab.id);
+    setRoute(tab.route as Route);
+  }
+
+  function openRecordTab(objectApiName: string, recordId: string, title: string) {
+    const tab: WorkspaceTabDescriptorDto = {
+      id: `rec:${objectApiName}:${recordId}`,
+      kind: 'RECORD',
+      route: `custom:${objectApiName}`,
+      title: title || objectApiName,
+      objectApiName,
+      recordId
+    };
+    openWorkspaceTab(tab);
+  }
+
+  function closeWorkspaceTab(tabId: string) {
+    if (dirtyTabs[tabId] && !window.confirm('You have unsaved form changes in this tab. Close anyway?')) {
+      return;
+    }
+    setDirtyTabs((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setOpenTabs((prev) => {
+      const remaining = prev.filter((t) => t.id !== tabId);
+      const next = remaining.length > 0 ? remaining : [DEFAULT_DASHBOARD_TAB];
+      if (activeTabId === tabId) {
+        const fallback = next[next.length - 1]!;
+        setActiveTabId(fallback.id);
+        setRoute(fallback.route as Route);
+      }
+      persistWorkspacePrefs({ openTabsJson: next });
+      return next;
+    });
+  }
+
+  function closeOtherTabs(keepId: string) {
+    const dirtyOthers = openTabs.some((t) => t.id !== keepId && !t.pinned && dirtyTabs[t.id]);
+    if (dirtyOthers && !window.confirm('Discard unsaved edits in other unpinned tabs?')) return;
+    setOpenTabs((prev) => {
+      const next = prev.filter((t) => t.id === keepId || t.pinned);
+      persistWorkspacePrefs({ openTabsJson: next });
+      return next;
+    });
+  }
+
+  function closeAllTabs() {
+    const anyDirty = openTabs.some((t) => !t.pinned && dirtyTabs[t.id]);
+    if (anyDirty && !window.confirm('Discard unsaved edits in unpinned tabs?')) return;
+    setOpenTabs((prev) => {
+      const pinned = prev.filter((t) => t.pinned);
+      const next = pinned.length > 0 ? pinned : [DEFAULT_DASHBOARD_TAB];
+      setActiveTabId(next[0]!.id);
+      setRoute(next[0]!.route as Route);
+      persistWorkspacePrefs({ openTabsJson: next });
+      return next;
+    });
+  }
+
+  function togglePinTab(tabId: string) {
+    setOpenTabs((prev) => {
+      const mapped = prev.map((t) => (t.id === tabId ? { ...t, pinned: !t.pinned } : t));
+      const sorted = [...mapped.filter((t) => t.pinned), ...mapped.filter((t) => !t.pinned)];
+      persistWorkspacePrefs({ openTabsJson: sorted });
+      return sorted;
+    });
+  }
+
+  function reorderTabs(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    setOpenTabs((prev) => {
+      const fromIdx = prev.findIndex((t) => t.id === fromId);
+      const toIdx = prev.findIndex((t) => t.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved!);
+      const sorted = [...copy.filter((t) => t.pinned), ...copy.filter((t) => !t.pinned)];
+      persistWorkspacePrefs({ openTabsJson: sorted });
+      return sorted;
+    });
+  }
+
   function visit(id: Route) {
     setRoute(id);
     setSelectedRecord(null);
     setRecent((items) => [id, ...items.filter((r) => r !== id)].slice(0, 5));
+    const tab = buildTabDescriptor(id);
+    openWorkspaceTab(tab);
   }
 
   function handleOpenRecord(rec: ListRecord) {
@@ -535,16 +764,53 @@ export function RdmsWorkspace({
     ? warehouses.filter((w) => w.branch_id === selectedBranchId)
     : warehouses;
 
+  const activeApp = workspaceApps.find((a) => a.id === activeAppId) ?? null;
+
   return (
     <div
       className={`rdms-app ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
+      data-density={density}
+      data-ui-mode={ctx.uiMode}
+      style={{ '--rdms-teal': tenantBranding?.primary_color || '#0f766e' } as React.CSSProperties}
     >
       <aside className="rdms-sidebar" aria-label="RDMS navigation">
         <div className="rdms-sidebar-brand">
-          <span>{branding.shortCode}</span>
-          <strong>{collapsed ? '' : branding.productName}</strong>
+          {tenantBranding?.logo_url ? (
+            <img
+              src={tenantBranding.logo_url}
+              alt="Tenant logo"
+              style={{ width: 26, height: 26, borderRadius: 6, objectFit: 'cover' }}
+            />
+          ) : (
+            <span>{branding.shortCode}</span>
+          )}
+          <strong>{collapsed ? '' : tenantBranding?.app_display_name || branding.productName}</strong>
         </div>
         <nav aria-label="Modules">
+          {activeApp && (activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).length > 0 && !collapsed && (
+            <div className="rdms-nav-group">
+              <p>App: {activeApp.name}</p>
+              {(activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).map((ni) => {
+                const mappedRoute = (ni.objectApiName
+                  ? `custom:${ni.objectApiName}`
+                  : ni.route.startsWith('object:')
+                    ? `custom:${ni.route.slice('object:'.length)}`
+                    : ni.route === 'setup'
+                      ? 'administration'
+                      : ni.route) as Route;
+                return (
+                  <button
+                    type="button"
+                    key={ni.id}
+                    className={route === mappedRoute ? 'active' : ''}
+                    onClick={() => visit(mappedRoute)}
+                  >
+                    <span>▸ {ni.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {!collapsed && (
             <div className="rdms-nav-group">
               <p>Quick access</p>
@@ -664,14 +930,53 @@ export function RdmsWorkspace({
           >
             ☰
           </button>
+          {workspaceApps.length > 0 && (
+            <select
+              aria-label="Switch Application"
+              value={activeAppId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setActiveAppId(nextId);
+                const chosen = workspaceApps.find((a) => a.id === nextId);
+                if (chosen) {
+                  persistWorkspacePrefs({ defaultAppId: chosen.id });
+                  const def = chosen.default_route;
+                  const targetRoute = (def.startsWith('object:')
+                    ? `custom:${def.slice('object:'.length)}`
+                    : def === 'setup'
+                      ? 'administration'
+                      : def) as Route;
+                  visit(targetRoute);
+                } else {
+                  persistWorkspacePrefs({ defaultAppId: null });
+                }
+              }}
+              style={{ maxWidth: 190 }}
+            >
+              <option value="">All Workspace Modules</option>
+              {workspaceApps.map((app) => (
+                <option key={app.id} value={app.id}>
+                  App: {app.name}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="rdms-search">
             <span>⌕</span>
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search workspace modules…"
+              placeholder="Filter nav…"
               aria-label="Global search"
             />
+            <button
+              type="button"
+              onClick={() => setSearchModalOpen(true)}
+              title="Universal Search (Alt+K)"
+              style={{ marginLeft: 4, padding: '2px 8px', fontSize: 11 }}
+            >
+              Search (Alt+K)
+            </button>
             {search && (
               <div className="rdms-search-results">
                 {results.length ? (
@@ -769,6 +1074,99 @@ export function RdmsWorkspace({
           </button>
         </header>
 
+        <div className="rdms-tabbar" role="tablist" aria-label="Workspace Tabs">
+          <div className="rdms-tabbar-list">
+            {openTabs.map((tab) => {
+              const isActive = tab.id === activeTabId;
+              const isDirty = Boolean(dirtyTabs[tab.id]);
+              return (
+                <div
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={isActive}
+                  draggable
+                  onDragStart={() => setDragTabId(tab.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragTabId) reorderTabs(dragTabId, tab.id);
+                    setDragTabId(null);
+                  }}
+                  className={`rdms-wtab ${isActive ? 'active' : ''} ${tab.pinned ? 'pinned' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="rdms-wtab-title"
+                    onClick={() => {
+                      setActiveTabId(tab.id);
+                      setRoute(tab.route as Route);
+                    }}
+                    title={tab.title}
+                  >
+                    {isDirty ? '● ' : ''}
+                    {tab.pinned ? '📌 ' : ''}
+                    {tab.title}
+                  </button>
+                  <button
+                    type="button"
+                    className="rdms-wtab-iconbtn"
+                    title={tab.pinned ? 'Unpin tab' : 'Pin tab'}
+                    aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'}
+                    onClick={() => togglePinTab(tab.id)}
+                  >
+                    •
+                  </button>
+                  {openTabs.length > 1 && !tab.pinned && (
+                    <button
+                      type="button"
+                      className="rdms-wtab-iconbtn"
+                      title="Close tab"
+                      aria-label={`Close ${tab.title}`}
+                      onClick={() => closeWorkspaceTab(tab.id)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="actions" style={{ flexShrink: 0 }}>
+            {openTabs.length > 4 && (
+              <button type="button" onClick={() => setShowOverflowTabs((v) => !v)} style={{ fontSize: 11 }}>
+                Tabs ({openTabs.length})
+              </button>
+            )}
+            {openTabs.length > 1 && (
+              <>
+                <button type="button" onClick={() => closeOtherTabs(activeTabId)} style={{ fontSize: 11 }}>
+                  Close Others
+                </button>
+                <button type="button" onClick={closeAllTabs} style={{ fontSize: 11 }}>
+                  Close All
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {showOverflowTabs && (
+          <div className="panel" style={{ margin: '6px 16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {openTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={t.id === activeTabId ? 'primary' : ''}
+                onClick={() => {
+                  setActiveTabId(t.id);
+                  setRoute(t.route as Route);
+                  setShowOverflowTabs(false);
+                }}
+              >
+                {t.title}
+              </button>
+            ))}
+          </div>
+        )}
+
         <main className="rdms-content">
           {notifications && (
             <div role="status" className="panel">
@@ -851,68 +1249,160 @@ export function RdmsWorkspace({
             </div>
           )}
 
-          {route === 'dashboard' ? (
-            <Dashboard
-              tenant={tenant}
-              ctx={ctx}
-              orgs={orgs}
-              branches={visibleBranches}
-              warehouses={visibleWarehouses}
-              selectedRecord={selectedRecord}
-              onOpenRecord={handleOpenRecord}
-              onCloseRecord={() => setSelectedRecord(null)}
-            />
-          ) : route.startsWith('custom:') ? (
-            <DynamicObjectWorkspace
-              tenantId={tenantId}
-              objectApiName={route.slice('custom:'.length)}
-              api={api}
-              selectedOrgId={selectedOrgId}
-              selectedBranchId={selectedBranchId}
-              selectedWarehouseId={selectedWarehouseId}
-              onMessage={onMessage}
-            />
-          ) : route === 'approvals' ? (
-            <MyApprovalsWorkspace
-              tenantId={tenantId}
-              api={api}
-              onOpenCustomRecord={(objectApiName) => visit(`custom:${objectApiName}`)}
-              onMessage={onMessage}
-              onNotificationsChanged={() => {
-                void api.listInAppNotifications(tenantId).then(setNotificationFeed).catch(() => {});
-              }}
-            />
-          ) : route === 'administration' ? (
-            canAdmin ? (
-              <SetupWorkspace
-                tenantId={tenantId}
-                api={api}
-                onMessage={onMessage}
-                onTabsUpdated={refreshCustomTabs}
-              />
-            ) : (
-              <section className="panel rdms-denied">
-                <h2>Administration access required</h2>
-                <p>Your current role does not have access to tenant administration.</p>
-              </section>
-            )
-          ) : (
-            <EmptyPrototype
-              route={route}
-              title={meta.title}
-              description={meta.description}
-              entitledSales={ctx.features.some((f) => f.startsWith('sales'))}
-              onProbeSales={probeSalesAccess}
-            />
-          )}
+          {openTabs.map((tab) => {
+            const visible = tab.id === activeTabId;
+            return (
+              <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
+                {tab.kind === 'DASHBOARD' ? (
+                  <div style={{ display: 'grid', gap: 16 }}>
+                    <DashboardBuilderPanel
+                      tenantId={tenantId}
+                      api={api}
+                      canManageShared={canAdmin}
+                      defaultDashboardId={
+                        workspacePrefs?.default_dashboard_id ?? tenantBranding?.default_dashboard_id ?? null
+                      }
+                      organizations={orgs}
+                      branches={visibleBranches}
+                      onOpenRecord={openRecordTab}
+                      onOpenApprovals={() => visit('approvals')}
+                      onMessage={onMessage}
+                    />
+                    <Dashboard
+                      tenant={tenant}
+                      ctx={ctx}
+                      orgs={orgs}
+                      branches={visibleBranches}
+                      warehouses={visibleWarehouses}
+                      selectedRecord={selectedRecord}
+                      onOpenRecord={handleOpenRecord}
+                      onCloseRecord={() => setSelectedRecord(null)}
+                    />
+                  </div>
+                ) : tab.kind === 'CUSTOM_OBJECT' || tab.kind === 'RECORD' ? (
+                  <DynamicObjectWorkspace
+                    tenantId={tenantId}
+                    objectApiName={tab.objectApiName ?? String(tab.route).replace(/^custom:/, '')}
+                    api={api}
+                    selectedOrgId={selectedOrgId}
+                    selectedBranchId={selectedBranchId}
+                    selectedWarehouseId={selectedWarehouseId}
+                    initialRecordId={tab.recordId ?? null}
+                    onOpenRecordTab={openRecordTab}
+                    onOpenApprovals={() => visit('approvals')}
+                    onDirtyChange={(dirty) =>
+                      setDirtyTabs((prev) =>
+                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                      )
+                    }
+                    onMessage={onMessage}
+                  />
+                ) : tab.kind === 'APPROVALS' ? (
+                  <MyApprovalsWorkspace
+                    tenantId={tenantId}
+                    api={api}
+                    onOpenCustomRecord={(objectApiName, recordId) => {
+                      if (recordId) openRecordTab(objectApiName, recordId, objectApiName);
+                      else visit(`custom:${objectApiName}`);
+                    }}
+                    onMessage={onMessage}
+                    onNotificationsChanged={() => {
+                      void api.listInAppNotifications(tenantId).then(setNotificationFeed).catch(() => {});
+                    }}
+                  />
+                ) : tab.kind === 'SETUP' ? (
+                  canAdmin ? (
+                    <SetupWorkspace
+                      tenantId={tenantId}
+                      api={api}
+                      initialSection={setupSectionOverride}
+                      onMessage={onMessage}
+                      onTabsUpdated={refreshCustomTabs}
+                      onAppsUpdated={refreshAppsAndBranding}
+                      onBrandingUpdated={(b) => setTenantBranding(b)}
+                      onPreferencesReset={(p) => {
+                        setWorkspacePrefs(p);
+                        setTheme(p.theme);
+                        setDensity(p.density);
+                        setOpenTabs([DEFAULT_DASHBOARD_TAB]);
+                        setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
+                      }}
+                    />
+                  ) : (
+                    <section className="panel rdms-denied">
+                      <h2>Administration access required</h2>
+                      <p>Your current role does not have access to tenant administration.</p>
+                    </section>
+                  )
+                ) : (
+                  <EmptyPrototype
+                    route={tab.route as Route}
+                    title={DETAIL[tab.route as StandardRoute]?.title ?? tab.title}
+                    description={DETAIL[tab.route as StandardRoute]?.description ?? 'Module workspace'}
+                    entitledSales={ctx.features.some((f) => f.startsWith('sales'))}
+                    onProbeSales={probeSalesAccess}
+                  />
+                )}
+              </div>
+            );
+          })}
         </main>
+
+        <UniversalSearchModal
+          open={searchModalOpen}
+          tenantId={tenantId}
+          api={api}
+          recentSearches={workspacePrefs?.recent_searches ?? []}
+          onClose={() => setSearchModalOpen(false)}
+          onUpdateRecentSearches={(searches) => persistWorkspacePrefs({ recentSearches: searches })}
+          onSelectTarget={(target: UniversalSearchTarget) => {
+            if (target.kind === 'APP') {
+              setActiveAppId(target.appId);
+              const mapped = target.defaultRoute.startsWith('object:')
+                ? (`custom:${target.defaultRoute.slice('object:'.length)}` as Route)
+                : target.defaultRoute === 'setup'
+                  ? 'administration'
+                  : (target.defaultRoute as Route);
+              visit(mapped);
+            } else if (target.kind === 'ROUTE') {
+              visit(target.route as Route);
+            } else if (target.kind === 'OBJECT') {
+              visit(`custom:${target.objectApiName}`);
+            } else if (target.kind === 'RECORD') {
+              openRecordTab(target.objectApiName, target.recordId, target.title);
+            } else if (target.kind === 'APPROVALS') {
+              visit('approvals');
+            } else if (target.kind === 'SETUP') {
+              setSetupSectionOverride(target.sectionId as SetupSectionId);
+              visit('administration');
+            }
+          }}
+        />
 
         <footer className="rdms-footer">
           <span>
             {branding.productName} · {branding.tagline}
           </span>
           <div>
-            <button type="button" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
+            <button
+              type="button"
+              onClick={() => {
+                const nextDensity: WorkspaceDensity =
+                  density === 'comfortable' ? 'compact' : 'comfortable';
+                setDensity(nextDensity);
+                persistWorkspacePrefs({ density: nextDensity });
+              }}
+            >
+              {density === 'comfortable' ? 'Compact density' : 'Comfortable density'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextTheme = theme === 'light' ? 'dark' : 'light';
+                setTheme(nextTheme);
+                persistWorkspacePrefs({ theme: nextTheme });
+              }}
+            >
               {theme === 'light' ? 'Dark theme' : 'Light theme'}
             </button>
             <button

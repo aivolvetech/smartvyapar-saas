@@ -7,7 +7,7 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 - Never force push, push directly to `main`, merge unrelated desktop history, or commit `.env` files, credentials, or service-role keys.
 - Run `npm run security:secrets`, `npm audit --omit=dev --audit-level=high`, `npm run lint`, `npm run build`, `npm run typecheck`, `npx prisma validate`, and `npm test` (or `npm run test:unit` + credentialed `npm run test:live`) before every commit.
 - Never run `db:bootstrap`, `db:migrate`, or `seed:dev` against a production database.
-- Never modify checksums of previously applied SQL migrations (`000`..`023`); all future schema changes must be additive migrations.
+- Never modify checksums of previously applied SQL migrations (`000`..`024`); all future schema changes must be additive migrations.
 
 ## 2. Security & Zero Trust (P0)
 - **Deny-by-default**: Every API route, background job, report, export, and storage access must fail closed.

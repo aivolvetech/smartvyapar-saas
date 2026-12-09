@@ -5,6 +5,7 @@ import type { AuthClient, AuthSession, MfaEnrollment, MfaFactor } from './index.
 export function createBetterAuthAdapter(baseUrl: string): AuthClient {
   const client = createBetterAuthClient({
     baseURL: baseUrl.replace(/\/+$/, ''),
+    fetchOptions: { credentials: 'include' },
     plugins: [twoFactorClient()]
   });
 
@@ -20,7 +21,7 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
       currentSession = null;
     } else {
       currentSession = {
-        accessToken: data.session?.token ?? 'cookie-session',
+        accessToken: 'cookie-session',
         user: { id: data.user.id, email: data.user.email }
       };
     }

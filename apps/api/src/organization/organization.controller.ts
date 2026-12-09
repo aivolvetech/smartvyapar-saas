@@ -962,7 +962,8 @@ export class OrganizationController {
       const existing = (
         await client.query<CompanyProfileDto>(
           `SELECT tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
-                  billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at
+                  billing_address_json, shipping_address_json, timezone, locale, currency_code,
+                  app_display_name, primary_color, default_theme, default_density, default_dashboard_id, updated_at
            FROM sv_data.company_profile
            WHERE tenant_id = $1`,
           [tenantId]
@@ -976,7 +977,8 @@ export class OrganizationController {
           `INSERT INTO sv_data.company_profile (tenant_id) VALUES ($1)
            ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
            RETURNING tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
-                     billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at`,
+                     billing_address_json, shipping_address_json, timezone, locale, currency_code,
+                     app_display_name, primary_color, default_theme, default_density, default_dashboard_id, updated_at`,
           [tenantId]
         )
       ).rows[0]!;
@@ -1025,7 +1027,8 @@ export class OrganizationController {
              currency_code = COALESCE($14, sv_data.company_profile.currency_code),
              updated_at = now()
            RETURNING tenant_id, legal_name, display_name, logo_url, gstin, tax_id, email, phone, website,
-                     billing_address_json, shipping_address_json, timezone, locale, currency_code, updated_at`,
+                     billing_address_json, shipping_address_json, timezone, locale, currency_code,
+                     app_display_name, primary_color, default_theme, default_density, default_dashboard_id, updated_at`,
           [
             tenantId,
             data.legalName,

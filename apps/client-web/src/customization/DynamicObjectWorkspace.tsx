@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
+  ApprovalRequestDto,
   CustomFieldDto,
   CustomObjectDto,
   DynamicObjectRuntimeBundleDto,
@@ -8,7 +9,9 @@ import type {
   DynamicRecordHistoryDto,
   ListViewFilterDto,
   PageLayoutDto,
-  PageLayoutSectionDto
+  PageLayoutSectionDto,
+  WorkflowExecutionDto,
+  WorkflowTaskDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
 
@@ -21,6 +24,10 @@ export function DynamicObjectWorkspace({
   selectedOrgId,
   selectedBranchId,
   selectedWarehouseId,
+  initialRecordId,
+  onOpenRecordTab,
+  onOpenApprovals,
+  onDirtyChange,
   onMessage
 }: {
   tenantId: string;
@@ -29,6 +36,10 @@ export function DynamicObjectWorkspace({
   selectedOrgId: string;
   selectedBranchId: string;
   selectedWarehouseId: string;
+  initialRecordId?: string | null;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
+  onOpenApprovals?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
 }) {
   const [runtime, setRuntime] = useState<DynamicObjectRuntimeBundleDto | null>(null);
@@ -45,6 +56,18 @@ export function DynamicObjectWorkspace({
   const [selectedDetail, setSelectedDetail] = useState<{
     record: DynamicRecordDto;
     history: DynamicRecordHistoryDto[];
+  } | null>(null);
+  const [recordInsights, setRecordInsights] = useState<{
+    relatedLists: Array<{
+      objectApiName: string;
+      objectLabel: string;
+      lookupFieldApiName: string;
+      lookupFieldLabel: string;
+      records: Array<{ id: string; record_number: string | null; name: string; updated_at: string }>;
+    }>;
+    approvals: ApprovalRequestDto[];
+    tasks: WorkflowTaskDto[];
+    executions: WorkflowExecutionDto[];
   } | null>(null);
 
   // Create / Edit record form
@@ -114,6 +137,7 @@ export function DynamicObjectWorkspace({
 
   useEffect(() => {
     setSelectedDetail(null);
+    setRecordInsights(null);
     setFormMode('NONE');
     setOffset(0);
     void loadRuntime();
@@ -123,14 +147,39 @@ export function DynamicObjectWorkspace({
     void loadRecords();
   }, [loadRecords]);
 
-  async function openRecord(recId: string) {
-    try {
-      const res = await api.getDynamicRecord(tenantId, objectApiName, recId);
-      setSelectedDetail(res);
-      setFormMode('NONE');
-    } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Unable to load record detail.', 'error');
+  useEffect(() => {
+    onDirtyChange?.(formMode !== 'NONE');
+  }, [formMode, onDirtyChange]);
+
+  const openRecord = useCallback(
+    async (recId: string) => {
+      try {
+        const [res, insights] = await Promise.all([
+          api.getDynamicRecord(tenantId, objectApiName, recId),
+          api.getRecordInsights(tenantId, objectApiName, recId).catch(() => null)
+        ]);
+        setSelectedDetail(res);
+        setRecordInsights(insights);
+        setFormMode('NONE');
+      } catch (err: unknown) {
+        onMessage(err instanceof Error ? err.message : 'Unable to load record detail.', 'error');
+      }
+    },
+    [api, tenantId, objectApiName, onMessage]
+  );
+
+  useEffect(() => {
+    if (initialRecordId && runtime) {
+      void openRecord(initialRecordId);
     }
+  }, [initialRecordId, runtime, openRecord]);
+
+  function startClone(rec: DynamicRecordDto) {
+    setEditingRecord(null);
+    setFormName(`${rec.name} (Copy)`);
+    setFormRecordTypeId(rec.record_type_id ?? '');
+    setFormData({ ...(rec.data_json ?? {}) });
+    setFormMode('CREATE');
   }
 
   function startCreate() {
@@ -734,6 +783,31 @@ export function DynamicObjectWorkspace({
       {selectedDetail && (
         <RecordDetail
           title={`${selectedDetail.record.record_number ? `${selectedDetail.record.record_number} · ` : ''}${selectedDetail.record.name}`}
+          highlights={(() => {
+            const hlKeys = activeLayout?.highlights_fields_json?.length
+              ? activeLayout.highlights_fields_json
+              : ['record_number', ...runtime.fields.slice(0, 3).map((f) => f.api_name)];
+            const out: Array<{ label: string; value: string }> = [
+              { label: 'Version', value: `v${selectedDetail.record.version}` },
+              { label: 'Status', value: selectedDetail.record.archived ? 'ARCHIVED' : 'ACTIVE' }
+            ];
+            for (const key of hlKeys) {
+              if (key === 'name') out.push({ label: runtime.object.record_name_label, value: selectedDetail.record.name });
+              else if (key === 'record_number' && selectedDetail.record.record_number) {
+                out.push({ label: 'Record #', value: selectedDetail.record.record_number });
+              } else {
+                const fieldMeta = runtime.fields.find((f) => f.api_name === key);
+                if (fieldMeta) {
+                  const val = selectedDetail.record.data_json?.[key];
+                  out.push({
+                    label: fieldMeta.label,
+                    value: Array.isArray(val) ? val.join(', ') : String(val ?? '—')
+                  });
+                }
+              }
+            }
+            return out.slice(0, 6);
+          })()}
           fields={{
             ID: selectedDetail.record.id,
             Name: selectedDetail.record.name,
@@ -750,12 +824,108 @@ export function DynamicObjectWorkspace({
             )
           }}
           related={
-            allObjects.length ? (
+            recordInsights && recordInsights.relatedLists.length > 0 ? (
+              <div style={{ display: 'grid', gap: 12 }}>
+                {recordInsights.relatedLists.map((rl) => (
+                  <div key={`${rl.objectApiName}:${rl.lookupFieldApiName}`}>
+                    <h4 style={{ margin: '0 0 6px' }}>
+                      {rl.objectLabel} (via {rl.lookupFieldLabel})
+                    </h4>
+                    <div className="actions" style={{ flexWrap: 'wrap' }}>
+                      {rl.records.map((cr) => (
+                        <button
+                          key={cr.id}
+                          type="button"
+                          onClick={() => onOpenRecordTab?.(rl.objectApiName, cr.id, cr.name)}
+                        >
+                          {cr.record_number ? `${cr.record_number} · ` : ''}
+                          {cr.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : allObjects.length ? (
               <p className="rdms-muted">
-                Related lookup definitions can be inspected via Object Manager ({activeLayout?.related_sections_json?.length ?? 0}{' '}
-                configured sections).
+                No child lookup records reference this record ({activeLayout?.related_sections_json?.length ?? 0} configured layout sections).
               </p>
             ) : undefined
+          }
+          approvals={
+            <div style={{ display: 'grid', gap: 8 }}>
+              {recordInsights?.approvals.length ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Summary</th>
+                      <th>Status</th>
+                      <th>Step</th>
+                      <th>Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recordInsights.approvals.map((ap) => (
+                      <tr key={ap.id}>
+                        <td>{ap.summary || 'Approval Request'}</td>
+                        <td>{ap.status}</td>
+                        <td>Step {ap.current_step_order}</td>
+                        <td>{ap.created_at.slice(0, 16)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="rdms-muted">No approval requests linked to this record.</p>
+              )}
+              {onOpenApprovals && (
+                <div>
+                  <button type="button" onClick={onOpenApprovals}>
+                    Open My Approvals & Tasks
+                  </button>
+                </div>
+              )}
+            </div>
+          }
+          workflows={
+            <div style={{ display: 'grid', gap: 10 }}>
+              {recordInsights?.executions.length ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Workflow</th>
+                      <th>Trigger</th>
+                      <th>Status</th>
+                      <th>Started</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recordInsights.executions.map((ex) => (
+                      <tr key={ex.id}>
+                        <td>{ex.workflow_name ?? ex.workflow_id}</td>
+                        <td>{ex.trigger_type}</td>
+                        <td>{ex.status}</td>
+                        <td>{ex.created_at.slice(0, 19)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="rdms-muted">No workflow runs recorded for this record.</p>
+              )}
+              {recordInsights && recordInsights.tasks.length > 0 && (
+                <div>
+                  <h4 style={{ margin: '6px 0' }}>Automation Tasks ({recordInsights.tasks.length})</h4>
+                  <ul>
+                    {recordInsights.tasks.map((t) => (
+                      <li key={t.id}>
+                        {t.title} — <strong>{t.status}</strong> ({t.priority})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           }
           history={
             <div className="scroll">
@@ -781,29 +951,59 @@ export function DynamicObjectWorkspace({
               </table>
             </div>
           }
-          actions={
-            <div className="actions">
-              {!selectedDetail.record.archived && runtime.permissions.canUpdate && (
-                <button type="button" className="primary" onClick={() => startEdit(selectedDetail.record)}>
-                  Edit
-                </button>
-              )}
-              {!selectedDetail.record.archived &&
-                (runtime.permissions.canDelete || runtime.permissions.canUpdate) && (
-                  <button type="button" onClick={() => handleArchive(selectedDetail.record.id)}>
-                    Archive
+          actions={(() => {
+            const qa = activeLayout?.quick_actions_json ?? ['EDIT', 'SUBMIT_APPROVAL', 'ARCHIVE'];
+            return (
+              <div className="actions">
+                {onOpenRecordTab && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenRecordTab(objectApiName, selectedDetail.record.id, selectedDetail.record.name)
+                    }
+                  >
+                    Open Tab
                   </button>
                 )}
-              {selectedDetail.record.archived && runtime.permissions.canUpdate && (
-                <button type="button" className="primary" onClick={() => handleRestore(selectedDetail.record.id)}>
-                  Restore
+                {!selectedDetail.record.archived &&
+                  runtime.permissions.canUpdate &&
+                  qa.includes('EDIT') && (
+                    <button type="button" className="primary" onClick={() => startEdit(selectedDetail.record)}>
+                      Edit
+                    </button>
+                  )}
+                {!selectedDetail.record.archived &&
+                  runtime.permissions.canCreate &&
+                  qa.includes('CLONE') && (
+                    <button type="button" onClick={() => startClone(selectedDetail.record)}>
+                      Clone
+                    </button>
+                  )}
+                {!selectedDetail.record.archived &&
+                  qa.includes('SUBMIT_APPROVAL') &&
+                  onOpenApprovals && (
+                    <button type="button" onClick={onOpenApprovals}>
+                      Submit / Approvals
+                    </button>
+                  )}
+                {!selectedDetail.record.archived &&
+                  qa.includes('ARCHIVE') &&
+                  (runtime.permissions.canDelete || runtime.permissions.canUpdate) && (
+                    <button type="button" onClick={() => handleArchive(selectedDetail.record.id)}>
+                      Archive
+                    </button>
+                  )}
+                {selectedDetail.record.archived && runtime.permissions.canUpdate && (
+                  <button type="button" className="primary" onClick={() => handleRestore(selectedDetail.record.id)}>
+                    Restore
+                  </button>
+                )}
+                <button type="button" onClick={() => setSelectedDetail(null)}>
+                  Close
                 </button>
-              )}
-              <button type="button" onClick={() => setSelectedDetail(null)}>
-                Close
-              </button>
-            </div>
-          }
+              </div>
+            );
+          })()}
         />
       )}
     </div>

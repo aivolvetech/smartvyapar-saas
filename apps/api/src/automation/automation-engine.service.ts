@@ -51,6 +51,8 @@ interface OutboxRow {
   event_type: string;
   object_id: string | null;
   record_id: string | null;
+  target_workflow_id: string | null;
+  target_version_number: number | null;
   actor_user_id: string;
   depth: number;
   correlation_id: string;
@@ -333,7 +335,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
   ): Promise<WorkflowExecutionDto[]> {
     const outbox = (
       await client.query<OutboxRow>(
-        `SELECT id, tenant_id, idempotency_key, event_type, object_id, record_id, actor_user_id,
+        `SELECT id, tenant_id, idempotency_key, event_type, object_id, record_id,
+                target_workflow_id, target_version_number, actor_user_id,
                 depth, correlation_id, payload_json, before_data_json, after_data_json,
                 status, retry_count, max_retries
          FROM sv_data.automation_outbox WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
@@ -349,6 +352,7 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
         ? ['RECORD_UPDATED', 'FIELD_CHANGED']
         : [outbox.event_type];
 
+    // If outbox is pinned to a specific target_workflow_id (SCHEDULED/DATE_BASED/MANUAL), execute ONLY that workflow!
     const workflows = (
       await client.query<WorkflowDefinitionDto>(
         `SELECT id, tenant_id, api_name, name, description, trigger_type, object_id, trigger_field_api_name,
@@ -361,8 +365,9 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
            AND status = 'PUBLISHED'
            AND trigger_type = ANY($2::text[])
            AND (object_id IS NULL OR object_id = $3)
+           AND ($4::uuid IS NULL OR id = $4)
          ORDER BY priority ASC, created_at ASC`,
-        [tenantId, triggerFilter, outbox.object_id]
+        [tenantId, triggerFilter, outbox.object_id, outbox.target_workflow_id ?? null]
       )
     ).rows;
 
@@ -398,7 +403,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
         continue;
       }
 
-      const execKey = `${outbox.idempotency_key}:wf:${wf.id}:v${wf.published_version}`;
+      const pinnedVersion = outbox.target_version_number ?? wf.published_version;
+      const execKey = `${outbox.idempotency_key}:wf:${wf.id}:v${pinnedVersion}`;
       const dup = (
         await client.query(`SELECT 1 FROM sv_data.workflow_execution WHERE tenant_id = $1 AND idempotency_key = $2`, [
           tenantId,
@@ -422,7 +428,7 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
           [
             tenantId,
             wf.id,
-            wf.published_version,
+            pinnedVersion,
             outbox.id,
             execKey,
             wf.trigger_type,

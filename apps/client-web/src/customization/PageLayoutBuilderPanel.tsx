@@ -6,6 +6,7 @@ import type {
   PageLayoutDto,
   PageLayoutSectionDto,
   PageLayoutVersionDto,
+  PageQuickActionKey,
   ProfileDto
 } from '@sv/shared-types';
 
@@ -37,6 +38,8 @@ export function PageLayoutBuilderPanel({
   const [editDefault, setEditDefault] = useState(false);
   const [sections, setSections] = useState<PageLayoutSectionDto[]>([]);
   const [relatedSections, setRelatedSections] = useState<Array<{ title: string; objectApiName: string }>>([]);
+  const [highlightsFields, setHighlightsFields] = useState<string[]>([]);
+  const [quickActions, setQuickActions] = useState<PageQuickActionKey[]>(['EDIT', 'SUBMIT_APPROVAL', 'ARCHIVE']);
   const [profileAssign, setProfileAssign] = useState<Record<string, boolean>>({});
   const [previewMode, setPreviewMode] = useState(false);
   const [dragFieldApiName, setDragFieldApiName] = useState<string | null>(null);
@@ -94,6 +97,8 @@ export function PageLayoutBuilderPanel({
     setEditDefault(selectedLayout.is_default);
     setSections(selectedLayout.sections_json ?? []);
     setRelatedSections(selectedLayout.related_sections_json ?? []);
+    setHighlightsFields(selectedLayout.highlights_fields_json ?? []);
+    setQuickActions(selectedLayout.quick_actions_json ?? ['EDIT', 'SUBMIT_APPROVAL', 'ARCHIVE']);
     setProfileAssign(selectedLayout.profile_assignments_json ?? {});
     void api
       .listLayoutVersions(tenantId, selectedLayout.id)
@@ -166,6 +171,8 @@ export function PageLayoutBuilderPanel({
         isDefault: editDefault,
         sections,
         relatedSections,
+        highlightsFields,
+        quickActions,
         profileAssignments: profileAssign
       });
       onMessage('Layout draft saved.', 'success');
@@ -511,6 +518,50 @@ export function PageLayoutBuilderPanel({
                     </div>
                   </div>
                 ))}
+
+                <div className="panel">
+                  <h4>M09 Highlights Panel Fields (up to 6) & Quick Actions</h4>
+                  <div className="actions" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
+                    {fields.map((f) => (
+                      <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: 'auto' }}
+                          checked={highlightsFields.includes(f.api_name)}
+                          onChange={(e) =>
+                            setHighlightsFields((prev) =>
+                              e.target.checked
+                                ? prev.length < 6
+                                  ? [...prev, f.api_name]
+                                  : prev
+                                : prev.filter((x) => x !== f.api_name)
+                            )
+                          }
+                        />
+                        {f.label}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="actions" style={{ flexWrap: 'wrap' }}>
+                    {(['EDIT', 'CLONE', 'SUBMIT_APPROVAL', 'RUN_WORKFLOW', 'ARCHIVE'] as PageQuickActionKey[]).map(
+                      (qa) => (
+                        <label key={qa} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: 'auto' }}
+                            checked={quickActions.includes(qa)}
+                            onChange={(e) =>
+                              setQuickActions((prev) =>
+                                e.target.checked ? [...prev, qa] : prev.filter((x) => x !== qa)
+                              )
+                            }
+                          />
+                          {qa}
+                        </label>
+                      )
+                    )}
+                  </div>
+                </div>
 
                 <div className="panel">
                   <h4>Profile Assignments</h4>

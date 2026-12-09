@@ -24,6 +24,7 @@ export interface VerifiedTenantContext {
   allowedOrganizations: string[];
   allowedBranches: string[];
   allowedWarehouses: string[];
+  executionPrincipal?: 'HUMAN_SESSION' | 'WORKER_DELEGATED';
 }
 
 export interface ScopeEnforcementOptions {
@@ -47,6 +48,8 @@ export type TenantEndpointPolicy =
       requiredPermission: string;
       write: boolean;
       admin: false;
+      nonInteractiveWorker?: boolean;
+      eventCreatedAt?: string | null;
     } & ScopeEnforcementOptions)
   | ({
       category: 'CORE_ADMIN';
@@ -157,6 +160,11 @@ export async function verifyTenantContext(
   }
 
   // Enforce tenant-scoped session revocation (isolates revocation for multi-tenant users & preserves other workspaces)
+  const isWorkerDelegated = policy.category === 'CORE_TENANT' && policy.nonInteractiveWorker === true;
+  if (isWorkerDelegated && (policy.admin || identity.aal !== 'aal1')) {
+    throw new ForbiddenException('Worker execution identity cannot elevate privileges or claim MFA');
+  }
+
   const revRows = (
     await client.query<{ revoked_session_id: string | null; revoked_before: string }>(
       `SELECT revoked_session_id, revoked_before
@@ -168,22 +176,36 @@ export async function verifyTenantContext(
     )
   ).rows;
   if (revRows.length > 0) {
-    const sessTs = identity.sessionCreatedAt ? Date.parse(identity.sessionCreatedAt) : NaN;
-    const isRevokedForTenant = revRows.some((r) => {
-      if (r.revoked_session_id && identity.sessionId) {
-        return r.revoked_session_id === identity.sessionId;
+    if (isWorkerDelegated) {
+      const eventTs = policy.eventCreatedAt ? Date.parse(policy.eventCreatedAt) : Date.now();
+      const revokedTenantWide = revRows.some((r) => {
+        if (!r.revoked_session_id && Number.isFinite(eventTs)) {
+          return eventTs <= Date.parse(r.revoked_before);
+        }
+        return false;
+      });
+      if (revokedTenantWide) {
+        throw new UnauthorizedException('Execution authority revoked for this tenant workspace');
       }
-      if (!r.revoked_session_id && Number.isFinite(sessTs)) {
-        return sessTs <= Date.parse(r.revoked_before);
+    } else {
+      const sessTs = identity.sessionCreatedAt ? Date.parse(identity.sessionCreatedAt) : NaN;
+      const isRevokedForTenant = revRows.some((r) => {
+        if (r.revoked_session_id && identity.sessionId) {
+          return r.revoked_session_id === identity.sessionId;
+        }
+        if (!r.revoked_session_id && Number.isFinite(sessTs)) {
+          return sessTs <= Date.parse(r.revoked_before);
+        }
+        return false;
+      });
+      if (isRevokedForTenant) {
+        throw new UnauthorizedException('Session has been revoked for this tenant workspace');
       }
-      return false;
-    });
-    if (isRevokedForTenant) {
-      throw new UnauthorizedException('Session has been revoked for this tenant workspace');
     }
   }
 
-  // Enforce stored tenant system security policies (session timeout & mandatory MFA)
+  // Enforce stored tenant system security policies (session timeout & mandatory MFA apply to human interactive sessions;
+  // authorized non-interactive worker execution is bound explicitly without fabricating synthetic aal2 MFA)
   const sysSec = (
     await client.query<{ session_timeout_minutes: number; mfa_required_for_all: boolean }>(
       `SELECT session_timeout_minutes, mfa_required_for_all
@@ -192,7 +214,7 @@ export async function verifyTenantContext(
       [tenantId]
     )
   ).rows[0];
-  if (sysSec) {
+  if (sysSec && !isWorkerDelegated) {
     const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
     if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
       const activityMs = Date.parse(activityIso);
@@ -559,6 +581,40 @@ export async function verifyTenantContext(
     allowedModules: row.allowed_modules ?? [],
     allowedOrganizations,
     allowedBranches,
-    allowedWarehouses
+    allowedWarehouses,
+    executionPrincipal: isWorkerDelegated ? 'WORKER_DELEGATED' : 'HUMAN_SESSION'
   };
+}
+
+/**
+ * Authorizes a non-interactive background worker execution strictly as `WORKER_DELEGATED` (never synthetic aal2).
+ * Re-evaluates active user, tenant status, membership, subscription lifecycle, license, permissions & scopes live.
+ */
+export async function verifyWorkerExecutionContext(
+  client: PoolClient,
+  params: {
+    actorUserId: string;
+    email?: string;
+    tenantId: string;
+    write?: boolean;
+    eventCreatedAt?: string | null;
+  }
+): Promise<VerifiedTenantContext> {
+  return verifyTenantContext(
+    client,
+    {
+      id: params.actorUserId,
+      email: params.email ?? 'worker-delegated',
+      aal: 'aal1'
+    },
+    params.tenantId,
+    {
+      category: 'CORE_TENANT',
+      requiredPermission: 'core.context.read',
+      write: params.write ?? true,
+      admin: false,
+      nonInteractiveWorker: true,
+      eventCreatedAt: params.eventCreatedAt ?? null
+    }
+  );
 }

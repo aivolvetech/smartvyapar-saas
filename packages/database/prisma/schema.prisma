@@ -61,6 +61,8 @@ model Tenant {
   approvalRequests       ApprovalRequest[]
   workflowTasks          WorkflowTask[]
   inAppNotifications     InAppNotification[]
+  businessApplications   BusinessApplication[]
+  dashboards             DashboardDefinition[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -473,6 +475,7 @@ model TenantMembership {
   warehouseAssignments UserWarehouseAssignment[]
   permissionSets       PermissionSetAssignment[]
   accessAssignment     UserAccessAssignment?
+  workspacePreference  WorkspacePreference?
 
   @@id([tenantId, userId])
   @@index([userId, tenantId])
@@ -809,6 +812,11 @@ model CompanyProfile {
   timezone            String   @default("Asia/Kolkata")
   locale              String   @default("en-IN")
   currencyCode        String   @default("INR") @map("currency_code") @db.Char(3)
+  appDisplayName      String?  @map("app_display_name")
+  primaryColor        String   @default("#0f766e") @map("primary_color")
+  defaultTheme        String   @default("light") @map("default_theme")
+  defaultDensity      String   @default("comfortable") @map("default_density")
+  defaultDashboardId  String?  @map("default_dashboard_id") @db.Uuid
   updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant              Tenant   @relation(fields: [tenantId], references: [id])
 
@@ -961,6 +969,8 @@ model PageLayoutDefinition {
   sectionsJson           Json                    @default("[]") @map("sections_json")
   relatedSectionsJson    Json                    @default("[]") @map("related_sections_json")
   profileAssignmentsJson Json                    @default("{}") @map("profile_assignments_json")
+  highlightsFieldsJson   Json                    @default("[]") @map("highlights_fields_json")
+  quickActionsJson       Json                    @default("[\"EDIT\",\"SUBMIT_APPROVAL\",\"ARCHIVE\"]") @map("quick_actions_json")
   publishedVersion       Int                     @default(0) @map("published_version")
   createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
@@ -1232,6 +1242,8 @@ model WorkflowDefinition {
   publishedVersion    Int                    @default(0) @map("published_version")
   scheduleCron        String?                @map("schedule_cron")
   nextRunAt           DateTime?              @map("next_run_at") @db.Timestamptz(6)
+  scheduleLockUntil   DateTime?              @map("schedule_lock_until") @db.Timestamptz(6)
+  scheduleLockedBy    String?                @map("schedule_locked_by")
   dateFieldApiName    String?                @map("date_field_api_name")
   dateOffsetDays      Int                    @default(0) @map("date_offset_days")
   maxDepth            Int                    @default(3) @map("max_depth")
@@ -1269,11 +1281,13 @@ model WorkflowVersion {
 model AutomationOutbox {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId       String    @map("tenant_id") @db.Uuid
-  idempotencyKey String    @map("idempotency_key")
-  eventType      String    @map("event_type")
-  objectId       String?   @map("object_id") @db.Uuid
-  recordId       String?   @map("record_id") @db.Uuid
-  actorUserId    String    @map("actor_user_id") @db.Uuid
+  idempotencyKey       String    @map("idempotency_key")
+  eventType            String    @map("event_type")
+  objectId             String?   @map("object_id") @db.Uuid
+  recordId             String?   @map("record_id") @db.Uuid
+  targetWorkflowId     String?   @map("target_workflow_id") @db.Uuid
+  targetVersionNumber  Int?      @map("target_version_number")
+  actorUserId          String    @map("actor_user_id") @db.Uuid
   depth          Int       @default(0)
   correlationId  String    @map("correlation_id")
   payloadJson    Json      @default("{}") @map("payload_json")
@@ -1466,5 +1480,84 @@ model InAppNotification {
 
   @@unique([tenantId, id])
   @@map("in_app_notification")
+  @@schema("sv_data")
+}
+
+// ==========================================
+// 6. M09 Application & Workspace Customization (sv_data)
+// ==========================================
+
+model BusinessApplication {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String   @map("tenant_id") @db.Uuid
+  apiName             String   @map("api_name")
+  name                String
+  description         String   @default("")
+  iconKey             String   @default("briefcase") @map("icon_key")
+  defaultRoute        String   @default("dashboard") @map("default_route")
+  sortOrder           Int      @default(100) @map("sort_order")
+  active              Boolean  @default(false)
+  status              String   @default("DRAFT")
+  publishedVersion    Int      @default(0) @map("published_version")
+  navItemsJson        Json     @default("[]") @map("nav_items_json")
+  allowedProfileIds   String[] @default([]) @map("allowed_profile_ids") @db.Uuid
+  publishedConfigJson Json?    @map("published_config_json")
+  createdBy           String   @map("created_by") @db.Uuid
+  updatedBy           String   @map("updated_by") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant              Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, apiName])
+  @@unique([tenantId, id])
+  @@map("business_application")
+  @@schema("sv_data")
+}
+
+model DashboardDefinition {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  apiName              String   @map("api_name")
+  name                 String
+  description          String   @default("")
+  visibility           String   @default("PERSONAL")
+  ownerUserId          String   @map("owner_user_id") @db.Uuid
+  allowedProfileIds    String[] @default([]) @map("allowed_profile_ids") @db.Uuid
+  status               String   @default("DRAFT")
+  publishedVersion     Int      @default(0) @map("published_version")
+  widgetsJson          Json     @default("[]") @map("widgets_json")
+  publishedWidgetsJson Json?    @map("published_widgets_json")
+  defaultFiltersJson   Json     @default("{}") @map("default_filters_json")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant               Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, apiName])
+  @@unique([tenantId, id])
+  @@map("dashboard_definition")
+  @@schema("sv_data")
+}
+
+model WorkspacePreference {
+  tenantId           String           @map("tenant_id") @db.Uuid
+  userId             String           @map("user_id") @db.Uuid
+  defaultAppId       String?          @map("default_app_id") @db.Uuid
+  defaultDashboardId String?          @map("default_dashboard_id") @db.Uuid
+  favouriteAppIds    String[]         @default([]) @map("favourite_app_ids") @db.Uuid
+  favouriteRoutes    Json             @default("[]") @map("favourite_routes")
+  recentRoutes       Json             @default("[]") @map("recent_routes")
+  recentRecords      Json             @default("[]") @map("recent_records")
+  recentSearches     Json             @default("[]") @map("recent_searches")
+  savedNavJson       Json             @default("{}") @map("saved_nav_json")
+  openTabsJson       Json             @default("[]") @map("open_tabs_json")
+  tableColumnsJson   Json             @default("{}") @map("table_columns_json")
+  theme              String           @default("light")
+  density            String           @default("comfortable")
+  uiMode             String           @default("MODERN") @map("ui_mode")
+  updatedAt          DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  membership         TenantMembership @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Cascade)
+
+  @@id([tenantId, userId])
+  @@map("workspace_preference")
   @@schema("sv_data")
 }

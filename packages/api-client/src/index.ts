@@ -1,10 +1,12 @@
 import type {
+  AppNavItemDto,
   ApprovalActionConfigDto,
   ApprovalProcessDto,
   ApprovalProcessStepConfigDto,
   ApprovalRequestDto,
   ApprovalStepInstanceDto,
   AuditLogDto,
+  BusinessApplicationDto,
   InAppNotificationDto,
   WorkflowDefinitionDto,
   WorkflowExecutionDto,
@@ -21,6 +23,9 @@ import type {
   CustomObjectPermissionDto,
   CustomObjectVersionDto,
   CustomTabDto,
+  DashboardDefinitionDto,
+  DashboardExecutionResultDto,
+  DashboardWidgetDto,
   DynamicObjectRuntimeBundleDto,
   DynamicRecordDto,
   DynamicRecordHistoryDto,
@@ -39,6 +44,7 @@ import type {
   PageLayoutDto,
   PageLayoutSectionDto,
   PageLayoutVersionDto,
+  PageQuickActionKey,
   PermissionSetDetailDto,
   PermissionSetDto,
   PlatformDashboardDto,
@@ -56,6 +62,7 @@ import type {
   SystemSettingsDto,
   TabIconKey,
   TenantAuthEventDto,
+  TenantBrandingDto,
   TenantContext,
   TenantLifecycleStatus,
   TenantQuotaDto,
@@ -66,12 +73,17 @@ import type {
   TenantUserDetailDto,
   TenantUserDto,
   UiMode,
+  UniversalSearchGroupResultDto,
   UpdateFeatureRequest,
   UpdateLicenseRequest,
   UpgradeRequestDto,
   ValidationRuleDto,
   ValidationRuleNode,
-  WarehouseDto
+  WarehouseDto,
+  WorkspaceDensity,
+  WorkspacePreferenceDto,
+  WorkspaceTabDescriptorDto,
+  WorkspaceTheme
 } from '@sv/shared-types';
 
 export interface ApiClientConfig {
@@ -99,7 +111,7 @@ export function createApiClient(config: ApiClientConfig) {
 
     if (requireAuth) {
       const token = await config.getAccessToken();
-      if (token && token !== 'cookie-session') {
+      if (token && token !== 'cookie-session' && token.split('.').length === 3) {
         headers['Authorization'] = `Bearer ${token}`;
       }
     }
@@ -741,6 +753,8 @@ export function createApiClient(config: ApiClientConfig) {
         sections: PageLayoutSectionDto[];
         relatedSections?: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
         profileAssignments?: Record<string, boolean>;
+        highlightsFields?: string[];
+        quickActions?: PageQuickActionKey[];
       }
     ) =>
       request<PageLayoutDto>(
@@ -758,6 +772,8 @@ export function createApiClient(config: ApiClientConfig) {
         sections?: PageLayoutSectionDto[];
         relatedSections?: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
         profileAssignments?: Record<string, boolean>;
+        highlightsFields?: string[];
+        quickActions?: PageQuickActionKey[];
       }
     ) =>
       request<PageLayoutDto>(
@@ -1249,6 +1265,193 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/automation/users/${encodeURIComponent(userId)}/manager`,
         'PATCH',
         { managerUserId }
+      ),
+
+    // ---------------- M09 Application & Workspace Customization ----------------
+
+    listWorkspaceApps: (tenantId: string, includeDrafts = false) =>
+      request<BusinessApplicationDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps${includeDrafts ? '?includeDrafts=true' : ''}`
+      ),
+    seedStarterApps: (tenantId: string) =>
+      request<BusinessApplicationDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps/seed-starter`,
+        'POST',
+        {}
+      ),
+    createWorkspaceApp: (
+      tenantId: string,
+      payload: {
+        apiName: string;
+        name: string;
+        description?: string;
+        iconKey?: TabIconKey;
+        defaultRoute?: string;
+        sortOrder?: number;
+        navItems: AppNavItemDto[];
+        allowedProfileIds?: string[];
+      }
+    ) =>
+      request<BusinessApplicationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps`,
+        'POST',
+        payload
+      ),
+    updateWorkspaceApp: (
+      tenantId: string,
+      appId: string,
+      payload: {
+        name?: string;
+        description?: string;
+        iconKey?: TabIconKey;
+        defaultRoute?: string;
+        sortOrder?: number;
+        navItems?: AppNavItemDto[];
+        allowedProfileIds?: string[];
+        active?: boolean;
+      }
+    ) =>
+      request<BusinessApplicationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps/${encodeURIComponent(appId)}`,
+        'PATCH',
+        payload
+      ),
+    publishWorkspaceApp: (tenantId: string, appId: string, activate = true) =>
+      request<BusinessApplicationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps/${encodeURIComponent(appId)}/publish`,
+        'POST',
+        { activate }
+      ),
+    cloneWorkspaceApp: (tenantId: string, appId: string, payload: { apiName: string; name: string }) =>
+      request<BusinessApplicationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/apps/${encodeURIComponent(appId)}/clone`,
+        'POST',
+        payload
+      ),
+    listDashboards: (tenantId: string) =>
+      request<DashboardDefinitionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/dashboards`
+      ),
+    createDashboard: (
+      tenantId: string,
+      payload: {
+        apiName: string;
+        name: string;
+        description?: string;
+        visibility?: 'PERSONAL' | 'SHARED';
+        allowedProfileIds?: string[];
+        widgets: DashboardWidgetDto[];
+        defaultFilters?: Record<string, unknown>;
+      }
+    ) =>
+      request<DashboardDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/dashboards`,
+        'POST',
+        payload
+      ),
+    updateDashboard: (
+      tenantId: string,
+      dashboardId: string,
+      payload: {
+        name?: string;
+        description?: string;
+        allowedProfileIds?: string[];
+        widgets?: DashboardWidgetDto[];
+        defaultFilters?: Record<string, unknown>;
+      }
+    ) =>
+      request<DashboardDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/dashboards/${encodeURIComponent(dashboardId)}`,
+        'PATCH',
+        payload
+      ),
+    publishDashboard: (tenantId: string, dashboardId: string) =>
+      request<DashboardDefinitionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/dashboards/${encodeURIComponent(dashboardId)}/publish`,
+        'POST',
+        {}
+      ),
+    executeDashboard: (
+      tenantId: string,
+      dashboardId: string,
+      payload?: { previewDraft?: boolean; organizationId?: string | null; branchId?: string | null }
+    ) =>
+      request<DashboardExecutionResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/dashboards/${encodeURIComponent(dashboardId)}/execute`,
+        'POST',
+        payload ?? {}
+      ),
+    universalSearch: (tenantId: string, q: string, limit = 6) =>
+      request<UniversalSearchGroupResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
+      ),
+    getTenantBranding: (tenantId: string) =>
+      request<TenantBrandingDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/branding`
+      ),
+    updateTenantBranding: (
+      tenantId: string,
+      payload: {
+        appDisplayName?: string | null;
+        logoUrl?: string | null;
+        primaryColor?: string;
+        defaultTheme?: WorkspaceTheme;
+        defaultDensity?: WorkspaceDensity;
+        defaultDashboardId?: string | null;
+      }
+    ) =>
+      request<TenantBrandingDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/branding`,
+        'PUT',
+        payload
+      ),
+    getWorkspacePreferences: (tenantId: string) =>
+      request<WorkspacePreferenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/preferences`
+      ),
+    updateWorkspacePreferences: (
+      tenantId: string,
+      payload: Partial<{
+        defaultAppId: string | null;
+        defaultDashboardId: string | null;
+        favouriteAppIds: string[];
+        favouriteRoutes: string[];
+        recentRoutes: string[];
+        recentRecords: Array<{ objectApiName: string; recordId: string; title: string; visitedAt: string }>;
+        recentSearches: string[];
+        savedNavJson: { collapsedGroups?: string[]; sidebarCollapsed?: boolean };
+        openTabsJson: WorkspaceTabDescriptorDto[];
+        tableColumnsJson: Record<string, string[]>;
+        theme: WorkspaceTheme;
+        density: WorkspaceDensity;
+        uiMode: UiMode;
+      }>
+    ) =>
+      request<WorkspacePreferenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/preferences`,
+        'PATCH',
+        payload
+      ),
+    resetWorkspacePreferences: (tenantId: string) =>
+      request<WorkspacePreferenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/preferences/reset`,
+        'POST',
+        {}
+      ),
+    getRecordInsights: (tenantId: string, objectApiName: string, recordId: string) =>
+      request<{
+        relatedLists: Array<{
+          objectApiName: string;
+          objectLabel: string;
+          lookupFieldApiName: string;
+          lookupFieldLabel: string;
+          records: Array<{ id: string; record_number: string | null; name: string; updated_at: string }>;
+        }>;
+        approvals: ApprovalRequestDto[];
+        tasks: WorkflowTaskDto[];
+        executions: WorkflowExecutionDto[];
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/workspace/records/${encodeURIComponent(objectApiName)}/${encodeURIComponent(recordId)}/insights`
       )
   };
 }

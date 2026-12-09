@@ -36,6 +36,10 @@ export async function withTransaction<T>(
 ): Promise<T> {
   const client = await pool.connect();
   let broken = false;
+  const onClientError = () => {
+    broken = true;
+  };
+  client.on('error', onClientError);
   try {
     await client.query('BEGIN');
     const result = await work(client);
@@ -49,6 +53,7 @@ export async function withTransaction<T>(
     }
     throw error;
   } finally {
+    client.off('error', onClientError);
     client.release(broken);
   }
 }

@@ -15,10 +15,29 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.useGlobalFilters(new AllExceptionsFilter());
 
+  // Enforce strict origin CORS BEFORE Better Auth handler so cross-origin auth & preflight OPTIONS work cleanly.
+  const expressApp = app.getHttpAdapter().getInstance();
+  const allowedOrigins = new Set([env.CLIENT_WEB_ORIGIN, env.PLATFORM_ADMIN_ORIGIN]);
+  expressApp.use((req: Request, res: Response, next: NextFunction) => {
+    const reqOrigin = req.headers.origin;
+    if (reqOrigin && allowedOrigins.has(reqOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,PATCH,POST,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-SV-Client-Channel');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Mount Better Auth BEFORE express.json() as required by better-auth/node
   const betterAuthBundle = createBetterAuthInstance(env);
   if (betterAuthBundle) {
-    app.getHttpAdapter().getInstance().all('/api/auth/*splat', toNodeHandler(betterAuthBundle.auth));
+    expressApp.all('/api/auth/*splat', toNodeHandler(betterAuthBundle.auth));
   }
 
   app.use(express.json({ limit: '1mb' }));

@@ -916,9 +916,14 @@ export class AutomationController {
 
   @Post('worker/sweep')
   @ApiOperation({ summary: 'Run one immediate persistent sv_worker_api queue & schedule sweep (Admin + MFA)' })
-  async runWorkerSweep(@Req() req: Request, @Param('id') rawId: string) {
+  async runWorkerSweep(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query('limit') rawLimit?: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
+    const batchLimit = rawLimit ? Math.min(Math.max(Number(rawLimit) || 25, 1), 50) : 25;
     await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
@@ -928,7 +933,7 @@ export class AutomationController {
         declaredChannel: extractDeclaredChannel(req)
       });
     });
-    return this.worker.processOnce(25);
+    return this.worker.processOnce(batchLimit);
   }
 
   // Approval Process Definitions

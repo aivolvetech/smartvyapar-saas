@@ -1,10 +1,17 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 08 — Workflow, Automation & Approval Engine & M07 Phase 0 Corrections (`v0.1.0`)
-- **Date**: 2026-12-09
+- **Milestone**: 09 — Application & Workspace Customization & M08 Phase 0 Closure (`v0.1.0`)
+- **Date**: 2026-12-10
 
-## Implemented Functionality (M01 – M08)
+## Implemented Functionality (M01 – M09)
+- **M09 Application & Workspace Customization & M08 Phase 0 Closure (`024`)**:
+  - **Phase 0 M08 Closure**: Replaced synthetic MFA `aal2` derivation in `AutomationWorkerService` with explicit `verifyWorkerExecutionContext()` (`WORKER_DELEGATED`, `aal: 'aal1'`, `admin: false`, non-interactive re-evaluation); added recoverable 60s `schedule_lock_until` / `schedule_locked_by` leasing (`claim_due_scheduled_workflows`, `complete_scheduled_workflow_enqueue`) so `next_run_at` advances only after outbox commit; bound scheduled/date-based dispatches via `target_workflow_id` & `target_version_number`; resolved `DATE_BASED` triggers in `company_profile.timezone` using cursor pagination (`LIMIT 50`).
+  - **Database Schema & RLS (`024_m09_workspace_and_m08_closure.sql`)**: Added `FORCE ROW LEVEL SECURITY` tables `sv_data.business_application`, `sv_data.dashboard_definition`, and `sv_data.workspace_preference`; extended `page_layout_definition` (`highlights_fields_json`, `quick_actions_json`) and `company_profile` (`app_display_name`, `primary_color`, `default_theme`, `default_density`, `default_dashboard_id`); seeded `admin.apps`; granted read-only `worker_company_profile_read` on `company_profile` to `sv_worker_api`.
+  - **Backend Workspace & Auth Transport Hardening (`@sv/api`, `@sv/auth-client`, `@sv/api-client`, `@sv/database`)**: Built `WorkspaceService` and `WorkspaceController` (`/v1/tenants/:id/workspace/*` for apps, dashboards & live widget execution, FLS-safe Universal Search, XSS-hardened branding, user preferences & reset, and FLS-filtered record insights); added pre-Better-Auth Express CORS middleware in `apps/api/src/main.ts`, cookie-session handling in `@sv/auth-client` / `@sv/api-client`, and checked-out client error safety in `@sv/database`.
+  - **Client Portal Workspace UI (`apps/client-web`, `@sv/ui`)**: Built `ApplicationManagerPanel`, `DashboardBuilderPanel` (SVG Bar/Line/Pie/KPI/Table widgets), `BrandingPersonalizationPanel`, and `UniversalSearchModal` (`Alt+K`); upgraded `RdmsWorkspace`, `DynamicObjectWorkspace`, `PageLayoutBuilderPanel`, and `@sv/ui` (`RecordViews.tsx`, `styles.css`) with App Switcher navigation, stateful multi-tab workspace (pin, drag reorder, unsaved-edits guard, `Close Others`/`Close All`), Classic/Modern + Dark/Light/Compact modes, record highlights & insights, and responsive tablet/mobile layouts.
+  - **Verification**: Executed `npm run security:secrets` (`0` findings), `npm audit --omit=dev --audit-level=high` (`0` vulnerabilities), `npm run lint` (`0` errors, `0` warnings), monorepo `build` & `typecheck` (all 9 workspaces), `prisma validate`, **76/76 unit tests**, **20/20 live Neon PostgreSQL & API E2E tests**, and isolated Playwright Chromium browser acceptance (`tests/m09-browser-acceptance.mjs` across 6 E2E flows + desktop/tablet/mobile screenshots).
+- **M08 Workflow, Automation & Approval Engine & M07 Phase 0 Corrections (`019`–`023`)**:
 - **M08 Workflow, Automation & Approval Engine & M07 Phase 0 Corrections (`019`–`023`)**:
   - **Phase 0 M07 Corrections (`DynamicRecordsService`)**: Fixed PostgreSQL `08P01` parameter mismatch in custom-field `ORDER BY`/count queries, enforced parent-child `organization -> branch -> warehouse` hierarchy validation + strict unassigned-`NULL` scope isolation for scoped non-admins across list, detail, create, update, archive, restore, and `LOOKUP` operations, and added `RecordMutationEventHook` transactional outbox capture.
   - **Database Schema & Durable Worker Security (`019`–`023`)**: Added 10 `FORCE RLS` M08 tables (`workflow_definition`, `workflow_version`, `automation_outbox`, `workflow_execution`, `workflow_execution_step`, `approval_process_definition`, `approval_request`, `approval_step_instance`, `workflow_task`, `in_app_notification`); granted least-privilege tenant-scoped `FORCE RLS` & function `EXECUTE` for `sv_worker_api` (`claim_due_automation_jobs`, `claim_due_scheduled_workflows`, `is_active_tenant_member`, `resolve_role_approver_user_id`) WITHOUT `BYPASSRLS`; enabled monthly billing-period atomic quota enforcement for `automation_executions` in `sv_control.consume_tenant_quota()`; seeded `admin.automation`; added `max_automation_executions` on `subscription_plan` and `manager_user_id` on `user_access_assignment`; and preserved `017` `update_tenant_member_role` (`022`) and `018` `accept_tenant_invitation` (`023`) guards alongside M08 admin grants.
@@ -30,6 +37,6 @@
 3. **Zero-Trust Declarative Expressions**: Validation rules and workflow conditions use validated JSON ASTs evaluated deterministically in Node without `eval`, dynamic SQL, or tenant DDL.
 4. **Fail-Closed External Messaging**: Email, SMS, and WhatsApp nodes remain disabled until real configured provider adapters are integrated; unconfigured stubs cannot be published or falsely report delivery.
 
-## Planned (Next: Milestone 09+)
+## Planned (Next: Milestone 10+)
 - ERP/RDMS business modules (Sales Orders/Invoices, Purchases, Inventory/Warehouse stock movements, GST Accounting, POS), formula/roll-up summary/master-detail fields, billing automation & real payment gateway integration, real Email/SMS/WhatsApp notification providers, and runtime metering for remaining reserved quotas (`api_requests`, `file_storage_mb`).
 - Full external OWASP ASVS Level 2 penetration test and production deployment approval.

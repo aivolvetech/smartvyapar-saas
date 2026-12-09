@@ -492,6 +492,11 @@ export interface CompanyProfileDto {
   timezone: string;
   locale: string;
   currency_code: string;
+  app_display_name: string | null;
+  primary_color: string;
+  default_theme: 'light' | 'dark';
+  default_density: 'comfortable' | 'compact';
+  default_dashboard_id: string | null;
   updated_at: string;
 }
 
@@ -735,6 +740,8 @@ export interface PageLayoutSectionDto {
   }>;
 }
 
+export type PageQuickActionKey = 'EDIT' | 'CLONE' | 'SUBMIT_APPROVAL' | 'RUN_WORKFLOW' | 'ARCHIVE';
+
 export interface PageLayoutDto {
   id: string;
   tenant_id: string;
@@ -746,6 +753,8 @@ export interface PageLayoutDto {
   sections_json: PageLayoutSectionDto[];
   related_sections_json: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
   profile_assignments_json: Record<string, boolean>;
+  highlights_fields_json?: string[];
+  quick_actions_json?: PageQuickActionKey[];
   published_version: number;
   created_at: string;
   updated_at: string;
@@ -1131,4 +1140,160 @@ export interface InAppNotificationDto {
   link_record_id: string | null;
   read_at: string | null;
   created_at: string;
+}
+
+// ==========================================
+// M09 Application & Workspace Customization Contracts
+// ==========================================
+
+export type WorkspaceDensity = 'comfortable' | 'compact';
+export type WorkspaceTheme = 'light' | 'dark';
+
+export interface AppNavItemDto {
+  id: string;
+  kind: 'STANDARD' | 'CUSTOM_OBJECT' | 'DASHBOARD' | 'APPROVALS' | 'SETUP';
+  route: string;
+  label: string;
+  objectApiName?: string;
+  dashboardId?: string;
+}
+
+export interface BusinessApplicationDto {
+  id: string;
+  tenant_id: string;
+  api_name: string;
+  name: string;
+  description: string;
+  icon_key: TabIconKey;
+  default_route: string;
+  sort_order: number;
+  active: boolean;
+  status: MetadataLifecycleStatus;
+  published_version: number;
+  nav_items_json: AppNavItemDto[];
+  allowed_profile_ids: string[];
+  published_config_json: {
+    name: string;
+    description: string;
+    iconKey: TabIconKey;
+    defaultRoute: string;
+    navItems: AppNavItemDto[];
+    allowedProfileIds: string[];
+  } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DashboardWidgetType =
+  | 'KPI'
+  | 'TABLE'
+  | 'BAR'
+  | 'LINE'
+  | 'PIE'
+  | 'RECENT_RECORDS'
+  | 'PENDING_APPROVALS'
+  | 'ASSIGNED_TASKS'
+  | 'WORKFLOW_SUMMARY';
+
+export interface DashboardWidgetDto {
+  id: string;
+  type: DashboardWidgetType;
+  title: string;
+  colSpan: 1 | 2 | 3;
+  objectApiName?: string;
+  metric?: 'COUNT' | 'SUM' | 'AVG';
+  valueField?: string;
+  groupByField?: string;
+  filters?: ListViewFilterDto[];
+  limit?: number;
+}
+
+export interface DashboardDefinitionDto {
+  id: string;
+  tenant_id: string;
+  api_name: string;
+  name: string;
+  description: string;
+  visibility: 'PERSONAL' | 'SHARED';
+  owner_user_id: string;
+  allowed_profile_ids: string[];
+  status: MetadataLifecycleStatus;
+  published_version: number;
+  widgets_json: DashboardWidgetDto[];
+  published_widgets_json: DashboardWidgetDto[] | null;
+  default_filters_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DashboardWidgetResultDto {
+  widgetId: string;
+  type: DashboardWidgetType;
+  title: string;
+  allowed: boolean;
+  denialReason?: string;
+  kpiValue?: number | string;
+  kpiLabel?: string;
+  series?: Array<{ label: string; value: number }>;
+  rows?: Array<Record<string, unknown>>;
+}
+
+export interface DashboardExecutionResultDto {
+  dashboardId: string;
+  name: string;
+  executedAt: string;
+  widgets: DashboardWidgetResultDto[];
+}
+
+export interface WorkspaceTabDescriptorDto {
+  id: string;
+  kind: 'MODULE' | 'CUSTOM_OBJECT' | 'RECORD' | 'DASHBOARD' | 'APPROVALS' | 'SETUP';
+  route: string;
+  title: string;
+  objectApiName?: string;
+  recordId?: string;
+  pinned?: boolean;
+}
+
+export interface WorkspacePreferenceDto {
+  tenant_id: string;
+  user_id: string;
+  default_app_id: string | null;
+  default_dashboard_id: string | null;
+  favourite_app_ids: string[];
+  favourite_routes: string[];
+  recent_routes: string[];
+  recent_records: Array<{ objectApiName: string; recordId: string; title: string; visitedAt: string }>;
+  recent_searches: string[];
+  saved_nav_json: { collapsedGroups?: string[]; sidebarCollapsed?: boolean };
+  open_tabs_json: WorkspaceTabDescriptorDto[];
+  table_columns_json: Record<string, string[]>;
+  theme: WorkspaceTheme;
+  density: WorkspaceDensity;
+  ui_mode: UiMode;
+  updated_at: string;
+}
+
+export interface TenantBrandingDto {
+  tenant_id: string;
+  legal_name: string;
+  display_name: string;
+  app_display_name: string | null;
+  logo_url: string | null;
+  primary_color: string;
+  default_theme: WorkspaceTheme;
+  default_density: WorkspaceDensity;
+  default_dashboard_id: string | null;
+  product_name: string;
+  company_attribution: string;
+}
+
+export interface UniversalSearchGroupResultDto {
+  apps: Array<{ id: string; name: string; description: string; defaultRoute: string }>;
+  navItems: Array<{ route: string; label: string; category: string }>;
+  objects: Array<{ id: string; apiName: string; label: string }>;
+  records: Array<{ objectApiName: string; objectLabel: string; recordId: string; title: string; subtitle: string }>;
+  tasks: Array<{ id: string; title: string; status: string; priority: string; objectApiName: string | null; recordId: string | null }>;
+  approvals: Array<{ id: string; summary: string; status: string; objectApiName: string | null; recordId: string }>;
+  setupSettings: Array<{ sectionId: string; title: string; summary: string }>;
 }
