@@ -512,3 +512,11 @@ export function canAllocateQuota(usedCount: number, limitValue: number, delta = 
   }
   return usedCount + delta <= limitValue;
 }
+
+export {
+  validateRuleExpressionAst,
+  evaluateRuleExpressionAst,
+  validateAndNormalizeFieldValue,
+  type AstValidationResult,
+  type FieldValidationResult
+} from './customization.js';

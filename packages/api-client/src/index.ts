@@ -2,16 +2,30 @@ import type {
   AuditLogDto,
   BranchDto,
   CompanyProfileDto,
+  CustomFieldDto,
+  CustomFieldType,
+  CustomObjectDto,
+  CustomObjectPermissionDto,
+  CustomObjectVersionDto,
+  CustomTabDto,
+  DynamicObjectRuntimeBundleDto,
+  DynamicRecordDto,
+  DynamicRecordHistoryDto,
   EffectiveAccessReportDto,
   FeatureCatalogDto,
   HealthResponse,
   InvitationDto,
   LicenseHistoryDto,
   LicenseTypeDto,
+  ListViewDto,
+  ListViewFilterDto,
   NumberSequenceDto,
   OnboardingRequestDto,
   OrganizationDto,
   OrganizationSettingsDto,
+  PageLayoutDto,
+  PageLayoutSectionDto,
+  PageLayoutVersionDto,
   PermissionSetDetailDto,
   PermissionSetDto,
   PlatformDashboardDto,
@@ -21,11 +35,13 @@ import type {
   PlatformTenantSummary,
   ProfileDetailDto,
   ProfileDto,
+  RecordTypeDto,
   RoleDto,
   RoleTreeNodeDto,
   SalesAccessProbeResponse,
   SubscriptionPlanDto,
   SystemSettingsDto,
+  TabIconKey,
   TenantAuthEventDto,
   TenantContext,
   TenantLifecycleStatus,
@@ -40,6 +56,8 @@ import type {
   UpdateFeatureRequest,
   UpdateLicenseRequest,
   UpgradeRequestDto,
+  ValidationRuleDto,
+  ValidationRuleNode,
   WarehouseDto
 } from '@sv/shared-types';
 
@@ -563,6 +581,415 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/security/audit-logs${category ? `?category=${encodeURIComponent(category)}` : ''}`
       ),
     listTenantLicenseHistory: (tenantId: string) =>
-      request<LicenseHistoryDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/license-history`)
+      request<LicenseHistoryDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/license-history`),
+    listCustomObjects: (tenantId: string) =>
+      request<CustomObjectDto[]>(`/tenants/${encodeURIComponent(tenantId)}/customization/objects`),
+    syncStandardObjects: (tenantId: string) =>
+      request<CustomObjectDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/sync-standard`,
+        'POST'
+      ),
+    createCustomObject: (
+      tenantId: string,
+      payload: {
+        apiName: string;
+        singularLabel: string;
+        pluralLabel: string;
+        description?: string;
+        helpText?: string;
+        recordNameLabel?: string;
+        recordNameType?: 'TEXT' | 'AUTO_NUMBER';
+        autoNumberFormat?: string;
+      }
+    ) => request<CustomObjectDto>(`/tenants/${encodeURIComponent(tenantId)}/customization/objects`, 'POST', payload),
+    updateCustomObject: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        apiName?: string;
+        singularLabel?: string;
+        pluralLabel?: string;
+        description?: string;
+        helpText?: string;
+        recordNameLabel?: string;
+        recordNameType?: 'TEXT' | 'AUTO_NUMBER';
+        autoNumberFormat?: string;
+        active?: boolean;
+      }
+    ) =>
+      request<CustomObjectDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}`,
+        'PATCH',
+        payload
+      ),
+    publishCustomObject: (tenantId: string, objectId: string) =>
+      request<CustomObjectDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/publish`,
+        'POST'
+      ),
+    archiveCustomObject: (tenantId: string, objectId: string) =>
+      request<CustomObjectDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/archive`,
+        'POST'
+      ),
+    listObjectVersions: (tenantId: string, objectId: string) =>
+      request<CustomObjectVersionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/versions`
+      ),
+    listObjectPermissions: (tenantId: string, objectId: string) =>
+      request<CustomObjectPermissionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/permissions`
+      ),
+    setObjectPermissions: (
+      tenantId: string,
+      objectId: string,
+      permissions: Array<{
+        profileId: string;
+        canRead: boolean;
+        canCreate: boolean;
+        canUpdate: boolean;
+        canDelete: boolean;
+      }>
+    ) =>
+      request<CustomObjectPermissionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/permissions`,
+        'PUT',
+        { permissions }
+      ),
+    listCustomFields: (tenantId: string, objectId: string) =>
+      request<CustomFieldDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/fields`
+      ),
+    createCustomField: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        apiName: string;
+        label: string;
+        fieldType: CustomFieldType;
+        required?: boolean;
+        uniqueEnforced?: boolean;
+        readOnly?: boolean;
+        maxLength?: number | null;
+        precision?: number | null;
+        scale?: number | null;
+        defaultValue?: unknown;
+        picklistValues?: string[];
+        lookupObjectId?: string | null;
+        autoNumberFormat?: string | null;
+        helpText?: string;
+        sortOrder?: number;
+      }
+    ) =>
+      request<CustomFieldDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/fields`,
+        'POST',
+        payload
+      ),
+    updateCustomField: (
+      tenantId: string,
+      fieldId: string,
+      payload: {
+        apiName?: string;
+        label?: string;
+        required?: boolean;
+        uniqueEnforced?: boolean;
+        readOnly?: boolean;
+        maxLength?: number | null;
+        precision?: number | null;
+        scale?: number | null;
+        defaultValue?: unknown;
+        picklistValues?: string[];
+        helpText?: string;
+        sortOrder?: number;
+      }
+    ) =>
+      request<CustomFieldDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/fields/${encodeURIComponent(fieldId)}`,
+        'PATCH',
+        payload
+      ),
+    archiveCustomField: (tenantId: string, fieldId: string) =>
+      request<CustomFieldDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/fields/${encodeURIComponent(fieldId)}/archive`,
+        'POST'
+      ),
+    listPageLayouts: (tenantId: string, objectId: string) =>
+      request<PageLayoutDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/layouts`
+      ),
+    createPageLayout: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        name: string;
+        layoutType?: 'ALL' | 'CREATE' | 'EDIT' | 'DETAIL';
+        isDefault?: boolean;
+        sections: PageLayoutSectionDto[];
+        relatedSections?: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
+        profileAssignments?: Record<string, boolean>;
+      }
+    ) =>
+      request<PageLayoutDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/layouts`,
+        'POST',
+        payload
+      ),
+    updatePageLayout: (
+      tenantId: string,
+      layoutId: string,
+      payload: {
+        name?: string;
+        layoutType?: 'ALL' | 'CREATE' | 'EDIT' | 'DETAIL';
+        isDefault?: boolean;
+        sections?: PageLayoutSectionDto[];
+        relatedSections?: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
+        profileAssignments?: Record<string, boolean>;
+      }
+    ) =>
+      request<PageLayoutDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/layouts/${encodeURIComponent(layoutId)}`,
+        'PATCH',
+        payload
+      ),
+    publishPageLayout: (tenantId: string, layoutId: string) =>
+      request<PageLayoutDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/layouts/${encodeURIComponent(layoutId)}/publish`,
+        'POST'
+      ),
+    listLayoutVersions: (tenantId: string, layoutId: string) =>
+      request<PageLayoutVersionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/layouts/${encodeURIComponent(layoutId)}/versions`
+      ),
+    listRecordTypes: (tenantId: string, objectId: string) =>
+      request<RecordTypeDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/record-types`
+      ),
+    createRecordType: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        developerName: string;
+        label: string;
+        description?: string;
+        active?: boolean;
+        isDefault?: boolean;
+        layoutId?: string | null;
+        picklistRestrictions?: Record<string, string[]>;
+        allowedProfileIds?: string[];
+      }
+    ) =>
+      request<RecordTypeDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/record-types`,
+        'POST',
+        payload
+      ),
+    updateRecordType: (
+      tenantId: string,
+      rtId: string,
+      payload: {
+        label?: string;
+        description?: string;
+        active?: boolean;
+        isDefault?: boolean;
+        layoutId?: string | null;
+        picklistRestrictions?: Record<string, string[]>;
+        allowedProfileIds?: string[];
+      }
+    ) =>
+      request<RecordTypeDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/record-types/${encodeURIComponent(rtId)}`,
+        'PATCH',
+        payload
+      ),
+    listValidationRules: (tenantId: string, objectId: string) =>
+      request<ValidationRuleDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/validation-rules`
+      ),
+    createValidationRule: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        ruleName: string;
+        active?: boolean;
+        description?: string;
+        expressionJson: ValidationRuleNode;
+        errorFieldApiName?: string | null;
+        errorMessage: string;
+      }
+    ) =>
+      request<ValidationRuleDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects/${encodeURIComponent(objectId)}/validation-rules`,
+        'POST',
+        payload
+      ),
+    updateValidationRule: (
+      tenantId: string,
+      ruleId: string,
+      payload: {
+        active?: boolean;
+        description?: string;
+        expressionJson?: ValidationRuleNode;
+        errorFieldApiName?: string | null;
+        errorMessage?: string;
+      }
+    ) =>
+      request<ValidationRuleDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/validation-rules/${encodeURIComponent(ruleId)}`,
+        'PATCH',
+        payload
+      ),
+    listCustomTabs: (tenantId: string) =>
+      request<CustomTabDto[]>(`/tenants/${encodeURIComponent(tenantId)}/customization/tabs`),
+    upsertCustomTab: (
+      tenantId: string,
+      objectId: string,
+      payload: {
+        label: string;
+        iconKey: TabIconKey;
+        sortOrder?: number;
+        allowedProfileIds?: string[];
+        active?: boolean;
+      }
+    ) =>
+      request<CustomTabDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/tabs/${encodeURIComponent(objectId)}`,
+        'PUT',
+        payload
+      ),
+    getDynamicObjectRuntime: (tenantId: string, objectApiName: string) =>
+      request<DynamicObjectRuntimeBundleDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/runtime`
+      ),
+    listDynamicViews: (tenantId: string, objectApiName: string) =>
+      request<ListViewDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/views`
+      ),
+    createDynamicView: (
+      tenantId: string,
+      objectApiName: string,
+      payload: {
+        name: string;
+        visibility: 'PERSONAL' | 'SHARED';
+        isDefault?: boolean;
+        columns: string[];
+        filters?: ListViewFilterDto[];
+        filterLogic?: 'AND' | 'OR';
+        sortField?: string;
+        sortDir?: 'ASC' | 'DESC';
+      }
+    ) =>
+      request<ListViewDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/views`,
+        'POST',
+        payload
+      ),
+    updateDynamicView: (
+      tenantId: string,
+      objectApiName: string,
+      viewId: string,
+      payload: {
+        name?: string;
+        visibility?: 'PERSONAL' | 'SHARED';
+        isDefault?: boolean;
+        columns?: string[];
+        filters?: ListViewFilterDto[];
+        filterLogic?: 'AND' | 'OR';
+        sortField?: string;
+        sortDir?: 'ASC' | 'DESC';
+      }
+    ) =>
+      request<ListViewDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/views/${encodeURIComponent(viewId)}`,
+        'PATCH',
+        payload
+      ),
+    deleteDynamicView: (tenantId: string, objectApiName: string, viewId: string) =>
+      request<{ deleted: true }>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/views/${encodeURIComponent(viewId)}`,
+        'DELETE'
+      ),
+    listDynamicRecords: (
+      tenantId: string,
+      objectApiName: string,
+      params?: {
+        viewId?: string;
+        search?: string;
+        filterField?: string;
+        filterOp?: string;
+        filterValue?: string;
+        sortField?: string;
+        sortDir?: 'ASC' | 'DESC';
+        archived?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (params?.viewId) qs.set('viewId', params.viewId);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.filterField) qs.set('filterField', params.filterField);
+      if (params?.filterOp) qs.set('filterOp', params.filterOp);
+      if (params?.filterValue !== undefined) qs.set('filterValue', params.filterValue);
+      if (params?.sortField) qs.set('sortField', params.sortField);
+      if (params?.sortDir) qs.set('sortDir', params.sortDir);
+      if (params?.archived !== undefined) qs.set('archived', String(params.archived));
+      if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+      if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+      const query = qs.toString();
+      return request<{ items: DynamicRecordDto[]; total: number; limit: number; offset: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records${query ? `?${query}` : ''}`
+      );
+    },
+    getDynamicRecord: (tenantId: string, objectApiName: string, recordId: string) =>
+      request<{ record: DynamicRecordDto; history: DynamicRecordHistoryDto[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records/${encodeURIComponent(recordId)}`
+      ),
+    createDynamicRecord: (
+      tenantId: string,
+      objectApiName: string,
+      payload: {
+        name?: string;
+        recordTypeId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        data: Record<string, unknown>;
+      }
+    ) =>
+      request<DynamicRecordDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records`,
+        'POST',
+        payload
+      ),
+    updateDynamicRecord: (
+      tenantId: string,
+      objectApiName: string,
+      recordId: string,
+      payload: {
+        version: number;
+        name?: string;
+        recordTypeId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        data?: Record<string, unknown>;
+      }
+    ) =>
+      request<DynamicRecordDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records/${encodeURIComponent(recordId)}`,
+        'PATCH',
+        payload
+      ),
+    archiveDynamicRecord: (tenantId: string, objectApiName: string, recordId: string) =>
+      request<DynamicRecordDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records/${encodeURIComponent(recordId)}/archive`,
+        'POST'
+      ),
+    restoreDynamicRecord: (tenantId: string, objectApiName: string, recordId: string) =>
+      request<DynamicRecordDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/objects/${encodeURIComponent(objectApiName)}/records/${encodeURIComponent(recordId)}/restore`,
+        'POST'
+      )
   };
 }

@@ -485,14 +485,15 @@ export class AccessController {
       }
 
       const maxCapRow = (
-        await client.query<{ min_max_perms: number | null }>(
+        await client.query<{ min_max_perms: number | null; any_read_only: boolean | null }>(
           `SELECT COALESCE(
              MIN(lt.max_permissions),
              (SELECT lt2.max_permissions
               FROM sv_control.license l
               JOIN sv_control.license_type lt2 ON lt2.id = l.license_type_id
               WHERE l.tenant_id = $1)
-           ) AS min_max_perms
+           ) AS min_max_perms,
+           BOOL_OR(COALESCE(lt.is_read_only, false)) AS any_read_only
            FROM sv_data.user_access_assignment ua
            JOIN sv_control.license_assignment la
              ON la.tenant_id = ua.tenant_id AND la.user_id = ua.user_id AND la.status = 'ACTIVE'
@@ -501,6 +502,14 @@ export class AccessController {
           [tenantId, profileId]
         )
       ).rows[0];
+      if (
+        maxCapRow?.any_read_only &&
+        allowedRequested.some((code) => isWriteOrAdminPermission(code))
+      ) {
+        throw new BadRequestException(
+          'Profile has read-only licensed assignee(s) and cannot grant write or administrative permissions'
+        );
+      }
       if (
         maxCapRow?.min_max_perms !== null &&
         maxCapRow?.min_max_perms !== undefined &&

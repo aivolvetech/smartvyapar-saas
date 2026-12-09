@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import {
   canTenantAdmin,
   evaluateEntitlementAccess,
@@ -154,6 +154,55 @@ export async function verifyTenantContext(
   const userActive = userActiveRow?.user_active === true;
   if (!userActive) {
     throw new ForbiddenException(decisionMessage('DENIED_USER_INACTIVE'));
+  }
+
+  // Enforce tenant-scoped session revocation (isolates revocation for multi-tenant users & preserves other workspaces)
+  const revRows = (
+    await client.query<{ revoked_session_id: string | null; revoked_before: string }>(
+      `SELECT revoked_session_id, revoked_before
+       FROM sv_control.tenant_session_revocation
+       WHERE tenant_id = $1 AND user_id = $2
+       ORDER BY revoked_before DESC
+       LIMIT 25`,
+      [tenantId, identity.id]
+    )
+  ).rows;
+  if (revRows.length > 0) {
+    const sessTs = identity.sessionCreatedAt ? Date.parse(identity.sessionCreatedAt) : NaN;
+    const isRevokedForTenant = revRows.some((r) => {
+      if (r.revoked_session_id && identity.sessionId) {
+        return r.revoked_session_id === identity.sessionId;
+      }
+      if (!r.revoked_session_id && Number.isFinite(sessTs)) {
+        return sessTs <= Date.parse(r.revoked_before);
+      }
+      return false;
+    });
+    if (isRevokedForTenant) {
+      throw new UnauthorizedException('Session has been revoked for this tenant workspace');
+    }
+  }
+
+  // Enforce stored tenant system security policies (session timeout & mandatory MFA)
+  const sysSec = (
+    await client.query<{ session_timeout_minutes: number; mfa_required_for_all: boolean }>(
+      `SELECT session_timeout_minutes, mfa_required_for_all
+       FROM sv_data.system_settings
+       WHERE tenant_id = $1`,
+      [tenantId]
+    )
+  ).rows[0];
+  if (sysSec) {
+    const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
+    if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
+      const activityMs = Date.parse(activityIso);
+      if (Number.isFinite(activityMs) && Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000) {
+        throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
+      }
+    }
+    if (sysSec.mfa_required_for_all && identity.aal !== 'aal2') {
+      throw new ForbiddenException('Tenant security policy requires verified MFA (aal2)');
+    }
   }
 
   const row = (

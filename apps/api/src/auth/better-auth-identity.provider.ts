@@ -19,6 +19,8 @@ interface BetterAuthSessionResponse {
   session?: {
     id?: unknown;
     expiresAt?: unknown;
+    createdAt?: unknown;
+    updatedAt?: unknown;
     aal?: unknown;
     twoFactorVerified?: unknown;
     mfaVerifiedAt?: unknown;
@@ -104,7 +106,10 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
       return {
         id: userId,
         aal: hasSessionMfa ? 'aal2' : 'aal1',
-        email: typeof payload?.user?.email === 'string' ? payload.user.email : undefined
+        email: typeof payload?.user?.email === 'string' ? payload.user.email : undefined,
+        sessionId: typeof session?.id === 'string' && uuidSchema.safeParse(session.id).success ? session.id : undefined,
+        sessionCreatedAt: typeof session?.createdAt === 'string' ? session.createdAt : undefined,
+        sessionUpdatedAt: typeof session?.updatedAt === 'string' ? session.updatedAt : undefined
       };
     } catch {
       throw new UnauthorizedException();

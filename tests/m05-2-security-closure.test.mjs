@@ -136,7 +136,7 @@ test('live PostgreSQL: SECURITY DEFINER quota caller validation blocks cross-ten
     );
 
     // 5. Reserved unimplemented metrics rejected cleanly (0A000) and unknown metrics rejected (22023)
-    for (const reserved of ['custom_objects', 'custom_fields', 'api_requests', 'file_storage_mb', 'automation_executions']) {
+    for (const reserved of ['api_requests', 'file_storage_mb', 'automation_executions']) {
       await assert.rejects(
         () =>
           withTenantScope(tenantPool, ADMIN_ALPHA, TENANT_ALPHA, (c) =>

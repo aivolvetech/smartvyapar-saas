@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { TenantUserDto } from '@sv/shared-types';
+import { ObjectManagerPanel } from '../customization/ObjectManagerPanel.js';
+import { PageLayoutBuilderPanel } from '../customization/PageLayoutBuilderPanel.js';
+import { RecordTypesRulesPanel } from '../customization/RecordTypesRulesPanel.js';
 import { SubscriptionConsole } from '../SubscriptionConsole.js';
 import { CompanyOrgSettingsPanel } from './CompanyOrgSettingsPanel.js';
 import { EffectiveAccessPanel } from './EffectiveAccessPanel.js';
@@ -21,11 +24,19 @@ export type SetupSectionId =
   | 'effective-access'
   | 'company'
   | 'security'
-  | 'subscription';
+  | 'subscription'
+  | 'object-manager'
+  | 'page-layouts'
+  | 'record-types-rules';
 
 interface SetupCatalogItem {
   id: SetupSectionId;
-  category: 'Overview' | 'Identity & Access' | 'Company & Structure' | 'Security & Licensing';
+  category:
+    | 'Overview'
+    | 'Identity & Access'
+    | 'Company & Structure'
+    | 'Security & Licensing'
+    | 'Customization (M07)';
   title: string;
   summary: string;
   keywords: string;
@@ -94,6 +105,27 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     title: 'Subscription & Licensing',
     summary: 'Plan entitlements, seat capacity, license allocations, quotas & upgrade requests.',
     keywords: 'subscription license capacity quota upgrade request expiration'
+  },
+  {
+    id: 'object-manager',
+    category: 'Customization (M07)',
+    title: 'Object Manager',
+    summary: 'Standard & custom objects, 16 field types, object permissions, versions & workspace tabs.',
+    keywords: 'object manager custom object fields tabs permissions metadata publish'
+  },
+  {
+    id: 'page-layouts',
+    category: 'Customization (M07)',
+    title: 'Page Layout Builder',
+    summary: 'Drag-and-drop 1/2 column layouts, profile layout assignments & preview.',
+    keywords: 'page layout sections drag drop preview profile layout'
+  },
+  {
+    id: 'record-types-rules',
+    category: 'Customization (M07)',
+    title: 'Record Types & Rules',
+    summary: 'Record types, picklist restrictions & declarative AST validation rules.',
+    keywords: 'record types picklist restrictions validation rules formula ast'
   }
 ];
 
@@ -105,11 +137,13 @@ interface SetupStats {
 export function SetupWorkspace({
   tenantId,
   api,
-  onMessage
+  onMessage,
+  onTabsUpdated
 }: {
   tenantId: string;
   api: ApiClient;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
+  onTabsUpdated?: () => void;
 }) {
   const storageKey = `sv_setup_nav_${tenantId}`;
   const [activeSection, setActiveSection] = useState<SetupSectionId>('home');
@@ -305,6 +339,20 @@ export function SetupWorkspace({
         )}
         {activeSection === 'subscription' && (
           <SubscriptionConsole tenantId={tenantId} users={subUsers} api={api} onMessage={onMessage} />
+        )}
+        {activeSection === 'object-manager' && (
+          <ObjectManagerPanel
+            tenantId={tenantId}
+            api={api}
+            onMessage={onMessage}
+            onTabsUpdated={onTabsUpdated}
+          />
+        )}
+        {activeSection === 'page-layouts' && (
+          <PageLayoutBuilderPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+        )}
+        {activeSection === 'record-types-rules' && (
+          <RecordTypesRulesPanel tenantId={tenantId} api={api} onMessage={onMessage} />
         )}
       </div>
     </div>

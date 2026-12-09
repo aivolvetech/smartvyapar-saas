@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { canDelegate } from '@sv/authorization';
 import type {
   BranchDto,
   CompanyProfileDto,
@@ -805,7 +806,7 @@ export class OrganizationController {
     const data = validateInput(userAssignmentsSchema, body);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      await verifyTenantContext(client, identity, tenantId, {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
         write: true,
         admin: true,
@@ -813,35 +814,91 @@ export class OrganizationController {
         declaredChannel: extractDeclaredChannel(req)
       });
 
-      const targetMember = await client.query(
-        `SELECT 1 FROM sv_control.membership WHERE tenant_id = $1 AND user_id = $2 AND active`,
-        [tenantId, userId]
-      );
-      if (!targetMember.rowCount) {
+      const targetMember = (
+        await client.query<{ role: string; active: boolean }>(
+          `SELECT role, active FROM sv_control.membership WHERE tenant_id = $1 AND user_id = $2`,
+          [tenantId, userId]
+        )
+      ).rows[0];
+      if (!targetMember || !targetMember.active) {
         throw new BadRequestException('Target user must be an active member of this tenant');
+      }
+      if (targetMember.role === 'OWNER' && ctx.role !== 'OWNER') {
+        throw new ForbiddenException('Only a tenant OWNER can modify access assignments of an OWNER');
       }
 
       if (data.profileId) {
+        const profilePerms = (
+          await client.query<{ permission_code: string; action: string | null }>(
+            `SELECT pp.permission_code, p.action
+             FROM sv_data.profile_permission pp
+             LEFT JOIN sv_control.permission p ON p.code = pp.permission_code
+             WHERE pp.tenant_id = $1 AND pp.profile_id = $2 AND pp.allowed = true`,
+            [tenantId, data.profileId]
+          )
+        ).rows;
+        const requestedCodes = profilePerms.map((p) => p.permission_code);
+        if (requestedCodes.length > 0 && ctx.role !== 'OWNER') {
+          if (
+            !canDelegate({
+              actorGrants: ctx.effectivePermissions,
+              requestedGrants: requestedCodes,
+              delegableGrants: ctx.effectivePermissions,
+              hasSeat: true
+            })
+          ) {
+            throw new ForbiddenException('Bounded delegation violation: cannot assign profile exceeding caller permissions');
+          }
+        }
+
         const capCheck = (
-          await client.query<{ perm_count: number; max_permissions: number | null }>(
-            `SELECT
-               (SELECT count(*)::int FROM sv_data.profile_permission WHERE tenant_id = $1 AND profile_id = $2 AND allowed = true) AS perm_count,
-               (SELECT lt.max_permissions
-                FROM sv_control.license_assignment la
-                JOIN sv_control.license_type lt ON lt.id = la.license_type_id
-                WHERE la.tenant_id = $1 AND la.user_id = $3 AND la.status = 'ACTIVE'
-                LIMIT 1) AS max_permissions`,
-            [tenantId, data.profileId, userId]
+          await client.query<{ max_permissions: number | null; is_read_only: boolean | null }>(
+            `SELECT lt.max_permissions, lt.is_read_only
+             FROM sv_control.license_assignment la
+             JOIN sv_control.license_type lt ON lt.id = la.license_type_id
+             WHERE la.tenant_id = $1 AND la.user_id = $2 AND la.status = 'ACTIVE'
+             LIMIT 1`,
+            [tenantId, userId]
           )
         ).rows[0];
-        if (
-          capCheck &&
-          capCheck.max_permissions !== null &&
-          capCheck.perm_count > capCheck.max_permissions
-        ) {
-          throw new BadRequestException(
-            `Profile permissions (${capCheck.perm_count}) exceed user's license maximum (${capCheck.max_permissions})`
-          );
+        if (capCheck) {
+          if (capCheck.max_permissions !== null && requestedCodes.length > capCheck.max_permissions) {
+            throw new BadRequestException(
+              `Profile permissions (${requestedCodes.length}) exceed user's license maximum (${capCheck.max_permissions})`
+            );
+          }
+          if (
+            capCheck.is_read_only &&
+            profilePerms.some(
+              (p) =>
+                (p.action && ['WRITE', 'CREATE', 'UPDATE', 'DELETE', 'ADMIN', 'APPROVE'].includes(p.action.toUpperCase())) ||
+                p.permission_code.startsWith('admin.') ||
+                p.permission_code.endsWith('.write') ||
+                p.permission_code.endsWith('.create') ||
+                p.permission_code.endsWith('.delete')
+            )
+          ) {
+            throw new BadRequestException('Read-only user license cannot be assigned a write or admin profile');
+          }
+        }
+      }
+
+      if (data.branchIds && data.branchIds.length > 0) {
+        const validBranches = await client.query<{ id: string }>(
+          `SELECT id FROM sv_data.branch WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+          [tenantId, data.branchIds]
+        );
+        if (validBranches.rowCount !== new Set(data.branchIds).size) {
+          throw new BadRequestException('One or more branches do not belong to this tenant');
+        }
+      }
+      if (data.warehouseIds && data.warehouseIds.length > 0) {
+        const validWh = await client.query<{ id: string }>(
+          `SELECT id FROM sv_data.warehouse WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+          [tenantId, data.warehouseIds]
+        );
+        if (validWh.rowCount !== new Set(data.warehouseIds).size) {
+          throw new BadRequestException('One or more warehouses do not belong to this tenant');
         }
       }
 

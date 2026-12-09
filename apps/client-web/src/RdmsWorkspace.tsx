@@ -3,17 +3,19 @@ import type { createApiClient } from '@sv/api-client';
 import type {
   BranchDto,
   BrandingConfig,
+  CustomTabDto,
   OrganizationDto,
   TenantContext,
   TenantSummary,
   WarehouseDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace } from './setup/SetupWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
-type Route =
+type StandardRoute =
   | 'dashboard'
   | 'products'
   | 'categories'
@@ -45,9 +47,11 @@ type Route =
   | 'administration'
   | 'reports';
 
+type Route = StandardRoute | `custom:${string}`;
+
 interface NavGroup {
   label: string;
-  items: Array<{ route: Route; label: string }>;
+  items: Array<{ route: StandardRoute; label: string }>;
 }
 
 const NAVIGATION: NavGroup[] = [
@@ -108,7 +112,7 @@ const NAVIGATION: NavGroup[] = [
   { label: 'Reports', items: [{ route: 'reports', label: 'Business Reports' }] }
 ];
 
-const DETAIL: Record<Route, { title: string; description: string }> = {
+const DETAIL: Record<StandardRoute, { title: string; description: string }> = {
   dashboard: {
     title: 'Executive Dashboard',
     description: 'A secure, entitlement-aware view of your distribution workspace.'
@@ -357,6 +361,7 @@ export function RdmsWorkspace({
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
+  const [customTabs, setCustomTabs] = useState<CustomTabDto[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
@@ -373,10 +378,14 @@ export function RdmsWorkspace({
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
       setCollapsed(saved.collapsed === true);
       setFavorites(
-        Array.isArray(saved.favorites) ? saved.favorites.filter((id: Route) => id in DETAIL) : []
+        Array.isArray(saved.favorites)
+          ? saved.favorites.filter((id: Route) => id in DETAIL || String(id).startsWith('custom:'))
+          : []
       );
       setRecent(
-        Array.isArray(saved.recent) ? saved.recent.filter((id: Route) => id in DETAIL) : []
+        Array.isArray(saved.recent)
+          ? saved.recent.filter((id: Route) => id in DETAIL || String(id).startsWith('custom:'))
+          : []
       );
       setClosed(Array.isArray(saved.closed) ? saved.closed : []);
       setTheme(saved.theme === 'dark' ? 'dark' : 'light');
@@ -404,18 +413,27 @@ export function RdmsWorkspace({
     void Promise.all([
       api.listOrganizations(tenantId).catch(() => []),
       api.listBranches(tenantId).catch(() => []),
-      api.listWarehouses(tenantId).catch(() => [])
-    ]).then(([orgList, branchList, whList]) => {
+      api.listWarehouses(tenantId).catch(() => []),
+      api.listCustomTabs(tenantId).catch(() => [])
+    ]).then(([orgList, branchList, whList, tabList]) => {
       if (!active) return;
       setOrgs(orgList);
       setBranches(branchList);
       setWarehouses(whList);
+      setCustomTabs(tabList);
       if (orgList[0]) setSelectedOrgId((prev) => prev || orgList[0]!.id);
     });
     return () => {
       active = false;
     };
   }, [api, tenantId]);
+
+  function refreshCustomTabs() {
+    void api
+      .listCustomTabs(tenantId)
+      .then(setCustomTabs)
+      .catch(() => setCustomTabs([]));
+  }
 
   function visit(id: Route) {
     setRoute(id);
@@ -465,14 +483,37 @@ export function RdmsWorkspace({
 
   const tenant = tenants.find((item) => item.id === tenantId);
   const canAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+  const getRouteTitle = (r: Route): string => {
+    if (r.startsWith('custom:')) {
+      const apiName = r.slice('custom:'.length);
+      return customTabs.find((t) => t.object_api_name === apiName)?.label ?? apiName;
+    }
+    return DETAIL[r as StandardRoute].title;
+  };
   const results = useMemo(
     () =>
-      NAVIGATION.flatMap((group) => group.items)
+      [
+        ...NAVIGATION.flatMap((group) => group.items),
+        ...customTabs
+          .filter((t) => t.object_api_name)
+          .map((t) => ({
+            route: `custom:${t.object_api_name!}` as Route,
+            label: t.label
+          }))
+      ]
         .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
         .slice(0, 7),
-    [search]
+    [search, customTabs]
   );
-  const meta = DETAIL[route];
+  const activeCustomTab = route.startsWith('custom:')
+    ? customTabs.find((t) => t.object_api_name === route.slice('custom:'.length)) ?? null
+    : null;
+  const meta = route.startsWith('custom:')
+    ? {
+        title: activeCustomTab?.label ?? route.slice('custom:'.length),
+        description: `Dynamic M07 business object (${route.slice('custom:'.length)})`
+      }
+    : DETAIL[route as StandardRoute];
   const visibleBranches = selectedOrgId
     ? branches.filter((b) => b.organization_id === selectedOrgId)
     : branches;
@@ -501,7 +542,7 @@ export function RdmsWorkspace({
               </button>
               {favorites.map((id) => (
                 <button type="button" key={id} onClick={() => visit(id)}>
-                  <span>★ {DETAIL[id].title}</span>
+                  <span>★ {getRouteTitle(id)}</span>
                 </button>
               ))}
               {recent.length > 0 && (
@@ -509,11 +550,35 @@ export function RdmsWorkspace({
                   <summary>Recently visited</summary>
                   {recent.map((id) => (
                     <button type="button" key={id} onClick={() => visit(id)}>
-                      <span>{DETAIL[id].title}</span>
+                      <span>{getRouteTitle(id)}</span>
                     </button>
                   ))}
                 </details>
               )}
+            </div>
+          )}
+
+          {customTabs.length > 0 && (
+            <div className="rdms-nav-group">
+              {!collapsed && <p>Custom Modules</p>}
+              {customTabs
+                .filter((t) => t.object_api_name)
+                .map((tab) => {
+                  const tabRoute: Route = `custom:${tab.object_api_name!}`;
+                  return (
+                    <button
+                      type="button"
+                      key={tab.id}
+                      title={tab.label}
+                      aria-current={route === tabRoute ? 'page' : undefined}
+                      className={route === tabRoute ? 'active' : ''}
+                      onClick={() => visit(tabRoute)}
+                    >
+                      <span aria-hidden="true">◆</span>
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
             </div>
           )}
 
@@ -738,7 +803,7 @@ export function RdmsWorkspace({
                 <h1>{meta.title}</h1>
                 <p>{meta.description}</p>
               </div>
-              {route !== 'administration' && (
+              {route !== 'administration' && !route.startsWith('custom:') && (
                 <button type="button" disabled className="primary">
                   Create {meta.title.replace(/s$/, '')}
                 </button>
@@ -757,9 +822,24 @@ export function RdmsWorkspace({
               onOpenRecord={handleOpenRecord}
               onCloseRecord={() => setSelectedRecord(null)}
             />
+          ) : route.startsWith('custom:') ? (
+            <DynamicObjectWorkspace
+              tenantId={tenantId}
+              objectApiName={route.slice('custom:'.length)}
+              api={api}
+              selectedOrgId={selectedOrgId}
+              selectedBranchId={selectedBranchId}
+              selectedWarehouseId={selectedWarehouseId}
+              onMessage={onMessage}
+            />
           ) : route === 'administration' ? (
             canAdmin ? (
-              <SetupWorkspace tenantId={tenantId} api={api} onMessage={onMessage} />
+              <SetupWorkspace
+                tenantId={tenantId}
+                api={api}
+                onMessage={onMessage}
+                onTabsUpdated={refreshCustomTabs}
+              />
             ) : (
               <section className="panel rdms-denied">
                 <h2>Administration access required</h2>

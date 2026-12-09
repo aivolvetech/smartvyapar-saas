@@ -52,6 +52,8 @@ model Tenant {
   quotaUsages            TenantQuotaUsage[]
   licenseTypeAllocations TenantLicenseAllocation[]
   companyProfile         CompanyProfile?
+  sessionRevocations     TenantSessionRevocation[]
+  customObjects          CustomObjectDefinition[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -109,6 +111,8 @@ model SubscriptionPlan {
   maxOrganizations  Int            @default(1) @map("max_organizations")
   maxBranches       Int            @default(5) @map("max_branches")
   maxWarehouses     Int            @default(5) @map("max_warehouses")
+  maxCustomObjects  Int            @default(15) @map("max_custom_objects")
+  maxCustomFields   Int            @default(150) @map("max_custom_fields")
   storageLimitMb    Int            @default(5120) @map("storage_limit_mb")
   apiRateLimitRpm   Int            @default(120) @map("api_rate_limit_rpm")
   trialDays         Int            @default(14) @map("trial_days")
@@ -503,6 +507,7 @@ model Organization {
   settings        OrganizationSettings?
   sharingRules    RecordSharingRule[]
   numberSequences NumberSequence[]
+  dynamicRecords  DynamicRecord[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -525,6 +530,7 @@ model Branch {
   warehouses        Warehouse[]
   userAssignments   UserBranchAssignment[]
   numberSequences   NumberSequence[]
+  dynamicRecords    DynamicRecord[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -563,6 +569,7 @@ model Warehouse {
   organization    Organization              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
   branch          Branch                    @relation(fields: [tenantId, branchId], references: [tenantId, id])
   userAssignments UserWarehouseAssignment[]
+  dynamicRecords  DynamicRecord[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -678,6 +685,7 @@ model Profile {
   permissions       ProfilePermission[]
   fieldPermissions  FieldPermission[]
   accessAssignments UserAccessAssignment[]
+  customObjPerms    CustomObjectPermission[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -811,6 +819,305 @@ model AuthEvent {
 
   @@map("auth_event")
   @@schema("sv_auth")
+}
+
+model TenantSessionRevocation {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  revokedSessionId String?  @map("revoked_session_id") @db.Uuid
+  revokedBefore    DateTime @default(now()) @map("revoked_before") @db.Timestamptz(6)
+  revokedBy        String   @map("revoked_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_session_revocation")
+  @@schema("sv_control")
+}
+
+// ==========================================
+// M07 Dynamic Customization Engine (sv_data)
+// ==========================================
+
+model CustomObjectDefinition {
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String                  @map("tenant_id") @db.Uuid
+  apiName          String                  @map("api_name")
+  singularLabel    String                  @map("singular_label")
+  pluralLabel      String                  @map("plural_label")
+  description      String                  @default("")
+  helpText         String                  @default("") @map("help_text")
+  isStandard       Boolean                 @default(false) @map("is_standard")
+  recordNameLabel  String                  @default("Name") @map("record_name_label")
+  recordNameType   String                  @default("TEXT") @map("record_name_type")
+  autoNumberFormat String                  @default("REC-{0000}") @map("auto_number_format")
+  autoNumberNext   BigInt                  @default(1) @map("auto_number_next")
+  status           String                  @default("DRAFT")
+  active           Boolean                 @default(true)
+  publishedVersion Int                     @default(0) @map("published_version")
+  createdBy        String                  @map("created_by") @db.Uuid
+  updatedBy        String                  @map("updated_by") @db.Uuid
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant           Tenant                  @relation(fields: [tenantId], references: [id])
+  versions         CustomObjectVersion[]
+  permissions      CustomObjectPermission[]
+  fields           CustomFieldDefinition[]  @relation("ObjectFields")
+  lookupRefs       CustomFieldDefinition[]  @relation("LookupTarget")
+  layouts          PageLayoutDefinition[]
+  recordTypes      RecordTypeDefinition[]
+  listViews        ListViewDefinition[]
+  validationRules  ValidationRuleDefinition[]
+  customTab        CustomTabDefinition?
+  records          DynamicRecord[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, apiName])
+  @@map("custom_object_definition")
+  @@schema("sv_data")
+}
+
+model CustomObjectVersion {
+  id            String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String                 @map("tenant_id") @db.Uuid
+  objectId      String                 @map("object_id") @db.Uuid
+  versionNumber Int                    @map("version_number")
+  snapshotJson  Json                   @map("snapshot_json")
+  publishedBy   String                 @map("published_by") @db.Uuid
+  publishedAt   DateTime               @default(now()) @map("published_at") @db.Timestamptz(6)
+  object        CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+
+  @@unique([tenantId, objectId, versionNumber])
+  @@map("custom_object_version")
+  @@schema("sv_data")
+}
+
+model CustomObjectPermission {
+  tenantId  String                 @map("tenant_id") @db.Uuid
+  objectId  String                 @map("object_id") @db.Uuid
+  profileId String                 @map("profile_id") @db.Uuid
+  canRead   Boolean                @default(false) @map("can_read")
+  canCreate Boolean                @default(false) @map("can_create")
+  canUpdate Boolean                @default(false) @map("can_update")
+  canDelete Boolean                @default(false) @map("can_delete")
+  object    CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  profile   Profile                @relation(fields: [tenantId, profileId], references: [tenantId, id])
+
+  @@id([tenantId, objectId, profileId])
+  @@map("custom_object_permission")
+  @@schema("sv_data")
+}
+
+model CustomFieldDefinition {
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String                  @map("tenant_id") @db.Uuid
+  objectId         String                  @map("object_id") @db.Uuid
+  apiName          String                  @map("api_name")
+  label            String
+  fieldType        String                  @map("field_type")
+  required         Boolean                 @default(false)
+  uniqueEnforced   Boolean                 @default(false) @map("unique_enforced")
+  readOnly         Boolean                 @default(false) @map("read_only")
+  maxLength        Int?                    @map("max_length")
+  precision        Int?
+  scale            Int?
+  defaultValueJson Json?                   @map("default_value_json")
+  picklistValues   String[]                @default([]) @map("picklist_values")
+  lookupObjectId   String?                 @map("lookup_object_id") @db.Uuid
+  autoNumberFormat String?                 @map("auto_number_format")
+  autoNumberNext   BigInt                  @default(1) @map("auto_number_next")
+  helpText         String                  @default("") @map("help_text")
+  sortOrder        Int                     @default(0) @map("sort_order")
+  status           String                  @default("DRAFT")
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object           CustomObjectDefinition  @relation("ObjectFields", fields: [tenantId, objectId], references: [tenantId, id])
+  lookupObject     CustomObjectDefinition? @relation("LookupTarget", fields: [tenantId, lookupObjectId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, objectId, apiName])
+  @@map("custom_field_definition")
+  @@schema("sv_data")
+}
+
+model PageLayoutDefinition {
+  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String                  @map("tenant_id") @db.Uuid
+  objectId               String                  @map("object_id") @db.Uuid
+  name                   String
+  layoutType             String                  @default("ALL") @map("layout_type")
+  status                 String                  @default("DRAFT")
+  isDefault              Boolean                 @default(false) @map("is_default")
+  sectionsJson           Json                    @default("[]") @map("sections_json")
+  relatedSectionsJson    Json                    @default("[]") @map("related_sections_json")
+  profileAssignmentsJson Json                    @default("{}") @map("profile_assignments_json")
+  publishedVersion       Int                     @default(0) @map("published_version")
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object                 CustomObjectDefinition  @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  versions               PageLayoutVersion[]
+  recordTypes            RecordTypeDefinition[]
+
+  @@unique([tenantId, id])
+  @@map("page_layout_definition")
+  @@schema("sv_data")
+}
+
+model PageLayoutVersion {
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String               @map("tenant_id") @db.Uuid
+  layoutId      String               @map("layout_id") @db.Uuid
+  versionNumber Int                  @map("version_number")
+  snapshotJson  Json                 @map("snapshot_json")
+  publishedBy   String               @map("published_by") @db.Uuid
+  publishedAt   DateTime             @default(now()) @map("published_at") @db.Timestamptz(6)
+  layout        PageLayoutDefinition @relation(fields: [tenantId, layoutId], references: [tenantId, id])
+
+  @@unique([tenantId, layoutId, versionNumber])
+  @@map("page_layout_version")
+  @@schema("sv_data")
+}
+
+model RecordTypeDefinition {
+  id                       String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                 String                 @map("tenant_id") @db.Uuid
+  objectId                 String                 @map("object_id") @db.Uuid
+  developerName            String                 @map("developer_name")
+  label                    String
+  description              String                 @default("")
+  active                   Boolean                @default(true)
+  isDefault                Boolean                @default(false) @map("is_default")
+  layoutId                 String?                @map("layout_id") @db.Uuid
+  picklistRestrictionsJson Json                   @default("{}") @map("picklist_restrictions_json")
+  allowedProfileIds        String[]               @default([]) @map("allowed_profile_ids") @db.Uuid
+  createdAt                DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object                   CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  layout                   PageLayoutDefinition?  @relation(fields: [tenantId, layoutId], references: [tenantId, id])
+  records                  DynamicRecord[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, objectId, developerName])
+  @@map("record_type_definition")
+  @@schema("sv_data")
+}
+
+model ListViewDefinition {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  objectId    String                 @map("object_id") @db.Uuid
+  name        String
+  visibility  String                 @default("PERSONAL")
+  ownerUserId String                 @map("owner_user_id") @db.Uuid
+  isDefault   Boolean                @default(false) @map("is_default")
+  columnsJson Json                   @default("[]") @map("columns_json")
+  filtersJson Json                   @default("[]") @map("filters_json")
+  filterLogic String                 @default("AND") @map("filter_logic")
+  sortField   String                 @default("updated_at") @map("sort_field")
+  sortDir     String                 @default("DESC") @map("sort_dir")
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object      CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+
+  @@map("list_view_definition")
+  @@schema("sv_data")
+}
+
+model ValidationRuleDefinition {
+  id                  String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String                 @map("tenant_id") @db.Uuid
+  objectId            String                 @map("object_id") @db.Uuid
+  ruleName            String                 @map("rule_name")
+  active              Boolean                @default(true)
+  description         String                 @default("")
+  expressionJson      Json                   @map("expression_json")
+  errorFieldApiName   String?                @map("error_field_api_name")
+  errorMessage        String                 @map("error_message")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object              CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+
+  @@unique([tenantId, objectId, ruleName])
+  @@map("validation_rule_definition")
+  @@schema("sv_data")
+}
+
+model CustomTabDefinition {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  objectId          String                 @map("object_id") @db.Uuid
+  label             String
+  iconKey           String                 @default("layers") @map("icon_key")
+  sortOrder         Int                    @default(100) @map("sort_order")
+  allowedProfileIds String[]               @default([]) @map("allowed_profile_ids") @db.Uuid
+  active            Boolean                @default(true)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object            CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
+
+  @@unique([tenantId, objectId])
+  @@map("custom_tab_definition")
+  @@schema("sv_data")
+}
+
+model DynamicRecord {
+  id             String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String                     @map("tenant_id") @db.Uuid
+  objectId       String                     @map("object_id") @db.Uuid
+  recordTypeId   String?                    @map("record_type_id") @db.Uuid
+  organizationId String?                    @map("organization_id") @db.Uuid
+  branchId       String?                    @map("branch_id") @db.Uuid
+  warehouseId    String?                    @map("warehouse_id") @db.Uuid
+  ownerUserId    String                     @map("owner_user_id") @db.Uuid
+  createdBy      String                     @map("created_by") @db.Uuid
+  updatedBy      String                     @map("updated_by") @db.Uuid
+  recordNumber   String?                    @map("record_number")
+  name           String
+  dataJson       Json                       @default("{}") @map("data_json")
+  archived       Boolean                    @default(false)
+  version        Int                        @default(1)
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  object         CustomObjectDefinition     @relation(fields: [tenantId, objectId], references: [tenantId, id])
+  recordType     RecordTypeDefinition?      @relation(fields: [tenantId, recordTypeId], references: [tenantId, id])
+  organization   Organization?              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch         Branch?                    @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse      Warehouse?                 @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  uniqueIndexes  DynamicRecordUniqueIndex[]
+  historyEntries DynamicRecordHistory[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, objectId, id])
+  @@map("dynamic_record")
+  @@schema("sv_data")
+}
+
+model DynamicRecordUniqueIndex {
+  tenantId        String        @map("tenant_id") @db.Uuid
+  objectId        String        @map("object_id") @db.Uuid
+  fieldApiName    String        @map("field_api_name")
+  normalizedValue String        @map("normalized_value")
+  recordId        String        @map("record_id") @db.Uuid
+  record          DynamicRecord @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Cascade)
+
+  @@id([tenantId, objectId, fieldApiName, normalizedValue])
+  @@map("dynamic_record_unique_index")
+  @@schema("sv_data")
+}
+
+model DynamicRecordHistory {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  objectId    String        @map("object_id") @db.Uuid
+  recordId    String        @map("record_id") @db.Uuid
+  action      String
+  actorUserId String        @map("actor_user_id") @db.Uuid
+  changesJson Json          @default("{}") @map("changes_json")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  record      DynamicRecord @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Cascade)
+
+  @@map("dynamic_record_history")
+  @@schema("sv_data")
 }
 
 model NumberSequence {

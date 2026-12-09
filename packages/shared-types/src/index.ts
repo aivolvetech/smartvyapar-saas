@@ -49,6 +49,9 @@ export interface AuthenticatedIdentity {
   aal: AuthAssuranceLevel;
   email?: string;
   authMethod?: 'cookie' | 'bearer';
+  sessionId?: string;
+  sessionCreatedAt?: string;
+  sessionUpdatedAt?: string;
 }
 
 export interface TenantSummary {
@@ -608,4 +611,257 @@ export interface ValidationRuleMetadata {
   description?: string;
   errorFieldApiName?: string;
   errorMessage: string;
+}
+
+// ==========================================
+// M07 Dynamic Customization Engine DTOs
+// ==========================================
+
+export type CustomFieldType =
+  | 'TEXT'
+  | 'LONG_TEXT'
+  | 'INTEGER'
+  | 'DECIMAL'
+  | 'CURRENCY'
+  | 'PERCENTAGE'
+  | 'CHECKBOX'
+  | 'DATE'
+  | 'DATETIME'
+  | 'EMAIL'
+  | 'PHONE'
+  | 'URL'
+  | 'PICKLIST'
+  | 'MULTI_PICKLIST'
+  | 'LOOKUP'
+  | 'AUTO_NUMBER';
+
+export type MetadataLifecycleStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type TabIconKey =
+  | 'layers'
+  | 'briefcase'
+  | 'clipboard'
+  | 'box'
+  | 'file'
+  | 'wrench'
+  | 'users'
+  | 'shield'
+  | 'tag'
+  | 'truck';
+
+export type ValidationRuleNode =
+  | { op: 'IS_BLANK'; field: string }
+  | { op: 'IS_NOT_BLANK'; field: string }
+  | { op: 'NUMERIC_COMPARE'; field: string; comparator: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NEQ'; value: number }
+  | { op: 'DATE_COMPARE'; field: string; comparator: 'BEFORE' | 'AFTER' | 'ON_OR_BEFORE' | 'ON_OR_AFTER' | 'EQUALS'; value: string }
+  | { op: 'FIELD_COMPARE'; leftField: string; comparator: 'EQ' | 'NEQ' | 'GT' | 'GTE' | 'LT' | 'LTE'; rightField: string }
+  | { op: 'EQUALS_VALUE'; field: string; value: string | number | boolean }
+  | { op: 'AND'; children: ValidationRuleNode[] }
+  | { op: 'OR'; children: ValidationRuleNode[] }
+  | { op: 'NOT'; child: ValidationRuleNode };
+
+export interface CustomObjectDto {
+  id: string;
+  tenant_id: string;
+  api_name: string;
+  singular_label: string;
+  plural_label: string;
+  description: string;
+  help_text: string;
+  is_standard: boolean;
+  record_name_label: string;
+  record_name_type: 'TEXT' | 'AUTO_NUMBER';
+  auto_number_format: string;
+  auto_number_next: string;
+  status: MetadataLifecycleStatus;
+  active: boolean;
+  published_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomObjectVersionDto {
+  id: string;
+  object_id: string;
+  version_number: number;
+  snapshot_json: Record<string, unknown>;
+  published_by: string;
+  published_at: string;
+}
+
+export interface CustomObjectPermissionDto {
+  object_id: string;
+  profile_id: string;
+  can_read: boolean;
+  can_create: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
+
+export interface CustomFieldDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  api_name: string;
+  label: string;
+  field_type: CustomFieldType;
+  required: boolean;
+  unique_enforced: boolean;
+  read_only: boolean;
+  max_length: number | null;
+  precision: number | null;
+  scale: number | null;
+  default_value_json: unknown;
+  picklist_values: string[];
+  lookup_object_id: string | null;
+  auto_number_format: string | null;
+  help_text: string;
+  sort_order: number;
+  status: MetadataLifecycleStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PageLayoutSectionDto {
+  id: string;
+  title: string;
+  columns: 1 | 2;
+  fields: Array<{
+    fieldApiName: string;
+    requiredUi?: boolean;
+    readOnlyUi?: boolean;
+  }>;
+}
+
+export interface PageLayoutDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  name: string;
+  layout_type: 'ALL' | 'CREATE' | 'EDIT' | 'DETAIL';
+  status: MetadataLifecycleStatus;
+  is_default: boolean;
+  sections_json: PageLayoutSectionDto[];
+  related_sections_json: Array<{ title: string; lookupObjectId?: string; objectApiName: string }>;
+  profile_assignments_json: Record<string, boolean>;
+  published_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PageLayoutVersionDto {
+  id: string;
+  layout_id: string;
+  version_number: number;
+  snapshot_json: Record<string, unknown>;
+  published_by: string;
+  published_at: string;
+}
+
+export interface RecordTypeDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  developer_name: string;
+  label: string;
+  description: string;
+  active: boolean;
+  is_default: boolean;
+  layout_id: string | null;
+  picklist_restrictions_json: Record<string, string[]>;
+  allowed_profile_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListViewFilterDto {
+  field: string;
+  operator: 'EQUALS' | 'NOT_EQUALS' | 'CONTAINS' | 'GT' | 'LT' | 'GTE' | 'LTE';
+  value: string | number | boolean;
+}
+
+export interface ListViewDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  name: string;
+  visibility: 'PERSONAL' | 'SHARED';
+  owner_user_id: string;
+  is_default: boolean;
+  columns_json: string[];
+  filters_json: ListViewFilterDto[];
+  filter_logic: 'AND' | 'OR';
+  sort_field: string;
+  sort_dir: 'ASC' | 'DESC';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ValidationRuleDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  rule_name: string;
+  active: boolean;
+  description: string;
+  expression_json: ValidationRuleNode;
+  error_field_api_name: string | null;
+  error_message: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomTabDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  object_api_name?: string;
+  object_plural_label?: string;
+  label: string;
+  icon_key: TabIconKey;
+  sort_order: number;
+  allowed_profile_ids: string[];
+  active: boolean;
+}
+
+export interface DynamicRecordDto {
+  id: string;
+  tenant_id: string;
+  object_id: string;
+  record_type_id: string | null;
+  organization_id: string | null;
+  branch_id: string | null;
+  warehouse_id: string | null;
+  owner_user_id: string;
+  created_by: string;
+  updated_by: string;
+  record_number: string | null;
+  name: string;
+  data_json: Record<string, unknown>;
+  archived: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DynamicRecordHistoryDto {
+  id: string;
+  record_id: string;
+  action: 'CREATED' | 'UPDATED' | 'ARCHIVED' | 'RESTORED';
+  actor_user_id: string;
+  changes_json: Record<string, { before?: unknown; after?: unknown }>;
+  created_at: string;
+}
+
+export interface DynamicObjectRuntimeBundleDto {
+  object: CustomObjectDto;
+  permissions: {
+    canRead: boolean;
+    canCreate: boolean;
+    canUpdate: boolean;
+    canDelete: boolean;
+  };
+  fields: Array<CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
+  recordTypes: RecordTypeDto[];
+  layouts: PageLayoutDto[];
+  listViews: ListViewDto[];
 }

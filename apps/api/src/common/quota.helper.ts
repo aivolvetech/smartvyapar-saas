@@ -16,12 +16,12 @@ export const OPERATIONAL_QUOTA_METRICS: readonly QuotaMetricCode[] = [
   'active_users',
   'organizations',
   'branches',
-  'warehouses'
+  'warehouses',
+  'custom_objects',
+  'custom_fields'
 ];
 
 export const RESERVED_QUOTA_METRICS: readonly QuotaMetricCode[] = [
-  'custom_objects',
-  'custom_fields',
   'api_requests',
   'file_storage_mb',
   'automation_executions'

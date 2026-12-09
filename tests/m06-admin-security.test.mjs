@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import dns from 'node:dns';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
-import { withTenantScope } from '../packages/database/dist/index.js';
+import { createDatabasePool, withTenantScope } from '../packages/database/dist/index.js';
+
+dns.setDefaultResultOrder('ipv4first');
 
 const hasLiveEnv = Boolean(
   process.env.TENANT_DATABASE_URL &&
@@ -135,10 +137,14 @@ async function createBaUserWithSession(bundle, adminPool, baseUrl, origin, email
 }
 
 test('live PostgreSQL: M06 RLS isolation and cross-tenant SECURITY DEFINER guards', { skip: skipReason }, async () => {
-  const tenantPool = new pg.Pool({ connectionString: process.env.TENANT_DATABASE_URL });
-  const platformPool = new pg.Pool({ connectionString: process.env.PLATFORM_DATABASE_URL });
+  const tenantPool = createDatabasePool({ connectionString: process.env.TENANT_DATABASE_URL, connectionTimeoutMillis: 45000 });
+  const platformPool = createDatabasePool({ connectionString: process.env.PLATFORM_DATABASE_URL, connectionTimeoutMillis: 45000 });
 
   try {
+    // Warm up Neon pooler connections cleanly before asserting exact PG SQLSTATE 42501
+    await platformPool.query('SELECT 1');
+    await tenantPool.query('SELECT 1');
+
     // 1. Platform API role MUST NEVER access sv_data.company_profile
     await assert.rejects(
       () => platformPool.query(`SELECT legal_name FROM sv_data.company_profile`),
@@ -183,6 +189,17 @@ test('live PostgreSQL: M06 RLS isolation and cross-tenant SECURITY DEFINER guard
         ),
       (err) => err.code === '42501'
     );
+
+    // 4. Phase 0 NULL-role regression: active user WITHOUT membership in M06_TENANT MUST be rejected even with matching tenant GUC!
+    const TENANT_BETA = '20000000-0000-4000-8000-000000000002';
+    const USER_BETA = '30000000-0000-4000-8000-000000000003';
+    await assert.rejects(
+      () =>
+        withTenantScope(tenantPool, USER_ALPHA, TENANT_BETA, (c) =>
+          c.query(`SELECT * FROM sv_control.update_tenant_member_role($1, $2, 'ADMIN')`, [TENANT_BETA, USER_BETA])
+        ),
+      (err) => err.code === '42501' && /TENANT_ADMIN_MEMBERSHIP_REQUIRED/.test(err.message)
+    );
   } finally {
     await Promise.all([tenantPool.end(), platformPool.end()]);
   }
@@ -193,7 +210,7 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
   const bundle = createBetterAuthInstance(env);
   assert.ok(bundle);
 
-  const adminPool = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
+  const adminPool = createDatabasePool({ connectionString: process.env.ADMIN_DATABASE_URL, connectionTimeoutMillis: 45000 });
   const port = 3114;
   const baseUrl = `http://127.0.0.1:${port}`;
   const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
@@ -205,6 +222,7 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
 
   try {
     await waitForUrl(`${baseUrl}/v1/health/ready`);
+    await Promise.all([bundle.pool.query('SELECT 1'), adminPool.query('SELECT 1')]);
 
     const ownerPass = randomBytes(16).toString('base64url');
     const adminPass = randomBytes(16).toString('base64url');
@@ -489,15 +507,48 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
     assert.equal(treeRes.status, 200);
     assert.equal(treeRes.json.length, 3);
 
-    // Assign profile & role & branch to opUser, then verify deleting assigned profile is blocked 409!
-    const assignOp = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${opUser.id}/assignments`, {
+    // Read-only opUser CANNOT receive a write profile (M06_SALES with sales.create) -> 400!
+    const roWriteProfileFail = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${opUser.id}/assignments`, {
       method: 'PUT',
       cookie: ownerCookie,
       body: { profileId, roleId: rRep.json.id, branchIds: [branchId] }
     });
+    assert.equal(roWriteProfileFail.status, 400);
+
+    // Assign read-only profile with FLS to opUser, and assign write M06_SALES profile to adminUser
+    const roProfRes = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles`, {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: { code: 'M06_RO_SALES', name: 'M06 Read Only Sales Profile', allowedModules: ['sales'] }
+    });
+    assert.equal(roProfRes.status, 201);
+    const roProfileId = roProfRes.json.id;
+    await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles/${roProfileId}/permissions`, {
+      method: 'PUT',
+      cookie: ownerCookie,
+      body: { permissions: [{ code: 'sales.read', allowed: true }] }
+    });
+    await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles/${roProfileId}/fields`, {
+      method: 'PUT',
+      cookie: ownerCookie,
+      body: { fields: [{ objectName: 'customer', fieldName: 'credit_limit', canRead: true, canEdit: false }] }
+    });
+
+    const assignOp = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${opUser.id}/assignments`, {
+      method: 'PUT',
+      cookie: ownerCookie,
+      body: { profileId: roProfileId, roleId: rRep.json.id, branchIds: [branchId] }
+    });
     assert.equal(assignOp.status, 200);
 
-    const delUsedProfile = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles/${profileId}`, {
+    const assignAdmProf = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${adminUser.id}/assignments`, {
+      method: 'PUT',
+      cookie: ownerCookie,
+      body: { profileId }
+    });
+    assert.equal(assignAdmProf.status, 200);
+
+    const delUsedProfile = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles/${roProfileId}`, {
       method: 'DELETE',
       cookie: ownerCookie
     });
@@ -564,6 +615,25 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
     });
     assert.equal(numSeqPost.status, 201);
 
+    // Assign profile with admin.licensing as ADMIN -> MUST reject bounded delegation privilege escalation!
+    const privProfRes = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles`, {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: { code: 'M06_PRIV_PROF', name: 'M06 Privileged Profile' }
+    });
+    assert.equal(privProfRes.status, 201);
+    await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/profiles/${privProfRes.json.id}/permissions`, {
+      method: 'PUT',
+      cookie: ownerCookie,
+      body: { permissions: [{ code: 'admin.licensing', allowed: true }] }
+    });
+    const adminAssignEscalate = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${opUser.id}/assignments`, {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: { profileId: privProfRes.json.id }
+    });
+    assert.equal(adminAssignEscalate.status, 403);
+
     // 7. Effective Access Inspector
     const inspectOp = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/users/${opUser.id}/effective-access`, {
       cookie: ownerCookie
@@ -574,10 +644,84 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
     assert.equal(inspectOp.json.branchScope.length, 1);
     assert.equal(inspectOp.json.fieldPermissions[0].canEdit, false);
 
-    // 8. Security Center: sessions redaction, auth events, audit logs & real session revocation
+    // 8. Phase 0 Security Closure: MFA policy, Session Timeout, Operator Protection & Multi-Tenant Revocation Isolation
+    // Verify mandatory MFA policy actually rejects aal1 when mfa_required_for_all = true, then restore false
+    const deniedNoMfa = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
+    assert.equal(deniedNoMfa.status, 403);
+
+    const disableMfaPolicy = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/system-settings`, {
+      method: 'PATCH',
+      cookie: ownerCookie,
+      body: { mfaRequiredForAll: false }
+    });
+    assert.equal(disableMfaPolicy.status, 200);
+
+    // Verify opUser works once policy allows non-MFA operators
+    const beforeRevoke = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
+    assert.equal(beforeRevoke.status, 200);
+
+    // Enforce session_timeout_minutes: stale session timestamp triggers 401
+    await adminPool.query(
+      `UPDATE sv_auth.ba_session SET "updatedAt" = now() - interval '20 minutes' WHERE "userId" = $1`,
+      [opUser.id]
+    );
+    await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/system-settings`, {
+      method: 'PATCH',
+      cookie: ownerCookie,
+      body: { sessionTimeoutMinutes: 15 }
+    });
+    const staleSessDenied = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
+    assert.equal(staleSessDenied.status, 401);
+    await adminPool.query(`UPDATE sv_auth.ba_session SET "updatedAt" = now() WHERE "userId" = $1`, [opUser.id]);
+    await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/system-settings`, {
+      method: 'PATCH',
+      cookie: ownerCookie,
+      body: { sessionTimeoutMinutes: 720 }
+    });
+
+    // Multi-tenant isolation: give opUser active access in TENANT_ALPHA; revoking opUser in M06_TENANT MUST NOT break TENANT_ALPHA!
+    await adminPool.query(
+      `INSERT INTO sv_control.membership (tenant_id, user_id, active, role, grants)
+       VALUES ($1, $2, true, 'OPERATOR', ARRAY['core.context.read'])
+       ON CONFLICT (tenant_id, user_id) DO UPDATE SET active = true`,
+      [TENANT_ALPHA, opUser.id]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
+       VALUES ($1, $2, 'ACTIVE', $3, $4, $5)
+       ON CONFLICT DO NOTHING`,
+      [TENANT_ALPHA, opUser.id, fullLtId, futureIso, USER_ALPHA]
+    );
+
+    const revokeOp = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/security/sessions/revoke`, {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: { userId: opUser.id }
+    });
+    assert.equal(revokeOp.status, 201);
+    assert.ok(revokeOp.json.revokedCount >= 1);
+
+    const afterRevokeM06 = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
+    assert.equal(afterRevokeM06.status, 401);
+    const stillValidAlpha = await jsonReq(baseUrl, `/v1/tenants/${TENANT_ALPHA}/context`, { cookie: opUser.aal1Cookie });
+    assert.equal(stillValidAlpha.status, 200);
+
+    // Tenant admin MUST NOT see or revoke active platform operator sessions!
+    await adminPool.query(
+      `INSERT INTO sv_control.operator (user_id, email, role, active) VALUES ($1, $2, 'SUPPORT_ADMIN', true)
+       ON CONFLICT (user_id) DO UPDATE SET active = true`,
+      [adminUser.id, adminUser.email]
+    );
+    const revokePlatAttempt = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/security/sessions/revoke`, {
+      method: 'POST',
+      cookie: ownerCookie,
+      body: { userId: adminUser.id }
+    });
+    assert.equal(revokePlatAttempt.status, 403);
+
+    // Security Center session list, auth events & permission audit log checks
     const sessRes = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/security/sessions`, { cookie: ownerCookie });
     assert.equal(sessRes.status, 200);
-    assert.ok(sessRes.json.length >= 2);
     assert.doesNotMatch(JSON.stringify(sessRes.json), /"token"|"secret"|"password"|"backupCodes"/i);
 
     const authEventsRes = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/security/auth-events`, { cookie: ownerCookie });
@@ -589,35 +733,34 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
     });
     assert.equal(auditPermRes.status, 200);
     assert.ok(auditPermRes.json.some((a) => a.action === 'ROLE_HIERARCHY_MOVED'));
-
-    // Verify opUser's session works BEFORE revocation, and IMMEDIATELY returns 401 AFTER revocation
-    const beforeRevoke = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
-    assert.equal(beforeRevoke.status, 200);
-
-    const revokeOp = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/security/sessions/revoke`, {
-      method: 'POST',
-      cookie: ownerCookie,
-      body: { userId: opUser.id }
-    });
-    assert.equal(revokeOp.status, 201);
-    assert.ok(revokeOp.json.revokedCount >= 1);
-
-    const afterRevoke = await jsonReq(baseUrl, `/v1/tenants/${M06_TENANT}/context`, { cookie: opUser.aal1Cookie });
-    assert.equal(afterRevoke.status, 401);
   } finally {
     api.kill('SIGTERM');
     if (createdBaUsers.length > 0) {
-      await adminPool.query(`DELETE FROM sv_auth.auth_event WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_auth.ba_two_factor WHERE "userId" = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_auth.ba_session WHERE "userId" = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_auth.ba_account WHERE "userId" = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_control.license_assignment WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_data.permission_set_assignment WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_data.user_access_assignment WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_data.user_branch_assignment WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_control.membership WHERE user_id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_auth.user WHERE id = ANY($1::uuid[])`, [createdBaUsers]);
-      await adminPool.query(`DELETE FROM sv_auth.ba_user WHERE id = ANY($1::uuid[])`, [createdBaUsers]);
+      const literalList = createdBaUsers
+        .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+        .map((id) => `'${id}'::uuid`)
+        .join(', ');
+      if (literalList) {
+        await adminPool.query(
+          `DO $$
+           DECLARE v_uids uuid[] := ARRAY[${literalList}];
+           BEGIN
+             DELETE FROM sv_control.tenant_session_revocation WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_control.operator WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_auth.auth_event WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_auth.ba_two_factor WHERE "userId" = ANY(v_uids);
+             DELETE FROM sv_auth.ba_session WHERE "userId" = ANY(v_uids);
+             DELETE FROM sv_auth.ba_account WHERE "userId" = ANY(v_uids);
+             DELETE FROM sv_control.license_assignment WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_data.permission_set_assignment WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_data.user_access_assignment WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_data.user_branch_assignment WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_control.membership WHERE user_id = ANY(v_uids);
+             DELETE FROM sv_auth.user WHERE id = ANY(v_uids);
+             DELETE FROM sv_auth.ba_user WHERE id = ANY(v_uids);
+           END $$;`
+        );
+      }
     }
     await bundle.pool.end();
     await adminPool.end();

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Inject,
   Param,
@@ -98,11 +99,22 @@ export class SecurityController {
         throw new BadRequestException('Target user does not belong to this tenant');
       }
 
-      const res = await client.query<{ revoked_count: number }>(
-        `SELECT sv_control.revoke_tenant_user_session($1, $2, $3) AS revoked_count`,
-        [tenantId, data.userId, data.sessionId ?? null]
-      );
-      return Number(res.rows[0]?.revoked_count ?? 0);
+      try {
+        const res = await client.query<{ revoked_count: number }>(
+          `SELECT sv_control.revoke_tenant_user_session($1, $2, $3) AS revoked_count`,
+          [tenantId, data.userId, data.sessionId ?? null]
+        );
+        return Number(res.rows[0]?.revoked_count ?? 0);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : '';
+        if (message.includes('PLATFORM_OPERATOR_SESSION_PROTECTED')) {
+          throw new ForbiddenException('Tenant administrators cannot revoke platform operator sessions');
+        }
+        if (message.includes('TARGET_NOT_TENANT_MEMBER')) {
+          throw new BadRequestException('Target user does not belong to this tenant');
+        }
+        throw error;
+      }
     });
 
     if (revokedCount > 0) {
