@@ -1,0 +1,202 @@
+import React, { useState } from 'react';
+
+export interface ListRecord {
+  id: string;
+  name: string;
+  status: string;
+}
+
+/** Caller supplies only server-authorized records. No synthetic business data. */
+export function RecordList({
+  records,
+  loading = false,
+  onOpen
+}: {
+  records: ListRecord[];
+  loading?: boolean;
+  onOpen?: (record: ListRecord) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [descending, setDescending] = useState(false);
+  const [page, setPage] = useState(0);
+  const [showStatus, setShowStatus] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const filtered = records
+    .filter(
+      (r) =>
+        r.name.toLowerCase().includes(search.toLowerCase()) && (!status || r.status === status)
+    )
+    .sort((a, b) => (descending ? -1 : 1) * a.name.localeCompare(b.name));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / 20));
+  const current = Math.min(page, totalPages - 1);
+
+  return (
+    <section aria-label="Records">
+      <label>
+        Search records
+        <input
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+        />
+      </label>
+      <details style={{ marginBottom: 10 }}>
+        <summary>Filters and columns</summary>
+        <div className="actions">
+          <label>
+            Status
+            <select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">All statuses</option>
+              {Array.from(new Set(records.map((r) => r.status))).map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={showStatus}
+              onChange={(e) => setShowStatus(e.target.checked)}
+            />
+            Show status
+          </label>
+        </div>
+      </details>
+
+      {loading ? (
+        <p role="status">Loading records…</p>
+      ) : !filtered.length ? (
+        <p role="status">
+          {records.length
+            ? 'No matching records. Try another search or filter.'
+            : 'No records available.'}
+        </p>
+      ) : (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Select</th>
+                <th aria-sort={descending ? 'descending' : 'ascending'}>
+                  <button type="button" onClick={() => setDescending(!descending)}>
+                    Name {descending ? '↓' : '↑'}
+                  </button>
+                </th>
+                {showStatus && <th>Status</th>}
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.slice(current * 20, current * 20 + 20).map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      aria-label={'Select ' + r.name}
+                      checked={selected.includes(r.id)}
+                      onChange={(e) =>
+                        setSelected((items) =>
+                          e.target.checked ? [...items, r.id] : items.filter((id) => id !== r.id)
+                        )
+                      }
+                    />
+                  </td>
+                  <td>{r.name}</td>
+                  {showStatus && <td>{r.status}</td>}
+                  <td>
+                    <button type="button" disabled={!onOpen} onClick={() => onOpen?.(r)}>
+                      View
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="actions" style={{ marginTop: 10 }}>
+        <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>
+          Previous
+        </button>
+        <span>
+          Page {current + 1} of {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={(current + 1) * 20 >= filtered.length}
+          onClick={() => setPage(current + 1)}
+        >
+          Next
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function RecordDetail({
+  title,
+  fields,
+  related,
+  history,
+  actions
+}: {
+  title: string;
+  fields: Record<string, string>;
+  related?: React.ReactNode;
+  history?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  const [tab, setTab] = useState('Details');
+  return (
+    <section className="panel">
+      <div className="actions" style={{ justifyContent: 'space-between' }}>
+        <h2>{title}</h2>
+        {actions}
+      </div>
+      <div className="actions" style={{ marginBottom: 12 }}>
+        {['Details', 'Related', 'Activity'].map((t) => (
+          <button
+            type="button"
+            key={t}
+            className={tab === t ? 'primary' : ''}
+            aria-pressed={tab === t}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'Details' ? (
+        <dl>
+          {Object.entries(fields).map(([name, value]) => (
+            <React.Fragment key={name}>
+              <dt>
+                <strong>{name}</strong>
+              </dt>
+              <dd style={{ marginLeft: 0, marginBottom: 8 }}>{value}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      ) : tab === 'Related' ? (
+        related ?? <p>No related records available.</p>
+      ) : (
+        history ?? <p>No activity available.</p>
+      )}
+    </section>
+  );
+}

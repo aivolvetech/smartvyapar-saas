@@ -8,7 +8,7 @@ import {
   type TenantSummary
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
-import { AdminConsole } from './AdminConsole.js';
+import { RdmsWorkspace } from './RdmsWorkspace.js';
 import '@sv/ui/styles.css';
 
 const branding = resolveBranding({
@@ -159,10 +159,14 @@ function ClientApp() {
       setTenants(refreshed);
       const joined = await api.getTenantContext(accepted.tenantId);
       setCtx(joined);
-      setNotice(`Account registered and invitation accepted as ${accepted.role}. Complete MFA setup next for admin actions.`);
+      setNotice(
+        `Account registered and invitation accepted as ${accepted.role}. Complete MFA setup next for admin actions.`
+      );
     } else {
       setAuthView('login');
-      setNotice('Sign in with your verified account first, then open "Accept New Invitation" in your workspace sidebar.');
+      setNotice(
+        'Sign in with your verified account first, then click "Accept New Invitation" in your workspace picker.'
+      );
     }
   }
 
@@ -203,7 +207,9 @@ function ClientApp() {
     setTotpUri(enrollment.totpUri ?? '');
     setTotpSecret(enrollment.secret ?? '');
     setBackupCodes(enrollment.backupCodes ?? []);
-    setNotice('Authenticator secret generated. Add the Manual Setup Key to your app, then enter the 6-digit code.');
+    setNotice(
+      'Authenticator secret generated. Add the Manual Setup Key to your app, then enter the 6-digit code.'
+    );
   }
 
   async function verifyMfa() {
@@ -324,7 +330,7 @@ function ClientApp() {
                     <p>
                       {inviteMode === 'new_user'
                         ? 'Invitation-only registration: enter the invitation token issued by your administrator and set your password.'
-                        : 'Sign in with your verified account first, then enter your invitation token inside your workspace sidebar.'}
+                        : 'Sign in with your verified account first, then enter your invitation token inside your workspace picker.'}
                     </p>
                     {inviteMode === 'new_user' && (
                       <>
@@ -367,56 +373,107 @@ function ClientApp() {
               )}
 
               <div className="actions" style={{ justifyContent: 'center', marginBottom: 20 }}>
-                <button type="button" onClick={() => setAuthView('login')}>Sign In</button>
-                <button type="button" onClick={() => setAuthView('forgot')}>Forgot Password</button>
-                <button type="button" onClick={() => setAuthView('accept_invite')}>Register / Accept Invitation</button>
+                <button type="button" onClick={() => setAuthView('login')}>
+                  Sign In
+                </button>
+                <button type="button" onClick={() => setAuthView('forgot')}>
+                  Forgot Password
+                </button>
+                <button type="button" onClick={() => setAuthView('accept_invite')}>
+                  Register / Accept Invitation
+                </button>
               </div>
             </>
           )}
         </div>
+      ) : showMfaPasswordPrompt ? (
+        <main className="workspace-picker">
+          <div className="panel">
+            <h2>Enroll TOTP Authenticator (Mandatory for Tenant Admin)</h2>
+            <p>Confirm your current account password to generate an authenticator setup key.</p>
+            <label>
+              Current Password
+              <input
+                type="password"
+                value={mfaPassword}
+                onChange={(e) => setMfaPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </label>
+            <div className="actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || !mfaPassword}
+                onClick={() => void run(submitMfaEnrollment)}
+              >
+                Generate Authenticator Secret
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMfaPasswordPrompt(false);
+                  setMfaPassword('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </main>
+      ) : factor ? (
+        <main className="workspace-picker">
+          <MfaPanel
+            title={totpSecret ? 'Complete Authenticator Enrollment' : 'Step-Up Verification (aal2)'}
+            qrCode={qr}
+            totpUri={totpUri}
+            secret={totpSecret}
+            backupCodes={backupCodes}
+            code={code}
+            busy={busy}
+            onCodeChange={setCode}
+            onVerify={() => run(verifyMfa)}
+            onCancel={() => {
+              setFactor('');
+              setQr('');
+              setTotpUri('');
+              setTotpSecret('');
+              setCode('');
+            }}
+          />
+        </main>
+      ) : ctx ? (
+        <RdmsWorkspace
+          tenantId={ctx.tenantId}
+          tenants={tenants}
+          ctx={ctx}
+          api={api}
+          userEmail={session.user.email ?? 'User'}
+          branding={branding}
+          onMessage={showMessage}
+          onPreference={(mode) =>
+            run(async () => {
+              await api.updatePreference(ctx.tenantId, mode);
+              setCtx({ ...ctx, uiMode: mode });
+            }, `UI mode updated to ${mode}.`)
+          }
+          onSetupMfa={() => void run(setupMfa)}
+          onSwitchWorkspace={() => setCtx(null)}
+          onSignOutAll={
+            authClient.revokeAllSessions
+              ? () => void run(() => authClient.revokeAllSessions!())
+              : undefined
+          }
+        />
       ) : (
-        <main className="workspace">
-          <aside>
-            <p className="eyebrow">YOUR WORKSPACES</p>
-            {tenants.map((tenant) => (
-              <button
-                key={tenant.id}
-                type="button"
-                className={ctx?.tenantId === tenant.id ? 'primary' : ''}
-                onClick={() =>
-                  void run(async () => {
-                    setCtx(null);
-                    setCtx(await api.getTenantContext(tenant.id));
-                  })
-                }
-              >
-                {tenant.name}
-                <small>{tenant.role}</small>
-              </button>
-            ))}
-            <hr />
-            <button type="button" disabled={busy} onClick={() => setShowAcceptInSession(!showAcceptInSession)}>
-              Accept New Invitation
-            </button>
-            <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
-              Verify / set up MFA
-            </button>
-            {authClient.revokeAllSessions && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void run(() => authClient.revokeAllSessions!())}
-              >
-                Sign out all devices
-              </button>
-            )}
-          </aside>
-
-          <section className="content">
+        <main className="workspace-picker">
+          <section className="panel">
             <p className="eyebrow">SIGNED IN · {session.user.email}</p>
+            <h1>Select your organization workspace</h1>
+            <p>Access is governed by your active membership, license assignment, and tenant entitlement.</p>
 
             {showAcceptInSession && (
-              <div className="panel">
+              <div className="panel" style={{ marginTop: 14 }}>
                 <h2>Accept Organization Invitation</h2>
                 <label>
                   Invitation Token
@@ -424,7 +481,10 @@ function ClientApp() {
                 </label>
                 <label>
                   Display Name
-                  <input value={inviteDisplayName} onChange={(e) => setInviteDisplayName(e.target.value)} />
+                  <input
+                    value={inviteDisplayName}
+                    onChange={(e) => setInviteDisplayName(e.target.value)}
+                  />
                 </label>
                 <div className="actions">
                   <button
@@ -437,114 +497,47 @@ function ClientApp() {
                   >
                     Accept Invitation
                   </button>
-                  <button type="button" onClick={() => setShowAcceptInSession(false)}>Cancel</button>
-                </div>
-              </div>
-            )}
-
-            {showMfaPasswordPrompt && (
-              <div className="panel">
-                <h2>Enroll TOTP Authenticator (Mandatory for Tenant Admin)</h2>
-                <p>Confirm your current account password to generate an authenticator setup key.</p>
-                <label>
-                  Current Password
-                  <input
-                    type="password"
-                    value={mfaPassword}
-                    onChange={(e) => setMfaPassword(e.target.value)}
-                    autoComplete="current-password"
-                  />
-                </label>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busy || !mfaPassword}
-                    onClick={() => void run(submitMfaEnrollment)}
-                  >
-                    Generate Authenticator Secret
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMfaPasswordPrompt(false);
-                      setMfaPassword('');
-                    }}
-                  >
+                  <button type="button" onClick={() => setShowAcceptInSession(false)}>
                     Cancel
                   </button>
                 </div>
               </div>
             )}
 
-            {factor && (
-              <MfaPanel
-                title={totpSecret ? 'Complete Authenticator Enrollment' : 'Step-Up Verification (aal2)'}
-                qrCode={qr}
-                totpUri={totpUri}
-                secret={totpSecret}
-                backupCodes={backupCodes}
-                code={code}
-                busy={busy}
-                onCodeChange={setCode}
-                onVerify={() => run(verifyMfa)}
-                onCancel={() => {
-                  setFactor('');
-                  setQr('');
-                  setTotpUri('');
-                  setTotpSecret('');
-                  setCode('');
-                }}
-              />
-            )}
-
-            {ctx ? (
-              <>
-                <h1>{tenants.find((t) => t.id === ctx.tenantId)?.name ?? 'Workspace'}</h1>
-                <div className="cards">
-                  <div className="panel">
-                    <p>Role</p>
-                    <h2>{ctx.role}</h2>
-                  </div>
-                  <div className="panel">
-                    <p>License</p>
-                    <h2>{ctx.license?.status ?? 'Unlicensed'}</h2>
-                  </div>
-                  <div className="panel">
-                    <p>Enabled modules</p>
-                    <h2>{ctx.features.length}</h2>
-                  </div>
-                </div>
-
-                <div className="panel">
-                  <h2>Workspace UI mode preference</h2>
-                  <div className="actions">
-                    {(['CLASSIC', 'MODERN'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={ctx.uiMode === mode ? 'primary' : ''}
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            await api.updatePreference(ctx.tenantId, mode);
-                            setCtx({ ...ctx, uiMode: mode });
-                          }, `UI mode updated to ${mode}.`)
-                        }
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {(ctx.role === 'OWNER' || ctx.role === 'ADMIN') && (
-                  <AdminConsole tenantId={ctx.tenantId} api={api} onMessage={showMessage} />
-                )}
-              </>
-            ) : (
-              <h1>{tenants.length === 0 ? 'No active workspaces yet — accept an invitation or contact your admin.' : 'Select a workspace'}</h1>
-            )}
+            <div className="workspace-picker-list">
+              {tenants.map((tenant) => (
+                <button
+                  key={tenant.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(async () => setCtx(await api.getTenantContext(tenant.id)))}
+                >
+                  <span>{tenant.name}</span>
+                  <small>{tenant.role}</small>
+                </button>
+              ))}
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowAcceptInSession(!showAcceptInSession)}
+              >
+                Accept New Invitation
+              </button>
+              <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
+                Verify / set up MFA
+              </button>
+              {authClient.revokeAllSessions && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(() => authClient.revokeAllSessions!())}
+                >
+                  Sign out all devices
+                </button>
+              )}
+            </div>
           </section>
         </main>
       )}
@@ -561,9 +554,11 @@ function ClientApp() {
         </div>
       )}
 
-      <StatusFooter
-        label={`${branding.productName} · ${branding.tagline} · Client Workspace Portal`}
-      />
+      {!ctx && (
+        <StatusFooter
+          label={`${branding.productName} · ${branding.tagline} · Client Workspace Portal`}
+        />
+      )}
     </div>
   );
 }

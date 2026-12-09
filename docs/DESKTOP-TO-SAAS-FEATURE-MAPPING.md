@@ -1,0 +1,46 @@
+# Desktop DMS to Smart Vyapar SaaS Feature Mapping
+
+## Purpose
+
+This document maps the read-only desktop reference application (`aivolvetech/smartvyapar`, branches `main` and `feature/offline-distributor-dms-demo`) to Smart Vyapar RDMS SaaS. It is a migration and UI-parity reference, not an approval to move desktop data models or Electron/SQLite code into SaaS.
+
+## Architecture Boundary
+
+| Area | Desktop reference | SaaS destination | Delivery state |
+| --- | --- | --- | --- |
+| Runtime | Electron + React + local SQLite/Prisma | React/Vite + NestJS + PostgreSQL 18 | Deliberately separate |
+| Authentication | Local DMS session/users | Better Auth, MFA and invitation-only onboarding | Implemented in SaaS |
+| Isolation | Local distributor database | Tenant-scoped PostgreSQL RLS and entitlement checks | Implemented in SaaS |
+| Authorization | Local user/role controls | Profiles, roles, permission sets, scopes and license assignment | Implemented in SaaS |
+| Financial/inventory posting | Desktop repositories and local transaction lifecycle | Future tenant-scoped API modules | Not implemented |
+
+## Functional Mapping
+
+| Desktop capability | Desktop workflow/reference | SaaS RDMS web destination | Current web behaviour |
+| --- | --- | --- | --- |
+| Dashboard | Sales, purchases, inventory, receivables, payables, cash/bank, low stock | Dashboard workspace | Authorized summary KPIs, live organizational directory (`RecordList`/`RecordDetail`), and M06+ financial placeholders |
+| Product & pricing | Products, barcode, HSN, UOM, categories, brands, tax, price books | Master Data | Navigation and prototype screens; posting/import disabled |
+| Customers & suppliers | Directories, balances, ledgers, credit/payment records | Master Data + Accounting | Navigation and prototype screens; posting/import disabled |
+| Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Navigation, entitlement probe (`GET /sales/access`), and prototype screens; posting disabled |
+| Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Navigation and prototype screens; posting disabled |
+| Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Navigation and prototype screens; transaction operations disabled |
+| Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | Navigation and prototype screens; posting disabled |
+| Import/export | Master and transaction CSV/Excel imports, import history/templates | Module-level import affordance | Disabled until validation/audit API is approved |
+| Reports | Sales, purchase, stock, GST, returns, outstanding, collection, notes | Reports | Report workspace prototype; data API pending |
+| Settings/users | Company, DMS users, invoice preferences, number series, backup | Administration | Existing SaaS tenant APIs retained for organization, users, RBAC and licensing |
+
+## SaaS Security Requirements for Every Future Module
+
+1. Protected tenant endpoints must invoke `verifyTenantContext(...)` with explicit endpoint policy.
+2. Every tenant-owned record must use tenant ID, composite tenant references and PostgreSQL RLS.
+3. Financial posting, stock movement, document series and quotas must execute in atomic transactions with idempotency keys.
+4. Frontend selectors, route visibility and disabled buttons are never authorization decisions.
+5. New database work must use additive migrations only; migrations `000`–`014` must not be altered.
+
+## Backend Work Required Before Enabling UI Actions
+
+- Tenant-scoped product/catalog, customer/supplier, price/tax and import APIs.
+- Approval-aware sales/purchase order and invoice lifecycle APIs.
+- Atomic inventory movement, adjustment, transfer and stock ledger APIs.
+- Accounting posting, receipt/payment allocation, aging and banking reconciliation APIs.
+- Report/query APIs with permission, branch, warehouse and field-level scope enforcement.
