@@ -204,6 +204,46 @@ test('M10.1 unit: UOM exact conversions and integer-only enforcement', () => {
       }),
     /strictly positive/
   );
+
+  // M10.2 Phase 0: Preserve full precision & reject incompatible UOM precision instead of truncating
+  const fullPrec = convertUomQuantityExact({
+    quantity: '0.123456',
+    fromConversionFactorToBase: '1',
+    toConversionFactorToBase: '0.000001',
+    fromDecimalAllowed: true,
+    fromDecimalPlaces: 6,
+    toDecimalAllowed: false,
+    toDecimalPlaces: 0
+  });
+  assert.equal(fullPrec.convertedQuantity, '123456');
+  assert.equal(fullPrec.baseQuantity, '0.123456');
+
+  assert.throws(
+    () =>
+      convertUomQuantityExact({
+        quantity: '1.234',
+        fromConversionFactorToBase: '1',
+        toConversionFactorToBase: '1',
+        fromDecimalAllowed: true,
+        fromDecimalPlaces: 2,
+        toDecimalAllowed: true,
+        toDecimalPlaces: 2
+      }),
+    /exceeding configured precision \(2\)/
+  );
+  assert.throws(
+    () =>
+      convertUomQuantityExact({
+        quantity: '2.5',
+        fromConversionFactorToBase: '0.001',
+        toConversionFactorToBase: '1',
+        fromDecimalAllowed: true,
+        fromDecimalPlaces: 3,
+        toDecimalAllowed: true,
+        toDecimalPlaces: 3
+      }),
+    /incompatible with target UOM/
+  );
 });
 
 test('M10.1 unit: GSTIN/PAN/HSN validation, category cycle detection, bank masking, and XSS image rejection', () => {

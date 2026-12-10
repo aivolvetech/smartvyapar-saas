@@ -55,7 +55,11 @@ const RESERVED_OBJECT_NAMES = new Set([
   'product_category',
   'brand',
   'tax_rate',
-  'price_book'
+  'price_book',
+  'warehouse_location',
+  'inventory_transaction',
+  'stock_transfer',
+  'physical_stock_count'
 ]);
 
 const FIELD_TYPES = [

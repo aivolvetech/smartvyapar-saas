@@ -21,6 +21,10 @@ import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
 import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
 import { PriceBookPanel } from './master-data/PriceBookPanel.js';
 import { ProductMasterPanel } from './master-data/ProductMasterPanel.js';
+import { InventoryOverviewPanel } from './inventory/InventoryOverviewPanel.js';
+import { InventoryOperationsPanel } from './inventory/InventoryOperationsPanel.js';
+import { StockTransfersPanel } from './inventory/StockTransfersPanel.js';
+import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
@@ -68,7 +72,11 @@ const STANDARD_MASTER_OBJECT_ROUTE: Partial<Record<string, StandardRoute>> = {
   tax_rate: 'tax',
   customer: 'customers',
   supplier: 'suppliers',
-  price_book: 'price-lists'
+  price_book: 'price-lists',
+  warehouse_location: 'warehouse-management',
+  inventory_transaction: 'stock-ledger',
+  stock_transfer: 'stock-transfers',
+  physical_stock_count: 'stock-adjustments'
 };
 
 type Route = StandardRoute | `custom:${string}`;
@@ -1270,7 +1278,21 @@ export function RdmsWorkspace({
               {route !== 'administration' &&
                 route !== 'approvals' &&
                 !route.startsWith('custom:') &&
-                !['products', 'categories', 'brands', 'units', 'customers', 'suppliers', 'price-lists', 'tax'].includes(
+                ![
+                  'products',
+                  'categories',
+                  'brands',
+                  'units',
+                  'customers',
+                  'suppliers',
+                  'price-lists',
+                  'tax',
+                  'stock-overview',
+                  'stock-ledger',
+                  'stock-adjustments',
+                  'stock-transfers',
+                  'warehouse-management'
+                ].includes(
                   route
                 ) && (
                   <button type="button" disabled className="primary">
@@ -1432,6 +1454,35 @@ export function RdmsWorkspace({
                         Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
                       )
                     }
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'stock-overview' ? (
+                  <InventoryOverviewPanel
+                    api={api}
+                    tenantId={tenantId}
+                    warehouses={visibleWarehouses}
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'stock-ledger' || tab.route === 'stock-adjustments' ? (
+                  <InventoryOperationsPanel
+                    mode={tab.route}
+                    api={api}
+                    tenantId={tenantId}
+                    warehouses={visibleWarehouses}
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'stock-transfers' ? (
+                  <StockTransfersPanel
+                    api={api}
+                    tenantId={tenantId}
+                    warehouses={visibleWarehouses}
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'warehouse-management' ? (
+                  <WarehouseLocationsPanel
+                    api={api}
+                    tenantId={tenantId}
+                    warehouses={visibleWarehouses}
                     onMessage={onMessage}
                   />
                 ) : (

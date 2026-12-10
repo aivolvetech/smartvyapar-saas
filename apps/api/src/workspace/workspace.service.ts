@@ -161,6 +161,9 @@ const STANDARD_SEARCH_ROUTES = [
   { route: 'sales-invoices', label: 'Sales Invoices', category: 'Sales Management' },
   { route: 'purchase-orders', label: 'Purchase Orders', category: 'Purchase Management' },
   { route: 'stock-overview', label: 'Stock Overview', category: 'Inventory' },
+  { route: 'stock-ledger', label: 'Stock Ledger', category: 'Inventory' },
+  { route: 'stock-adjustments', label: 'Stock Adjustments', category: 'Inventory' },
+  { route: 'stock-transfers', label: 'Stock Transfers', category: 'Inventory' },
   { route: 'warehouse-management', label: 'Warehouse Management', category: 'Inventory' },
   { route: 'customer-ledger', label: 'Customer Ledger', category: 'Accounting' },
   { route: 'reports', label: 'Business Reports', category: 'Reports' }

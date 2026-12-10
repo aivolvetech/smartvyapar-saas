@@ -393,33 +393,54 @@ export async function verifyTenantContext(
     )
   ).rows.map((r) => r.id);
 
-  const assignedBranches = (
-    await client.query<{ branch_id: string; organization_id: string }>(
-      `SELECT uba.branch_id, b.organization_id
-       FROM sv_data.user_branch_assignment uba
-       JOIN sv_data.branch b ON b.tenant_id = uba.tenant_id AND b.id = uba.branch_id
-       WHERE uba.tenant_id = $1 AND uba.user_id = $2 AND uba.active = true AND b.active = true`,
-      [tenantId, identity.id]
-    )
-  ).rows;
+  const isTenantAdmin = row.role === 'OWNER' || row.role === 'ADMIN';
 
-  const assignedWarehouses = (
-    await client.query<{ warehouse_id: string; organization_id: string }>(
-      `SELECT uwa.warehouse_id, w.organization_id
-       FROM sv_data.user_warehouse_assignment uwa
-       JOIN sv_data.warehouse w ON w.tenant_id = uwa.tenant_id AND w.id = uwa.warehouse_id
-       WHERE uwa.tenant_id = $1 AND uwa.user_id = $2 AND uwa.active = true AND w.active = true`,
-      [tenantId, identity.id]
-    )
-  ).rows;
+  const assignedBranches = isTenantAdmin
+    ? []
+    : (
+        await client.query<{ branch_id: string; organization_id: string }>(
+          `SELECT uba.branch_id, b.organization_id
+           FROM sv_data.user_branch_assignment uba
+           JOIN sv_data.branch b ON b.tenant_id = uba.tenant_id AND b.id = uba.branch_id
+           WHERE uba.tenant_id = $1 AND uba.user_id = $2 AND uba.active = true AND b.active = true`,
+          [tenantId, identity.id]
+        )
+      ).rows;
 
-  const allowedBranches = assignedBranches.map((b) => b.branch_id);
-  const allowedWarehouses = assignedWarehouses.map((w) => w.warehouse_id);
+  const assignedWarehouses = isTenantAdmin
+    ? []
+    : (
+        await client.query<{ warehouse_id: string; organization_id: string }>(
+          `SELECT uwa.warehouse_id, w.organization_id
+           FROM sv_data.user_warehouse_assignment uwa
+           JOIN sv_data.warehouse w ON w.tenant_id = uwa.tenant_id AND w.id = uwa.warehouse_id
+           WHERE uwa.tenant_id = $1 AND uwa.user_id = $2 AND uwa.active = true AND w.active = true`,
+          [tenantId, identity.id]
+        )
+      ).rows;
+
+  const allowedBranches = isTenantAdmin
+    ? (
+        await client.query<{ id: string }>(
+          `SELECT id FROM sv_data.branch WHERE tenant_id = $1 AND active = true`,
+          [tenantId]
+        )
+      ).rows.map((r) => r.id)
+    : assignedBranches.map((b) => b.branch_id);
+
+  const allowedWarehouses = isTenantAdmin
+    ? (
+        await client.query<{ id: string }>(
+          `SELECT id FROM sv_data.warehouse WHERE tenant_id = $1 AND active = true`,
+          [tenantId]
+        )
+      ).rows.map((r) => r.id)
+    : assignedWarehouses.map((w) => w.warehouse_id);
 
   // Admins access all active tenant organizations; operators are scoped by assigned branches/warehouses if any are defined,
   // or active tenant orgs only when organization-unrestricted reads apply (explicit targetOrganizationId still checked against active orgs).
   let allowedOrganizations: string[];
-  if (row.role === 'OWNER' || row.role === 'ADMIN') {
+  if (isTenantAdmin) {
     allowedOrganizations = activeOrgIds;
   } else {
     const scopedOrgIds = new Set([

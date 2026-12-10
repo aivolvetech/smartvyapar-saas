@@ -14,6 +14,16 @@ import type {
   CustomerDto,
   CustomerType,
   InAppNotificationDto,
+  InventoryBalanceDto,
+  InventoryCostLayerDto,
+  InventoryDashboardDto,
+  InventoryReconciliationRowDto,
+  InventorySettingsDto,
+  InventoryTransactionDto,
+  InventoryTransactionStatus,
+  InventoryTransactionType,
+  InventoryValuationHistoryDto,
+  PhysicalStockCountDto,
   PriceBookDto,
   PriceBookEntryDto,
   PriceBookType,
@@ -25,6 +35,15 @@ import type {
   ProductUomDto,
   ResolvedPriceDto,
   StandardMasterObjectApiName,
+  StockAlertStatus,
+  StockBatchDto,
+  StockBucket,
+  StockLedgerDto,
+  StockReservationDto,
+  StockSerialDto,
+  StockSerialHistoryDto,
+  StockTransferDto,
+  StockTransferStatus,
   SupplierDto,
   SupplierProductDto,
   SupplyType,
@@ -34,6 +53,9 @@ import type {
   TaxType,
   UnitCategory,
   UnitOfMeasureDto,
+  ValuationMethod,
+  WarehouseLocationDto,
+  WarehouseLocationType,
   WorkflowDefinitionDto,
   WorkflowExecutionDto,
   WorkflowExecutionStepDto,
@@ -2361,6 +2383,7 @@ export function createApiClient(config: ApiClientConfig) {
         asOfDate?: string;
         organizationId?: string | null;
         branchId?: string | null;
+        currency?: string;
         supplyType?: SupplyType;
         includeTaxBreakdown?: boolean;
       }
@@ -2369,6 +2392,500 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/master-data/pricing/resolve`,
         'POST',
         body
+      ),
+
+    // M10.2 Enterprise Inventory Management
+    getInventorySettings: (tenantId: string) =>
+      request<InventorySettingsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/settings`
+      ),
+    updateInventorySettings: (
+      tenantId: string,
+      body: {
+        defaultValuationMethod?: ValuationMethod;
+        allowNegativeStock?: boolean;
+        enforceFinancialYearOpening?: boolean;
+        defaultReservationExpiryHours?: number;
+        nearExpiryAlertDays?: number;
+      }
+    ) =>
+      request<InventorySettingsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/settings`,
+        'PUT',
+        body
+      ),
+    migrateInventoryValuation: (
+      tenantId: string,
+      body: { targetMethod: ValuationMethod; reason: string }
+    ) =>
+      request<{ settings: InventorySettingsDto; migratedBalances: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/settings/migrate-valuation`,
+        'POST',
+        body
+      ),
+    getInventoryDashboard: (tenantId: string, warehouseId?: string) => {
+      const qs = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : '';
+      return request<InventoryDashboardDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/dashboard${qs}`
+      );
+    },
+    getInventoryReconciliation: (tenantId: string, warehouseId?: string) => {
+      const qs = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : '';
+      return request<InventoryReconciliationRowDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/reconciliation${qs}`
+      );
+    },
+    listWarehouseLocations: (
+      tenantId: string,
+      query?: { warehouseId?: string; locationType?: WarehouseLocationType; activeOnly?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.locationType) qs.set('locationType', query.locationType);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<WarehouseLocationDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/locations${suffix}`
+      );
+    },
+    createWarehouseLocation: (
+      tenantId: string,
+      body: {
+        warehouseId: string;
+        code: string;
+        name: string;
+        zone?: string;
+        rack?: string;
+        bin?: string;
+        locationType?: WarehouseLocationType;
+        isDefault?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<WarehouseLocationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/locations`,
+        'POST',
+        body
+      ),
+    updateWarehouseLocation: (
+      tenantId: string,
+      locationId: string,
+      body: {
+        name?: string;
+        zone?: string;
+        rack?: string;
+        bin?: string;
+        locationType?: WarehouseLocationType;
+        isDefault?: boolean;
+        active?: boolean;
+        version?: number;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<WarehouseLocationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/locations/${encodeURIComponent(locationId)}`,
+        'PATCH',
+        body
+      ),
+    listInventoryBalances: (
+      tenantId: string,
+      query?: {
+        warehouseId?: string;
+        locationId?: string;
+        productId?: string;
+        search?: string;
+        lowStockOnly?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.locationId) qs.set('locationId', query.locationId);
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.search) qs.set('search', query.search);
+      if (query?.lowStockOnly) qs.set('lowStockOnly', 'true');
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: InventoryBalanceDto[]; total: number; cost_visible: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/balances${suffix}`
+      );
+    },
+    getProductStockSummary: (tenantId: string, productId: string) =>
+      request<{
+        product_id: string;
+        base_uom_id: string;
+        base_uom_code: string;
+        total_sellable_qty: string;
+        total_reserved_qty: string;
+        total_available_qty: string;
+        total_damaged_qty: string;
+        total_expired_qty: string;
+        total_quarantined_qty: string;
+        total_on_hand_qty: string;
+        total_in_transit_qty: string;
+        total_valuation: string | null;
+        stock_status: StockAlertStatus;
+        alternate_equivalents: Array<{ uom_id: string; uom_code: string; converted_available_qty: string }>;
+        by_warehouse: InventoryBalanceDto[];
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/balances/product/${encodeURIComponent(productId)}`
+      ),
+    recommendFefoBatches: (
+      tenantId: string,
+      warehouseId: string,
+      productId: string,
+      requiredQty: string
+    ) =>
+      request<
+        Array<{
+          batch_id: string | null;
+          batch_number: string | null;
+          location_id: string;
+          location_code: string;
+          expiry_date: string | null;
+          available_qty: string;
+          recommended_pick_qty: string;
+        }>
+      >(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/fefo-pick?warehouseId=${encodeURIComponent(warehouseId)}&productId=${encodeURIComponent(productId)}&requiredQty=${encodeURIComponent(requiredQty)}`
+      ),
+    listStockBatches: (
+      tenantId: string,
+      query?: { productId?: string; warehouseId?: string; nearExpiryDays?: number; expiredOnly?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.nearExpiryDays !== undefined) qs.set('nearExpiryDays', String(query.nearExpiryDays));
+      if (query?.expiredOnly) qs.set('expiredOnly', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<StockBatchDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/batches${suffix}`
+      );
+    },
+    listStockSerials: (
+      tenantId: string,
+      query?: { productId?: string; warehouseId?: string; status?: string; search?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.status) qs.set('status', query.status);
+      if (query?.search) qs.set('search', query.search);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<StockSerialDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/serials${suffix}`
+      );
+    },
+    getSerialHistory: (tenantId: string, serialId: string) =>
+      request<StockSerialHistoryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/serials/${encodeURIComponent(serialId)}/history`
+      ),
+    listInventoryTransactions: (
+      tenantId: string,
+      query?: { warehouseId?: string; transactionType?: InventoryTransactionType; status?: InventoryTransactionStatus }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.transactionType) qs.set('transactionType', query.transactionType);
+      if (query?.status) qs.set('status', query.status);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<InventoryTransactionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions${suffix}`
+      );
+    },
+    getInventoryTransaction: (tenantId: string, txId: string) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}`
+      ),
+    createInventoryTransaction: (
+      tenantId: string,
+      body: {
+        idempotencyKey: string;
+        transactionType: InventoryTransactionType;
+        subType?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId: string;
+        financialYearId?: string | null;
+        effectiveDate: string;
+        referenceType?: string | null;
+        referenceId?: string | null;
+        referenceNumber?: string | null;
+        reason?: string;
+        remarks?: string;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+        postImmediately?: boolean;
+        lines: Array<{
+          productId: string;
+          locationId?: string | null;
+          batchId?: string | null;
+          batchNumber?: string | null;
+          manufacturingDate?: string | null;
+          expiryDate?: string | null;
+          inputUomId: string;
+          inputQuantity: string;
+          direction?: 1 | -1;
+          targetBucket?: StockBucket;
+          unitCost?: string;
+          serialNumbers?: string[];
+          reservationId?: string | null;
+          notes?: string;
+        }>;
+      }
+    ) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions`,
+        'POST',
+        body
+      ),
+    submitInventoryTransaction: (tenantId: string, txId: string) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}/submit`,
+        'POST',
+        {}
+      ),
+    approveInventoryTransaction: (tenantId: string, txId: string) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}/approve`,
+        'POST',
+        {}
+      ),
+    postInventoryTransaction: (tenantId: string, txId: string) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}/post`,
+        'POST',
+        {}
+      ),
+    reverseInventoryTransaction: (tenantId: string, txId: string, reason: string) =>
+      request<{ original: InventoryTransactionDto; reversal: InventoryTransactionDto }>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}/reverse`,
+        'POST',
+        { reason }
+      ),
+    cancelInventoryTransaction: (tenantId: string, txId: string) =>
+      request<InventoryTransactionDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transactions/${encodeURIComponent(txId)}/cancel`,
+        'POST',
+        {}
+      ),
+    listStockLedger: (
+      tenantId: string,
+      query?: { warehouseId?: string; productId?: string; batchId?: string; transactionId?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.batchId) qs.set('batchId', query.batchId);
+      if (query?.transactionId) qs.set('transactionId', query.transactionId);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<StockLedgerDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/ledger${suffix}`
+      );
+    },
+    listInventoryCostLayers: (
+      tenantId: string,
+      query?: { warehouseId?: string; productId?: string; openOnly?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.openOnly) qs.set('openOnly', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<InventoryCostLayerDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/cost-layers${suffix}`
+      );
+    },
+    listInventoryValuationHistory: (
+      tenantId: string,
+      query?: { warehouseId?: string; productId?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.productId) qs.set('productId', query.productId);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<InventoryValuationHistoryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/valuation-history${suffix}`
+      );
+    },
+    listStockReservations: (
+      tenantId: string,
+      query?: { warehouseId?: string; productId?: string; status?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.status) qs.set('status', query.status);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<StockReservationDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/reservations${suffix}`
+      );
+    },
+    createStockReservation: (
+      tenantId: string,
+      body: {
+        warehouseId: string;
+        locationId?: string | null;
+        productId: string;
+        batchId?: string | null;
+        serialId?: string | null;
+        inputUomId?: string | null;
+        quantity: string;
+        referenceType: string;
+        referenceId?: string | null;
+        referenceNumber?: string | null;
+        expiresInHours?: number;
+      }
+    ) =>
+      request<StockReservationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/reservations`,
+        'POST',
+        body
+      ),
+    releaseStockReservation: (tenantId: string, resId: string) =>
+      request<StockReservationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/reservations/${encodeURIComponent(resId)}/release`,
+        'POST',
+        {}
+      ),
+    expireStaleReservations: (tenantId: string) =>
+      request<{ expiredCount: number; releasedIds: string[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/reservations/expire-stale`,
+        'POST',
+        {}
+      ),
+    listStockTransfers: (
+      tenantId: string,
+      query?: { status?: StockTransferStatus; warehouseId?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.status) qs.set('status', query.status);
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<StockTransferDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers${suffix}`
+      );
+    },
+    getStockTransfer: (tenantId: string, transferId: string) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}`
+      ),
+    createStockTransfer: (
+      tenantId: string,
+      body: {
+        idempotencyKey: string;
+        sourceWarehouseId: string;
+        destWarehouseId: string;
+        notes?: string;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+        lines: Array<{
+          productId: string;
+          sourceLocationId?: string | null;
+          destLocationId?: string | null;
+          batchId?: string | null;
+          inputUomId: string;
+          quantity: string;
+          serialNumbers?: string[];
+        }>;
+      }
+    ) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers`,
+        'POST',
+        body
+      ),
+    approveStockTransfer: (tenantId: string, transferId: string) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}/approve`,
+        'POST',
+        {}
+      ),
+    dispatchStockTransfer: (tenantId: string, transferId: string, effectiveDate?: string) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}/dispatch`,
+        'POST',
+        effectiveDate ? { effectiveDate } : {}
+      ),
+    receiveStockTransfer: (
+      tenantId: string,
+      transferId: string,
+      body: {
+        receiptKey?: string;
+        effectiveDate?: string;
+        notes?: string;
+        lines: Array<{
+          lineId: string;
+          receiveQty: string;
+          shortageQty?: string;
+          damagedQty?: string;
+          destLocationId?: string | null;
+          serialNumbers?: string[];
+          damagedSerialNumbers?: string[];
+        }>;
+      }
+    ) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}/receive`,
+        'POST',
+        body
+      ),
+    cancelStockTransfer: (tenantId: string, transferId: string) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}/cancel`,
+        'POST',
+        {}
+      ),
+    reverseStockTransfer: (tenantId: string, transferId: string, reason: string) =>
+      request<StockTransferDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/transfers/${encodeURIComponent(transferId)}/reverse`,
+        'POST',
+        { reason }
+      ),
+    listPhysicalCounts: (tenantId: string, warehouseId?: string) => {
+      const qs = warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : '';
+      return request<PhysicalStockCountDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts${qs}`
+      );
+    },
+    getPhysicalCount: (tenantId: string, countId: string) =>
+      request<PhysicalStockCountDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}`
+      ),
+    createPhysicalCount: (
+      tenantId: string,
+      body: { warehouseId: string; locationId?: string | null; productIds?: string[]; notes?: string }
+    ) =>
+      request<PhysicalStockCountDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts`,
+        'POST',
+        body
+      ),
+    recordPhysicalCountLines: (
+      tenantId: string,
+      countId: string,
+      lines: Array<{ lineId: string; countedQty: string; recountRequired?: boolean; notes?: string }>
+    ) =>
+      request<PhysicalStockCountDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}/record`,
+        'POST',
+        { lines }
+      ),
+    approvePhysicalCount: (tenantId: string, countId: string) =>
+      request<PhysicalStockCountDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}/approve`,
+        'POST',
+        {}
+      ),
+    postPhysicalCountAdjustment: (tenantId: string, countId: string) =>
+      request<PhysicalStockCountDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}/post`,
+        'POST',
+        {}
       )
   };
 }

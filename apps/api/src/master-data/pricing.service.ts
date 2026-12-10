@@ -7,10 +7,13 @@ import {
   NotFoundException
 } from '@nestjs/common';
 import {
+  assertQuantityMatchesUomPrecision,
   calculateGstTaxBreakdown,
   divideBigIntWithRounding,
+  formatExactScaledMinimum,
   formatScaledDecimal,
   parseDecimalScaled,
+  parseExactDecimalStrict,
   type PriceBookDto,
   type PriceBookEntryDto,
   type PriceBookTierDto,
@@ -441,8 +444,17 @@ export class PricingService {
       )
     ).rows;
 
+    const pbMeta = await this.adapter.resolveStandardMetadata(client, tenantId, 'price_book', ctx);
+    this.adapter.assertStandardObjectAction(pbMeta, 'read', 'Price Book');
+    const canReadPurchase = this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'purchase_price');
+    const canReadMin = this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'min_selling_price');
+    const canReadWholesale = this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'wholesale_price');
+
     return entries.map((e) => ({
       ...e,
+      purchase_price: canReadPurchase ? e.purchase_price : null,
+      min_selling_price: canReadMin ? e.min_selling_price : null,
+      wholesale_price: canReadWholesale ? e.wholesale_price : null,
       tiers: tiers.filter((t) => t.price_book_entry_id === e.id)
     }));
   }
@@ -644,7 +656,14 @@ export class PricingService {
     if (!existing) throw new NotFoundException('Price book entry not found');
     if (existing.version !== data.version) throw new ConflictException(`Optimistic lock conflict: expected ${existing.version}`);
 
-    const nextPur = data.purchasePrice ?? existing.purchase_price;
+    const pbMeta = await this.adapter.resolveStandardMetadata(client, tenantId, 'price_book', ctx);
+    const editedCore: string[] = [];
+    if (data.purchasePrice !== undefined) editedCore.push('purchase_price');
+    if (data.minSellingPrice !== undefined) editedCore.push('min_selling_price');
+    if (data.wholesalePrice !== undefined) editedCore.push('wholesale_price');
+    this.adapter.assertCoreFieldEditsPermitted(ctx, pbMeta, editedCore);
+
+    const nextPur = data.purchasePrice ?? (existing.purchase_price ?? '0.0000');
     const nextSel = data.sellingPrice ?? existing.selling_price;
     const nextMrp = data.mrp ?? existing.mrp;
     const nextMin = data.minSellingPrice !== undefined ? data.minSellingPrice : existing.min_selling_price;
@@ -828,14 +847,34 @@ export class PricingService {
       asOfDate?: string;
       organizationId?: string | null;
       branchId?: string | null;
+      currency?: string;
       supplyType?: SupplyType;
       includeTaxBreakdown?: boolean;
     }
   ): Promise<ResolvedPriceDto> {
     const asOf = params.asOfDate ?? new Date().toISOString().slice(0, 10);
     const qtyStr = params.quantity ?? '1';
-    const qty6 = parseDecimalScaled(qtyStr, 6);
+    let qty6: bigint;
+    try {
+      qty6 = parseExactDecimalStrict(qtyStr, 6);
+    } catch (err: unknown) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Invalid quantity');
+    }
     if (qty6 <= 0n) throw new BadRequestException('Quantity must be greater than zero');
+
+    const [prodMeta, pbMeta, custMeta] = await Promise.all([
+      this.adapter.resolveStandardMetadata(client, tenantId, 'product', ctx),
+      this.adapter.resolveStandardMetadata(client, tenantId, 'price_book', ctx),
+      this.adapter.resolveStandardMetadata(client, tenantId, 'customer', ctx)
+    ]);
+    this.adapter.assertStandardObjectAction(prodMeta, 'read', 'Product');
+    this.adapter.assertStandardObjectAction(pbMeta, 'read', 'Price Book');
+
+    // Phase 0 M10.1: Validate requested organization & branch authorization and parent-child link upfront
+    const reqScope = await this.adapter.resolveScopeAndAssert(client, tenantId, ctx, {
+      organizationId: params.organizationId ?? null,
+      branchId: params.branchId ?? null
+    });
 
     const product = (
       await client.query<{
@@ -844,6 +883,8 @@ export class PricingService {
         name: string;
         base_uom_id: string;
         base_uom_code: string;
+        base_decimal_allowed: boolean;
+        base_decimal_places: number;
         tax_rate_id: string | null;
         tax_inclusive: boolean;
         purchase_price: string;
@@ -856,6 +897,7 @@ export class PricingService {
         archived: boolean;
       }>(
         `SELECT p.id, p.product_code, p.name, p.base_uom_id, u.code AS base_uom_code,
+                u.decimal_allowed AS base_decimal_allowed, u.decimal_places AS base_decimal_places,
                 p.tax_rate_id, p.tax_inclusive, p.purchase_price::text, p.selling_price::text,
                 p.mrp::text, p.min_selling_price::text, p.organization_id, p.branch_id, p.active, p.archived
          FROM sv_data.product p
@@ -871,30 +913,49 @@ export class PricingService {
 
     const targetUomId = params.uomId ?? product.base_uom_id;
     let targetUomCode = product.base_uom_code;
+    let targetDecAllowed = product.base_decimal_allowed;
+    let targetDecPlaces = product.base_decimal_places;
     let conversionFactor = '1.000000';
     if (targetUomId !== product.base_uom_id) {
       const pu = (
-        await client.query<{ conversion_factor: string; uom_code: string; active: boolean }>(
-          `SELECT pu.conversion_factor::text, u.code AS uom_code, pu.active
+        await client.query<{
+          conversion_factor: string;
+          uom_code: string;
+          decimal_allowed: boolean;
+          decimal_places: number;
+          u_active: boolean;
+          active: boolean;
+        }>(
+          `SELECT pu.conversion_factor::text, u.code AS uom_code,
+                  u.decimal_allowed, u.decimal_places, u.active AS u_active, pu.active
            FROM sv_data.product_uom pu
            JOIN sv_data.unit_of_measure u ON u.tenant_id = pu.tenant_id AND u.id = pu.uom_id
-           WHERE pu.tenant_id = $1 AND pu.product_id = $2 AND pu.uom_id = $3`,
+           WHERE pu.tenant_id = $1 AND pu.product_id = $2 AND pu.uom_id = $3 AND u.archived = false`,
           [tenantId, product.id, targetUomId]
         )
       ).rows[0];
-      if (!pu || !pu.active) {
+      if (!pu || !pu.active || !pu.u_active) {
         throw new BadRequestException('Selected UOM is not configured or active on this product');
       }
       conversionFactor = pu.conversion_factor;
       targetUomCode = pu.uom_code;
+      targetDecAllowed = pu.decimal_allowed;
+      targetDecPlaces = pu.decimal_places;
+    }
+
+    try {
+      assertQuantityMatchesUomPrecision(qtyStr, targetDecAllowed, targetDecPlaces, targetUomCode);
+    } catch (err: unknown) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'Incompatible UOM quantity precision');
     }
 
     let customerPbId: string | null = null;
     let customerType: string | null = null;
-    let resolvedOrgId = params.organizationId ?? product.organization_id;
-    let resolvedBranchId = params.branchId ?? product.branch_id;
+    let custOrgId: string | null = null;
+    let custBranchId: string | null = null;
 
     if (params.customerId) {
+      this.adapter.assertStandardObjectAction(custMeta, 'read', 'Customer');
       const cust = (
         await client.query<{
           assigned_price_book_id: string | null;
@@ -913,27 +974,91 @@ export class PricingService {
         throw new NotFoundException('Active customer not found');
       }
       this.adapter.assertRecordScope(ctx, cust);
-      customerPbId = cust.assigned_price_book_id;
+      if (reqScope.organizationId && cust.organization_id && cust.organization_id !== reqScope.organizationId) {
+        throw new BadRequestException('Customer organization does not match requested organization scope');
+      }
+      if (reqScope.branchId && cust.branch_id && cust.branch_id !== reqScope.branchId) {
+        throw new BadRequestException('Customer branch does not match requested branch scope');
+      }
+      customerPbId = this.adapter.isCoreFieldReadable(ctx, custMeta.flsMap, 'assigned_price_book_id')
+        ? cust.assigned_price_book_id
+        : null;
       customerType = cust.customer_type;
-      resolvedOrgId = resolvedOrgId ?? cust.organization_id;
-      resolvedBranchId = resolvedBranchId ?? cust.branch_id;
+      custOrgId = cust.organization_id;
+      custBranchId = cust.branch_id;
     }
 
-    // Load candidate active date-valid price books
-    const books = (
+    const effectiveScope = await this.adapter.resolveScopeAndAssert(client, tenantId, ctx, {
+      organizationId: reqScope.organizationId ?? custOrgId ?? product.organization_id ?? null,
+      branchId: reqScope.branchId ?? custBranchId ?? product.branch_id ?? null
+    });
+    const resolvedOrgId = effectiveScope.organizationId;
+    const resolvedBranchId = effectiveScope.branchId;
+
+    let orgBaseCurrency = 'INR';
+    if (resolvedOrgId) {
+      const osRow = (
+        await client.query<{ base_currency: string }>(
+          `SELECT base_currency FROM sv_data.organization_settings WHERE tenant_id = $1 AND organization_id = $2`,
+          [tenantId, resolvedOrgId]
+        )
+      ).rows[0];
+      if (osRow?.base_currency) {
+        orgBaseCurrency = osRow.base_currency.trim().toUpperCase();
+      }
+    }
+    const targetCurrency = (params.currency?.trim().toUpperCase() || orgBaseCurrency).slice(0, 3);
+
+    // Load active date-valid price books scoped strictly by user org/branch authorization & currency
+    const pbParams: unknown[] = [tenantId, asOf, targetCurrency];
+    const pbScopeClauses = this.adapter.buildScopeSqlPredicates(ctx, pbParams, 'r');
+    const rawBooks = (
       await client.query<PriceBookDto>(
-        `SELECT id, tenant_id, code, name, book_type, currency, organization_id, branch_id,
-                effective_from::text, effective_to::text, priority, is_default, active, archived
-         FROM sv_data.price_book
-         WHERE tenant_id = $1
-           AND archived = false
-           AND active = true
-           AND (effective_from IS NULL OR effective_from <= $2::date)
-           AND (effective_to IS NULL OR effective_to >= $2::date)
-         ORDER BY priority ASC, updated_at DESC`,
-        [tenantId, asOf]
+        `SELECT r.id, r.tenant_id, r.code, r.name, r.book_type, r.currency, r.organization_id, r.branch_id,
+                r.effective_from::text, r.effective_to::text, r.priority, r.is_default, r.active, r.archived
+         FROM sv_data.price_book r
+         WHERE r.tenant_id = $1
+           AND r.archived = false
+           AND r.active = true
+           AND (r.effective_from IS NULL OR r.effective_from <= $2::date)
+           AND (r.effective_to IS NULL OR r.effective_to >= $2::date)
+           AND upper(r.currency) = $3
+           ${pbScopeClauses.length > 0 ? `AND ${pbScopeClauses.join(' AND ')}` : ''}
+         ORDER BY r.priority ASC, r.updated_at DESC`,
+        pbParams
       )
     ).rows;
+
+    const isBookCompatible = (book: PriceBookDto): boolean => {
+      if (book.organization_id && book.organization_id !== resolvedOrgId) return false;
+      if (book.branch_id && book.branch_id !== resolvedBranchId) return false;
+      if (ctx.allowedOrganizations.length > 0 && book.organization_id && !ctx.allowedOrganizations.includes(book.organization_id)) {
+        return false;
+      }
+      if (ctx.allowedBranches.length > 0 && book.branch_id && !ctx.allowedBranches.includes(book.branch_id)) {
+        return false;
+      }
+      return true;
+    };
+    const books = rawBooks.filter(isBookCompatible);
+
+    if (customerPbId) {
+      const assignedAuthorized = books.some((b) => b.id === customerPbId);
+      if (!assignedAuthorized) {
+        // Explicit check whether customer's price book exists in tenant but violates scope/org/branch/currency
+        const existsOther = (
+          await client.query<{ organization_id: string | null; branch_id: string | null; currency: string; active: boolean; archived: boolean }>(
+            `SELECT organization_id, branch_id, currency, active, archived FROM sv_data.price_book WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, customerPbId]
+          )
+        ).rows[0];
+        if (existsOther && existsOther.active && !existsOther.archived) {
+          throw new ForbiddenException(
+            'Customer-assigned price book is not authorized or compatible with requested organization, branch, or currency'
+          );
+        }
+      }
+    }
 
     const orderedCandidates: Array<{ book: PriceBookDto; source: PriceResolutionSource }> = [];
     const seenBookIds = new Set<string>();
@@ -1017,7 +1142,7 @@ export class PricingService {
           product_name: product.name,
           uom_id: targetUomId,
           uom_code: targetUomCode,
-          quantity: formatScaledDecimal(qty6, 6, 3),
+          quantity: formatExactScaledMinimum(qty6, 6, 3),
           price_book_id: cand.book.id,
           price_book_code: cand.book.code,
           price_book_name: cand.book.name,
@@ -1042,8 +1167,8 @@ export class PricingService {
       if (targetUomId !== product.base_uom_id) {
         const baseEntry = await findEntry(cand.book.id, product.base_uom_id, true);
         if (baseEntry) {
-          const baseQtyScaled6 = (qty6 * parseDecimalScaled(conversionFactor, 6)) / 1_000_000n;
-          const baseQtyStr = formatScaledDecimal(baseQtyScaled6, 6, 6);
+          const baseQty12 = qty6 * parseExactDecimalStrict(conversionFactor, 6);
+          const baseQtyStr = formatExactScaledMinimum(baseQty12, 12, 6);
           const tier = await matchTier(baseEntry.id, baseQtyStr);
           const unitBase = tier ? tier.unit_price : baseEntry.selling_price;
           resolved = {
@@ -1052,7 +1177,7 @@ export class PricingService {
             product_name: product.name,
             uom_id: targetUomId,
             uom_code: targetUomCode,
-            quantity: formatScaledDecimal(qty6, 6, 3),
+            quantity: formatExactScaledMinimum(qty6, 6, 3),
             price_book_id: cand.book.id,
             price_book_code: cand.book.code,
             price_book_name: cand.book.name,
@@ -1076,13 +1201,18 @@ export class PricingService {
     }
 
     if (!resolved) {
+      if (targetCurrency !== orgBaseCurrency) {
+        throw new BadRequestException(
+          `Requested currency ${targetCurrency} does not match organization base currency ${orgBaseCurrency} and no matching price book exists`
+        );
+      }
       resolved = {
         product_id: product.id,
         product_code: product.product_code,
         product_name: product.name,
         uom_id: targetUomId,
         uom_code: targetUomCode,
-        quantity: formatScaledDecimal(qty6, 6, 3),
+        quantity: formatExactScaledMinimum(qty6, 6, 3),
         price_book_id: null,
         price_book_code: null,
         price_book_name: null,
@@ -1097,10 +1227,19 @@ export class PricingService {
         wholesale_price: null,
         purchase_price: mulExact4(product.purchase_price, conversionFactor)!,
         tax_inclusive: product.tax_inclusive,
-        currency: 'INR',
+        currency: targetCurrency,
         effective_as_of: asOf
       };
     }
+
+    // Phase 0 M10.1: Enforce Field-Level Security on sensitive pricing response fields
+    const canReadPurchase =
+      this.adapter.isCoreFieldReadable(ctx, prodMeta.flsMap, 'purchase_price') &&
+      this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'purchase_price');
+    const canReadMinSelling =
+      this.adapter.isCoreFieldReadable(ctx, prodMeta.flsMap, 'min_selling_price') &&
+      this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'min_selling_price');
+    const canReadWholesale = this.adapter.isCoreFieldReadable(ctx, pbMeta.flsMap, 'wholesale_price');
 
     let taxBreakdown: TaxCalculationBreakdownDto | null = null;
     if (params.includeTaxBreakdown && product.tax_rate_id) {
@@ -1136,6 +1275,9 @@ export class PricingService {
 
     return {
       ...resolved,
+      purchase_price: canReadPurchase ? resolved.purchase_price : null,
+      min_selling_price: canReadMinSelling ? resolved.min_selling_price : null,
+      wholesale_price: canReadWholesale ? resolved.wholesale_price : null,
       tax_breakdown: taxBreakdown
     };
   }

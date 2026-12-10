@@ -773,15 +773,20 @@ export class MasterDataCatalogService {
 
     const loadMapping = async (uomId: string) => {
       const uRow = (
-        await client.query<{ decimal_allowed: boolean; decimal_places: number; active: boolean }>(
-          `SELECT decimal_allowed, decimal_places, active FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND id = $2 AND archived = false`,
+        await client.query<{ code: string; decimal_allowed: boolean; decimal_places: number; active: boolean }>(
+          `SELECT code, decimal_allowed, decimal_places, active FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND id = $2 AND archived = false`,
           [tenantId, uomId]
         )
       ).rows[0];
       if (!uRow || !uRow.active) throw new BadRequestException('Selected UOM is invalid or inactive');
 
       if (uomId === product.base_uom_id) {
-        return { factor: '1.000000', decimalAllowed: uRow.decimal_allowed, decimalPlaces: uRow.decimal_places };
+        return {
+          code: uRow.code,
+          factor: '1.000000',
+          decimalAllowed: uRow.decimal_allowed,
+          decimalPlaces: uRow.decimal_places
+        };
       }
       const pu = (
         await client.query<{ conversion_factor: string; active: boolean }>(
@@ -792,7 +797,12 @@ export class MasterDataCatalogService {
       if (!pu || !pu.active) {
         throw new BadRequestException('UOM is not configured or active for this product');
       }
-      return { factor: pu.conversion_factor, decimalAllowed: uRow.decimal_allowed, decimalPlaces: uRow.decimal_places };
+      return {
+        code: uRow.code,
+        factor: pu.conversion_factor,
+        decimalAllowed: uRow.decimal_allowed,
+        decimalPlaces: uRow.decimal_places
+      };
     };
 
     const from = await loadMapping(params.fromUomId);
@@ -803,7 +813,11 @@ export class MasterDataCatalogService {
         fromConversionFactorToBase: from.factor,
         toConversionFactorToBase: to.factor,
         toDecimalAllowed: to.decimalAllowed,
-        toDecimalPlaces: to.decimalPlaces
+        toDecimalPlaces: to.decimalPlaces,
+        fromDecimalAllowed: from.decimalAllowed,
+        fromDecimalPlaces: from.decimalPlaces,
+        fromUomCode: from.code,
+        toUomCode: to.code
       });
       return {
         productId: product.id,

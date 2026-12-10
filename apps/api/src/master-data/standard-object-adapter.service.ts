@@ -80,6 +80,34 @@ const STANDARD_OBJECT_SPECS: StandardObjectSeedSpec[] = [
     pluralLabel: 'Price Books',
     description: 'Multi-tier price book header & pricing policy.',
     recordNameLabel: 'Price Book Name'
+  },
+  {
+    apiName: 'warehouse_location',
+    singularLabel: 'Warehouse Location',
+    pluralLabel: 'Warehouse Locations',
+    description: 'Warehouse zone, rack, bin, and quarantine/damaged/expired storage locations.',
+    recordNameLabel: 'Location Name'
+  },
+  {
+    apiName: 'inventory_transaction',
+    singularLabel: 'Inventory Transaction',
+    pluralLabel: 'Inventory Transactions',
+    description: 'Authoritative stock receipt, issue, opening stock, and adjustment documents.',
+    recordNameLabel: 'Transaction Number'
+  },
+  {
+    apiName: 'stock_transfer',
+    singularLabel: 'Stock Transfer',
+    pluralLabel: 'Stock Transfers',
+    description: 'Intra-organization warehouse-to-warehouse stock transfer orders.',
+    recordNameLabel: 'Transfer Number'
+  },
+  {
+    apiName: 'physical_stock_count',
+    singularLabel: 'Physical Stock Count',
+    pluralLabel: 'Physical Stock Counts',
+    description: 'Cycle counting and physical stock reconciliation sheets.',
+    recordNameLabel: 'Count Number'
   }
 ];
 

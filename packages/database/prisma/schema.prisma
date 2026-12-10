@@ -65,13 +65,30 @@ model Tenant {
   dashboards             DashboardDefinition[]
   productCategories      ProductCategory[]
   brands                 Brand[]
-  unitsOfMeasure         UnitOfMeasure[]
-  taxRates               TaxRate[]
-  priceBooks             PriceBook[]
-  products               Product[]
-  customers              Customer[]
-  suppliers              Supplier[]
-  priceRevisionHistories PriceRevisionHistory[]
+  unitsOfMeasure             UnitOfMeasure[]
+  taxRates                   TaxRate[]
+  priceBooks                 PriceBook[]
+  products                   Product[]
+  customers                  Customer[]
+  suppliers                  Supplier[]
+  priceRevisionHistories     PriceRevisionHistory[]
+  inventorySettings          InventorySettings?
+  warehouseLocations         WarehouseLocation[]
+  stockBatches               StockBatch[]
+  stockSerials               StockSerial[]
+  stockSerialHistories       StockSerialHistory[]
+  inventoryTransactions      InventoryTransaction[]
+  inventoryTransactionLines  InventoryTransactionLine[]
+  stockLedgers               StockLedger[]
+  inventoryBalances          InventoryBalance[]
+  inventoryCostLayers        InventoryCostLayer[]
+  inventoryCostConsumptions  InventoryCostConsumption[]
+  inventoryValuationHistory  InventoryValuationHistory[]
+  stockReservations          StockReservation[]
+  stockTransfers             StockTransfer[]
+  stockTransferLines         StockTransferLine[]
+  physicalStockCounts        PhysicalStockCount[]
+  physicalStockCountLines    PhysicalStockCountLine[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -526,8 +543,17 @@ model Organization {
   financialYears  FinancialYear[]
   settings        OrganizationSettings?
   sharingRules    RecordSharingRule[]
-  numberSequences NumberSequence[]
-  dynamicRecords  DynamicRecord[]
+  numberSequences       NumberSequence[]
+  dynamicRecords        DynamicRecord[]
+  warehouseLocations    WarehouseLocation[]
+  stockSerials          StockSerial[]
+  inventoryTransactions InventoryTransaction[]
+  stockLedgers          StockLedger[]
+  inventoryBalances     InventoryBalance[]
+  inventoryCostLayers   InventoryCostLayer[]
+  stockReservations     StockReservation[]
+  stockTransfers        StockTransfer[]
+  physicalStockCounts   PhysicalStockCount[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -549,8 +575,18 @@ model Branch {
   departments       Department[]
   warehouses        Warehouse[]
   userAssignments   UserBranchAssignment[]
-  numberSequences   NumberSequence[]
-  dynamicRecords    DynamicRecord[]
+  numberSequences       NumberSequence[]
+  dynamicRecords        DynamicRecord[]
+  warehouseLocations    WarehouseLocation[]
+  stockSerials          StockSerial[]
+  inventoryTransactions InventoryTransaction[]
+  stockLedgers          StockLedger[]
+  inventoryBalances     InventoryBalance[]
+  inventoryCostLayers   InventoryCostLayer[]
+  stockReservations     StockReservation[]
+  sourceStockTransfers  StockTransfer[]        @relation("TransferSourceBranch")
+  destStockTransfers    StockTransfer[]        @relation("TransferDestBranch")
+  physicalStockCounts   PhysicalStockCount[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -588,8 +624,19 @@ model Warehouse {
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   organization    Organization              @relation(fields: [tenantId, organizationId], references: [tenantId, id])
   branch          Branch                    @relation(fields: [tenantId, branchId], references: [tenantId, id])
-  userAssignments UserWarehouseAssignment[]
-  dynamicRecords  DynamicRecord[]
+  userAssignments            UserWarehouseAssignment[]
+  dynamicRecords             DynamicRecord[]
+  warehouseLocations         WarehouseLocation[]
+  stockSerials               StockSerial[]
+  inventoryTransactions      InventoryTransaction[]
+  stockLedgers               StockLedger[]
+  inventoryBalances          InventoryBalance[]
+  inventoryCostLayers        InventoryCostLayer[]
+  inventoryValuationHistory  InventoryValuationHistory[]
+  stockReservations          StockReservation[]
+  sourceStockTransfers       StockTransfer[]             @relation("TransferSourceWarehouse")
+  destStockTransfers         StockTransfer[]             @relation("TransferDestWarehouse")
+  physicalStockCounts        PhysicalStockCount[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -598,15 +645,16 @@ model Warehouse {
 }
 
 model FinancialYear {
-  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId       String       @map("tenant_id") @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  code           String
-  startsOn       DateTime     @map("starts_on") @db.Date
-  endsOn         DateTime     @map("ends_on") @db.Date
-  status         String       @default("OPEN")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String                 @map("tenant_id") @db.Uuid
+  organizationId        String                 @map("organization_id") @db.Uuid
+  code                  String
+  startsOn              DateTime               @map("starts_on") @db.Date
+  endsOn                DateTime               @map("ends_on") @db.Date
+  status                String                 @default("OPEN")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization          Organization           @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  inventoryTransactions InventoryTransaction[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -1659,9 +1707,11 @@ model UnitOfMeasure {
   baseProducts          Product[]        @relation("ProductBaseUom")
   salesProducts         Product[]        @relation("ProductSalesUom")
   purchaseProducts      Product[]        @relation("ProductPurchaseUom")
-  productUoms           ProductUom[]
-  productBarcodes       ProductBarcode[]
-  priceBookEntries      PriceBookEntry[]
+  productUoms                ProductUom[]
+  productBarcodes            ProductBarcode[]
+  priceBookEntries           PriceBookEntry[]
+  inventoryTransactionLines  InventoryTransactionLine[]
+  stockTransferLines         StockTransferLine[]
 
   @@unique([tenantId, id])
   @@map("unit_of_measure")
@@ -1794,8 +1844,19 @@ model Product {
   barcodes             ProductBarcode[]
   productUoms          ProductUom[]
   supplierProducts     SupplierProduct[]
-  priceBookEntries     PriceBookEntry[]
-  priceRevisions       PriceRevisionHistory[]
+  priceBookEntries          PriceBookEntry[]
+  priceRevisions            PriceRevisionHistory[]
+  stockBatches              StockBatch[]
+  stockSerials              StockSerial[]
+  stockSerialHistories      StockSerialHistory[]
+  inventoryTransactionLines InventoryTransactionLine[]
+  stockLedgers              StockLedger[]
+  inventoryBalances         InventoryBalance[]
+  inventoryCostLayers       InventoryCostLayer[]
+  inventoryValuationHistory InventoryValuationHistory[]
+  stockReservations         StockReservation[]
+  stockTransferLines        StockTransferLine[]
+  physicalStockCountLines   PhysicalStockCountLine[]
 
   @@unique([tenantId, id])
   @@map("product")
@@ -2034,5 +2095,575 @@ model PriceRevisionHistory {
   product          Product   @relation(fields: [tenantId, productId], references: [tenantId, id])
 
   @@map("price_revision_history")
+  @@schema("sv_data")
+}
+
+model InventorySettings {
+  tenantId                    String   @id @map("tenant_id") @db.Uuid
+  defaultValuationMethod      String   @default("MOVING_WEIGHTED_AVERAGE") @map("default_valuation_method")
+  valuationLocked             Boolean  @default(false) @map("valuation_locked")
+  allowNegativeStock          Boolean  @default(false) @map("allow_negative_stock")
+  enforceFinancialYearOpening Boolean  @default(true) @map("enforce_financial_year_opening")
+  defaultReservationExpiryHrs Int      @default(72) @map("default_reservation_expiry_hours")
+  nearExpiryAlertDays         Int      @default(30) @map("near_expiry_alert_days")
+  updatedBy                   String?  @map("updated_by") @db.Uuid
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                      Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@map("inventory_settings")
+  @@schema("sv_data")
+}
+
+model WarehouseLocation {
+  id                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                  String                     @map("tenant_id") @db.Uuid
+  organizationId            String                     @map("organization_id") @db.Uuid
+  branchId                  String                     @map("branch_id") @db.Uuid
+  warehouseId               String                     @map("warehouse_id") @db.Uuid
+  code                      String
+  normalizedCode            String                     @map("normalized_code")
+  name                      String
+  zone                      String                     @default("")
+  rack                      String                     @default("")
+  bin                       String                     @default("")
+  locationType              String                     @default("AVAILABLE") @map("location_type")
+  isDefault                 Boolean                    @default(false) @map("is_default")
+  recordTypeId              String?                    @map("record_type_id") @db.Uuid
+  ownerUserId               String                     @map("owner_user_id") @db.Uuid
+  customDataJson            Json                       @default("{}") @map("custom_data_json")
+  active                    Boolean                    @default(true)
+  version                   Int                        @default(1)
+  createdBy                 String                     @map("created_by") @db.Uuid
+  updatedBy                 String                     @map("updated_by") @db.Uuid
+  createdAt                 DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id])
+  organization              Organization               @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch                    Branch                     @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse                 Warehouse                  @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  stockSerials              StockSerial[]
+  inventoryTransactionLines InventoryTransactionLine[]
+  stockLedgers              StockLedger[]
+  inventoryBalances         InventoryBalance[]
+  inventoryCostLayers       InventoryCostLayer[]
+  stockReservations         StockReservation[]
+  sourceTransferLines       StockTransferLine[]        @relation("TransferLineSourceLoc")
+  destTransferLines         StockTransferLine[]        @relation("TransferLineDestLoc")
+  physicalStockCounts       PhysicalStockCount[]
+  physicalStockCountLines   PhysicalStockCountLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, warehouseId, normalizedCode])
+  @@map("warehouse_location")
+  @@schema("sv_data")
+}
+
+model StockBatch {
+  id                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                  String                     @map("tenant_id") @db.Uuid
+  productId                 String                     @map("product_id") @db.Uuid
+  batchNumber               String                     @map("batch_number")
+  normalizedBatchNumber     String                     @map("normalized_batch_number")
+  manufacturingDate         DateTime?                  @map("manufacturing_date") @db.Date
+  expiryDate                DateTime?                  @map("expiry_date") @db.Date
+  status                    String                     @default("ACTIVE")
+  notes                     String                     @default("")
+  createdBy                 String                     @map("created_by") @db.Uuid
+  createdAt                 DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id])
+  product                   Product                    @relation(fields: [tenantId, productId], references: [tenantId, id])
+  stockSerials              StockSerial[]
+  inventoryTransactionLines InventoryTransactionLine[]
+  stockLedgers              StockLedger[]
+  inventoryBalances         InventoryBalance[]
+  inventoryCostLayers       InventoryCostLayer[]
+  stockReservations         StockReservation[]
+  stockTransferLines        StockTransferLine[]
+  physicalStockCountLines   PhysicalStockCountLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, normalizedBatchNumber])
+  @@map("stock_batch")
+  @@schema("sv_data")
+}
+
+model StockSerial {
+  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String               @map("tenant_id") @db.Uuid
+  productId              String               @map("product_id") @db.Uuid
+  serialNumber           String               @map("serial_number")
+  normalizedSerialNumber String               @map("normalized_serial_number")
+  organizationId         String?              @map("organization_id") @db.Uuid
+  branchId               String?              @map("branch_id") @db.Uuid
+  warehouseId            String?              @map("warehouse_id") @db.Uuid
+  locationId             String?              @map("location_id") @db.Uuid
+  batchId                String?              @map("batch_id") @db.Uuid
+  status                 String               @default("IN_STOCK")
+  unitCost               Decimal              @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  reservationId          String?              @map("reservation_id") @db.Uuid
+  lastTransactionId      String?              @map("last_transaction_id") @db.Uuid
+  version                Int                  @default(1)
+  createdBy              String               @map("created_by") @db.Uuid
+  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                 Tenant               @relation(fields: [tenantId], references: [id])
+  product                Product              @relation(fields: [tenantId, productId], references: [tenantId, id])
+  organization           Organization?        @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch                 Branch?              @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse              Warehouse?           @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location               WarehouseLocation?   @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  batch                  StockBatch?          @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  historyEntries         StockSerialHistory[]
+  stockLedgers           StockLedger[]
+  stockReservations      StockReservation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, normalizedSerialNumber])
+  @@map("stock_serial")
+  @@schema("sv_data")
+}
+
+model StockSerialHistory {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
+  serialId        String               @map("serial_id") @db.Uuid
+  productId       String               @map("product_id") @db.Uuid
+  ledgerId        String?              @map("ledger_id") @db.Uuid
+  transactionId   String               @map("transaction_id") @db.Uuid
+  fromWarehouseId String?              @map("from_warehouse_id") @db.Uuid
+  fromLocationId  String?              @map("from_location_id") @db.Uuid
+  toWarehouseId   String?              @map("to_warehouse_id") @db.Uuid
+  toLocationId    String?              @map("to_location_id") @db.Uuid
+  fromStatus      String?              @map("from_status")
+  toStatus        String               @map("to_status")
+  actorUserId     String               @map("actor_user_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant          Tenant               @relation(fields: [tenantId], references: [id])
+  serial          StockSerial          @relation(fields: [tenantId, serialId], references: [tenantId, id])
+  product         Product              @relation(fields: [tenantId, productId], references: [tenantId, id])
+  transaction     InventoryTransaction @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+  ledger          StockLedger?         @relation(fields: [tenantId, ledgerId], references: [tenantId, id])
+
+  @@map("stock_serial_history")
+  @@schema("sv_data")
+}
+
+model InventoryTransaction {
+  id                    String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String                      @map("tenant_id") @db.Uuid
+  transactionNumber     String                      @map("transaction_number")
+  idempotencyKey        String                      @map("idempotency_key")
+  transactionType       String                      @map("transaction_type")
+  subType               String?                     @map("sub_type")
+  status                String                      @default("DRAFT")
+  organizationId        String                      @map("organization_id") @db.Uuid
+  branchId              String                      @map("branch_id") @db.Uuid
+  warehouseId           String                      @map("warehouse_id") @db.Uuid
+  financialYearId       String?                     @map("financial_year_id") @db.Uuid
+  effectiveDate         DateTime                    @map("effective_date") @db.Date
+  referenceType         String?                     @map("reference_type")
+  referenceId           String?                     @map("reference_id") @db.Uuid
+  referenceNumber       String?                     @map("reference_number")
+  reversedTransactionId String?                     @map("reversed_transaction_id") @db.Uuid
+  reversalTransactionId String?                     @map("reversal_transaction_id") @db.Uuid
+  reason                String                      @default("")
+  remarks               String                      @default("")
+  postedAt              DateTime?                   @map("posted_at") @db.Timestamptz(6)
+  postedBy              String?                     @map("posted_by") @db.Uuid
+  recordTypeId          String?                     @map("record_type_id") @db.Uuid
+  ownerUserId           String                      @map("owner_user_id") @db.Uuid
+  customDataJson        Json                        @default("{}") @map("custom_data_json")
+  version               Int                         @default(1)
+  createdBy             String                      @map("created_by") @db.Uuid
+  updatedBy             String                      @map("updated_by") @db.Uuid
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                Tenant                      @relation(fields: [tenantId], references: [id])
+  organization          Organization                @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch                Branch                      @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse             Warehouse                   @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  financialYear         FinancialYear?              @relation(fields: [tenantId, financialYearId], references: [tenantId, id])
+  reversedTransaction   InventoryTransaction?       @relation("InventoryTxReversal", fields: [tenantId, reversedTransactionId], references: [tenantId, id])
+  reversedBy            InventoryTransaction[]      @relation("InventoryTxReversal")
+  lines                 InventoryTransactionLine[]
+  stockLedgers          StockLedger[]
+  serialHistoryEntries  StockSerialHistory[]
+  valuationHistories    InventoryValuationHistory[]
+  dispatchedTransfers   StockTransfer[]
+  adjustmentCounts      PhysicalStockCount[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transactionNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@map("inventory_transaction")
+  @@schema("sv_data")
+}
+
+model InventoryTransactionLine {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String               @map("tenant_id") @db.Uuid
+  transactionId     String               @map("transaction_id") @db.Uuid
+  lineNumber        Int                  @map("line_number")
+  productId         String               @map("product_id") @db.Uuid
+  locationId        String               @map("location_id") @db.Uuid
+  batchId           String?              @map("batch_id") @db.Uuid
+  inputUomId        String               @map("input_uom_id") @db.Uuid
+  inputQuantity     Decimal              @map("input_quantity") @db.Decimal(18, 6)
+  conversionFactor  Decimal              @map("conversion_factor") @db.Decimal(18, 6)
+  baseQuantity      Decimal              @map("base_quantity") @db.Decimal(18, 6)
+  direction         Int                  @db.SmallInt
+  targetBucket      String               @default("SELLABLE") @map("target_bucket")
+  unitCost          Decimal              @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  totalCost         Decimal              @default(0) @map("total_cost") @db.Decimal(18, 4)
+  serialNumbersJson Json                 @default("[]") @map("serial_numbers_json")
+  reservationId     String?              @map("reservation_id") @db.Uuid
+  notes             String               @default("")
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant            Tenant               @relation(fields: [tenantId], references: [id])
+  transaction       InventoryTransaction @relation(fields: [tenantId, transactionId], references: [tenantId, id], onDelete: Cascade)
+  product           Product              @relation(fields: [tenantId, productId], references: [tenantId, id])
+  location          WarehouseLocation    @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  batch             StockBatch?          @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  inputUom          UnitOfMeasure        @relation(fields: [tenantId, inputUomId], references: [tenantId, id])
+  stockLedgers      StockLedger[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transactionId, lineNumber])
+  @@map("inventory_transaction_line")
+  @@schema("sv_data")
+}
+
+model StockLedger {
+  id                   String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                      @map("tenant_id") @db.Uuid
+  transactionId        String                      @map("transaction_id") @db.Uuid
+  transactionLineId    String                      @map("transaction_line_id") @db.Uuid
+  transactionNumber    String                      @map("transaction_number")
+  transactionType      String                      @map("transaction_type")
+  organizationId       String                      @map("organization_id") @db.Uuid
+  branchId             String                      @map("branch_id") @db.Uuid
+  warehouseId          String                      @map("warehouse_id") @db.Uuid
+  locationId           String                      @map("location_id") @db.Uuid
+  productId            String                      @map("product_id") @db.Uuid
+  batchId              String?                     @map("batch_id") @db.Uuid
+  serialId             String?                     @map("serial_id") @db.Uuid
+  bucket               String
+  quantityDelta        Decimal                     @map("quantity_delta") @db.Decimal(18, 6)
+  unitCost             Decimal                     @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  totalCost            Decimal                     @default(0) @map("total_cost") @db.Decimal(18, 4)
+  balanceAfter         Decimal                     @map("balance_after") @db.Decimal(18, 6)
+  effectiveDate        DateTime                    @map("effective_date") @db.Date
+  postedAt             DateTime                    @default(now()) @map("posted_at") @db.Timestamptz(6)
+  actorUserId          String                      @map("actor_user_id") @db.Uuid
+  reason               String                      @default("")
+  reversedLedgerId     String?                     @map("reversed_ledger_id") @db.Uuid
+  createdAt            DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant               Tenant                      @relation(fields: [tenantId], references: [id])
+  transaction          InventoryTransaction        @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+  transactionLine      InventoryTransactionLine    @relation(fields: [tenantId, transactionLineId], references: [tenantId, id])
+  organization         Organization                @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch               Branch                      @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse            Warehouse                   @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location             WarehouseLocation           @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  product              Product                     @relation(fields: [tenantId, productId], references: [tenantId, id])
+  batch                StockBatch?                 @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  serial               StockSerial?                @relation(fields: [tenantId, serialId], references: [tenantId, id])
+  serialHistoryEntries StockSerialHistory[]
+  sourceCostLayers     InventoryCostLayer[]
+  costConsumptions     InventoryCostConsumption[]
+  valuationHistories   InventoryValuationHistory[]
+
+  @@unique([tenantId, id])
+  @@map("stock_ledger")
+  @@schema("sv_data")
+}
+
+model InventoryBalance {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  balanceKey     String            @map("balance_key")
+  organizationId String            @map("organization_id") @db.Uuid
+  branchId       String            @map("branch_id") @db.Uuid
+  warehouseId    String            @map("warehouse_id") @db.Uuid
+  locationId     String            @map("location_id") @db.Uuid
+  productId      String            @map("product_id") @db.Uuid
+  batchId        String?           @map("batch_id") @db.Uuid
+  sellableQty    Decimal           @default(0) @map("sellable_qty") @db.Decimal(18, 6)
+  reservedQty    Decimal           @default(0) @map("reserved_qty") @db.Decimal(18, 6)
+  availableQty   Decimal           @default(0) @map("available_qty") @db.Decimal(18, 6)
+  damagedQty     Decimal           @default(0) @map("damaged_qty") @db.Decimal(18, 6)
+  expiredQty     Decimal           @default(0) @map("expired_qty") @db.Decimal(18, 6)
+  quarantinedQty Decimal           @default(0) @map("quarantined_qty") @db.Decimal(18, 6)
+  onHandQty      Decimal           @default(0) @map("on_hand_qty") @db.Decimal(18, 6)
+  inTransitQty   Decimal           @default(0) @map("in_transit_qty") @db.Decimal(18, 6)
+  avgUnitCost    Decimal           @default(0) @map("avg_unit_cost") @db.Decimal(14, 4)
+  valuationTotal Decimal           @default(0) @map("valuation_total") @db.Decimal(18, 4)
+  lastMovementAt DateTime?         @map("last_movement_at") @db.Timestamptz(6)
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant            @relation(fields: [tenantId], references: [id])
+  organization   Organization      @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch         Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse      Warehouse         @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location       WarehouseLocation @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  product        Product           @relation(fields: [tenantId, productId], references: [tenantId, id])
+  batch          StockBatch?       @relation(fields: [tenantId, batchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, balanceKey])
+  @@map("inventory_balance")
+  @@schema("sv_data")
+}
+
+model InventoryCostLayer {
+  id             String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String                     @map("tenant_id") @db.Uuid
+  organizationId String                     @map("organization_id") @db.Uuid
+  branchId       String                     @map("branch_id") @db.Uuid
+  warehouseId    String                     @map("warehouse_id") @db.Uuid
+  locationId     String                     @map("location_id") @db.Uuid
+  productId      String                     @map("product_id") @db.Uuid
+  batchId        String?                    @map("batch_id") @db.Uuid
+  sourceLedgerId String                     @map("source_ledger_id") @db.Uuid
+  originalQty    Decimal                    @map("original_qty") @db.Decimal(18, 6)
+  remainingQty   Decimal                    @map("remaining_qty") @db.Decimal(18, 6)
+  unitCost       Decimal                    @map("unit_cost") @db.Decimal(14, 4)
+  receivedAt     DateTime                   @default(now()) @map("received_at") @db.Timestamptz(6)
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant                     @relation(fields: [tenantId], references: [id])
+  organization   Organization               @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch         Branch                     @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse      Warehouse                  @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location       WarehouseLocation          @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  product        Product                    @relation(fields: [tenantId, productId], references: [tenantId, id])
+  batch          StockBatch?                @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  sourceLedger   StockLedger                @relation(fields: [tenantId, sourceLedgerId], references: [tenantId, id])
+  consumptions   InventoryCostConsumption[]
+
+  @@unique([tenantId, id])
+  @@map("inventory_cost_layer")
+  @@schema("sv_data")
+}
+
+model InventoryCostConsumption {
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  issueLedgerId String             @map("issue_ledger_id") @db.Uuid
+  costLayerId   String             @map("cost_layer_id") @db.Uuid
+  consumedQty   Decimal            @map("consumed_qty") @db.Decimal(18, 6)
+  unitCost      Decimal            @map("unit_cost") @db.Decimal(14, 4)
+  totalCost     Decimal            @map("total_cost") @db.Decimal(18, 4)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant        Tenant             @relation(fields: [tenantId], references: [id])
+  issueLedger   StockLedger        @relation(fields: [tenantId, issueLedgerId], references: [tenantId, id])
+  costLayer     InventoryCostLayer @relation(fields: [tenantId, costLayerId], references: [tenantId, id])
+
+  @@map("inventory_cost_consumption")
+  @@schema("sv_data")
+}
+
+model InventoryValuationHistory {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  ledgerId            String?               @map("ledger_id") @db.Uuid
+  transactionId       String?               @map("transaction_id") @db.Uuid
+  warehouseId         String?               @map("warehouse_id") @db.Uuid
+  productId           String?               @map("product_id") @db.Uuid
+  valuationMethod     String                @map("valuation_method")
+  eventType           String                @map("event_type")
+  quantity            Decimal               @default(0) @db.Decimal(18, 6)
+  unitCost            Decimal               @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  totalCost           Decimal               @default(0) @map("total_cost") @db.Decimal(18, 4)
+  valuationAfter      Decimal               @default(0) @map("valuation_after") @db.Decimal(18, 4)
+  accountingEventJson Json                  @default("{}") @map("accounting_event_json")
+  actorUserId         String                @map("actor_user_id") @db.Uuid
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant              Tenant                @relation(fields: [tenantId], references: [id])
+  ledger              StockLedger?          @relation(fields: [tenantId, ledgerId], references: [tenantId, id])
+  transaction         InventoryTransaction? @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+  warehouse           Warehouse?            @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  product             Product?              @relation(fields: [tenantId, productId], references: [tenantId, id])
+
+  @@map("inventory_valuation_history")
+  @@schema("sv_data")
+}
+
+model StockReservation {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  reservationNumber String            @map("reservation_number")
+  organizationId    String            @map("organization_id") @db.Uuid
+  branchId          String            @map("branch_id") @db.Uuid
+  warehouseId       String            @map("warehouse_id") @db.Uuid
+  locationId        String            @map("location_id") @db.Uuid
+  productId         String            @map("product_id") @db.Uuid
+  batchId           String?           @map("batch_id") @db.Uuid
+  serialId          String?           @map("serial_id") @db.Uuid
+  referenceType     String            @map("reference_type")
+  referenceId       String?           @map("reference_id") @db.Uuid
+  referenceNumber   String?           @map("reference_number")
+  reservedQty       Decimal           @map("reserved_qty") @db.Decimal(18, 6)
+  consumedQty       Decimal           @default(0) @map("consumed_qty") @db.Decimal(18, 6)
+  remainingQty      Decimal           @map("remaining_qty") @db.Decimal(18, 6)
+  status            String            @default("ACTIVE")
+  expiresAt         DateTime          @map("expires_at") @db.Timestamptz(6)
+  createdBy         String            @map("created_by") @db.Uuid
+  releasedBy        String?           @map("released_by") @db.Uuid
+  version           Int               @default(1)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant            Tenant            @relation(fields: [tenantId], references: [id])
+  organization      Organization      @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch            Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse         Warehouse         @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location          WarehouseLocation @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  product           Product           @relation(fields: [tenantId, productId], references: [tenantId, id])
+  batch             StockBatch?       @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  serial            StockSerial?      @relation(fields: [tenantId, serialId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reservationNumber])
+  @@map("stock_reservation")
+  @@schema("sv_data")
+}
+
+model StockTransfer {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String                @map("tenant_id") @db.Uuid
+  transferNumber        String                @map("transfer_number")
+  idempotencyKey        String                @map("idempotency_key")
+  status                String                @default("DRAFT")
+  organizationId        String                @map("organization_id") @db.Uuid
+  sourceBranchId        String                @map("source_branch_id") @db.Uuid
+  sourceWarehouseId     String                @map("source_warehouse_id") @db.Uuid
+  destBranchId          String                @map("dest_branch_id") @db.Uuid
+  destWarehouseId       String                @map("dest_warehouse_id") @db.Uuid
+  dispatchTransactionId String?               @map("dispatch_transaction_id") @db.Uuid
+  dispatchedAt          DateTime?             @map("dispatched_at") @db.Timestamptz(6)
+  dispatchedBy          String?               @map("dispatched_by") @db.Uuid
+  receivedAt            DateTime?             @map("received_at") @db.Timestamptz(6)
+  receivedBy            String?               @map("received_by") @db.Uuid
+  notes                 String                @default("")
+  recordTypeId          String?               @map("record_type_id") @db.Uuid
+  ownerUserId           String                @map("owner_user_id") @db.Uuid
+  customDataJson        Json                  @default("{}") @map("custom_data_json")
+  version               Int                   @default(1)
+  createdBy             String                @map("created_by") @db.Uuid
+  updatedBy             String                @map("updated_by") @db.Uuid
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime              @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                Tenant                @relation(fields: [tenantId], references: [id])
+  organization          Organization          @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  sourceBranch          Branch                @relation("TransferSourceBranch", fields: [tenantId, sourceBranchId], references: [tenantId, id])
+  sourceWarehouse       Warehouse             @relation("TransferSourceWarehouse", fields: [tenantId, sourceWarehouseId], references: [tenantId, id])
+  destBranch            Branch                @relation("TransferDestBranch", fields: [tenantId, destBranchId], references: [tenantId, id])
+  destWarehouse         Warehouse             @relation("TransferDestWarehouse", fields: [tenantId, destWarehouseId], references: [tenantId, id])
+  dispatchTransaction   InventoryTransaction? @relation(fields: [tenantId, dispatchTransactionId], references: [tenantId, id])
+  lines                 StockTransferLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@map("stock_transfer")
+  @@schema("sv_data")
+}
+
+model StockTransferLine {
+  id                          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                    String            @map("tenant_id") @db.Uuid
+  transferId                  String            @map("transfer_id") @db.Uuid
+  lineNumber                  Int               @map("line_number")
+  productId                   String            @map("product_id") @db.Uuid
+  sourceLocationId            String            @map("source_location_id") @db.Uuid
+  destLocationId              String            @map("dest_location_id") @db.Uuid
+  batchId                     String?           @map("batch_id") @db.Uuid
+  inputUomId                  String            @map("input_uom_id") @db.Uuid
+  conversionFactor            Decimal           @map("conversion_factor") @db.Decimal(18, 6)
+  requestedBaseQty            Decimal           @map("requested_base_qty") @db.Decimal(18, 6)
+  dispatchedBaseQty           Decimal           @default(0) @map("dispatched_base_qty") @db.Decimal(18, 6)
+  receivedBaseQty             Decimal           @default(0) @map("received_base_qty") @db.Decimal(18, 6)
+  shortageBaseQty             Decimal           @default(0) @map("shortage_base_qty") @db.Decimal(18, 6)
+  damagedBaseQty              Decimal           @default(0) @map("damaged_base_qty") @db.Decimal(18, 6)
+  unitCost                    Decimal           @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  serialNumbersJson           Json              @default("[]") @map("serial_numbers_json")
+  dispatchedSerialNumbersJson Json              @default("[]") @map("dispatched_serial_numbers_json")
+  receivedSerialNumbersJson   Json              @default("[]") @map("received_serial_numbers_json")
+  createdAt                   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                      Tenant            @relation(fields: [tenantId], references: [id])
+  transfer                    StockTransfer     @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Cascade)
+  product                     Product           @relation(fields: [tenantId, productId], references: [tenantId, id])
+  sourceLocation              WarehouseLocation @relation("TransferLineSourceLoc", fields: [tenantId, sourceLocationId], references: [tenantId, id])
+  destLocation                WarehouseLocation @relation("TransferLineDestLoc", fields: [tenantId, destLocationId], references: [tenantId, id])
+  batch                       StockBatch?       @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  inputUom                    UnitOfMeasure     @relation(fields: [tenantId, inputUomId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, lineNumber])
+  @@map("stock_transfer_line")
+  @@schema("sv_data")
+}
+
+model PhysicalStockCount {
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                String                   @map("tenant_id") @db.Uuid
+  countNumber             String                   @map("count_number")
+  status                  String                   @default("DRAFT")
+  organizationId          String                   @map("organization_id") @db.Uuid
+  branchId                String                   @map("branch_id") @db.Uuid
+  warehouseId             String                   @map("warehouse_id") @db.Uuid
+  locationId              String?                  @map("location_id") @db.Uuid
+  snapshotAt              DateTime                 @default(now()) @map("snapshot_at") @db.Timestamptz(6)
+  adjustmentTransactionId String?                  @map("adjustment_transaction_id") @db.Uuid
+  notes                   String                   @default("")
+  recordTypeId            String?                  @map("record_type_id") @db.Uuid
+  ownerUserId             String                   @map("owner_user_id") @db.Uuid
+  customDataJson          Json                     @default("{}") @map("custom_data_json")
+  version                 Int                      @default(1)
+  createdBy               String                   @map("created_by") @db.Uuid
+  updatedBy               String                   @map("updated_by") @db.Uuid
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                 @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                  Tenant                   @relation(fields: [tenantId], references: [id])
+  organization            Organization             @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch                  Branch                   @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse               Warehouse                @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  location                WarehouseLocation?       @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  adjustmentTransaction   InventoryTransaction?    @relation(fields: [tenantId, adjustmentTransactionId], references: [tenantId, id])
+  lines                   PhysicalStockCountLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, countNumber])
+  @@map("physical_stock_count")
+  @@schema("sv_data")
+}
+
+model PhysicalStockCountLine {
+  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  countId         String             @map("count_id") @db.Uuid
+  productId       String             @map("product_id") @db.Uuid
+  locationId      String             @map("location_id") @db.Uuid
+  batchId         String?            @map("batch_id") @db.Uuid
+  expectedQty     Decimal            @default(0) @map("expected_qty") @db.Decimal(18, 6)
+  countedQty      Decimal?           @map("counted_qty") @db.Decimal(18, 6)
+  varianceQty     Decimal            @default(0) @map("variance_qty") @db.Decimal(18, 6)
+  unitCost        Decimal            @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  recountRequired Boolean            @default(false) @map("recount_required")
+  notes           String             @default("")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant          Tenant             @relation(fields: [tenantId], references: [id])
+  count           PhysicalStockCount @relation(fields: [tenantId, countId], references: [tenantId, id], onDelete: Cascade)
+  product         Product            @relation(fields: [tenantId, productId], references: [tenantId, id])
+  location        WarehouseLocation  @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  batch           StockBatch?        @relation(fields: [tenantId, batchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@map("physical_stock_count_line")
   @@schema("sv_data")
 }

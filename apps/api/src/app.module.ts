@@ -26,6 +26,10 @@ import { MasterDataCatalogService } from './master-data/master-data-catalog.serv
 import { MasterDataPartyService } from './master-data/master-data-party.service.js';
 import { PricingService } from './master-data/pricing.service.js';
 import { StandardObjectAdapterService } from './master-data/standard-object-adapter.service.js';
+import { InventoryController } from './inventory/inventory.controller.js';
+import { InventoryLocationService } from './inventory/inventory-location.service.js';
+import { InventoryTransactionService } from './inventory/inventory-transaction.service.js';
+import { InventoryOperationsService } from './inventory/inventory-operations.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 
@@ -55,6 +59,7 @@ export const APP_ENV = 'APP_ENV';
     DynamicRecordsController,
     AutomationController,
     MasterDataController,
+    InventoryController,
     WorkspaceController
   ],
   providers: [
@@ -84,6 +89,9 @@ export const APP_ENV = 'APP_ENV';
     MasterDataCatalogService,
     MasterDataPartyService,
     PricingService,
+    InventoryLocationService,
+    InventoryTransactionService,
+    InventoryOperationsService,
     WorkspaceService
   ]
 })

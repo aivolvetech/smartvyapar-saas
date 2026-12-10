@@ -53,7 +53,11 @@ const standardObjectEnum = z.enum([
   'product_category',
   'brand',
   'tax_rate',
-  'price_book'
+  'price_book',
+  'warehouse_location',
+  'inventory_transaction',
+  'stock_transfer',
+  'physical_stock_count'
 ]);
 
 const categoryCreateSchema = z
@@ -137,7 +141,7 @@ const uomConvertSchema = z
     productId: z.uuid(),
     fromUomId: z.uuid(),
     toUomId: z.uuid(),
-    quantity: decimalStr
+    quantity: z.string().trim().regex(/^[0-9]+(\.[0-9]{1,12})?$/)
   })
   .strict();
 
@@ -515,10 +519,11 @@ const resolvePriceSchema = z
     productId: z.uuid(),
     customerId: z.uuid().nullable().optional(),
     uomId: z.uuid().nullable().optional(),
-    quantity: decimalStr.optional(),
+    quantity: z.string().trim().regex(/^[0-9]+(\.[0-9]{1,12})?$/).optional(),
     asOfDate: dateStr.optional(),
     organizationId: z.uuid().nullable().optional(),
     branchId: z.uuid().nullable().optional(),
+    currency: z.string().trim().length(3).optional(),
     supplyType: z.enum(['INTRA_STATE', 'INTER_STATE']).optional(),
     includeTaxBreakdown: z.boolean().optional()
   })
@@ -574,7 +579,11 @@ export class MasterDataController {
       customer: { feat: 'customer_management', readPerm: 'customers.read', prefix: 'customers' },
       supplier: { feat: 'supplier_management', readPerm: 'suppliers.read', prefix: 'suppliers' },
       price_book: { feat: 'pricing_management', readPerm: 'pricing.read', prefix: 'pricing' },
-      tax_rate: { feat: 'tax_configuration', readPerm: 'tax.read', prefix: 'tax' }
+      tax_rate: { feat: 'tax_configuration', readPerm: 'tax.read', prefix: 'tax' },
+      warehouse_location: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
+      inventory_transaction: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' },
+      stock_transfer: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
+      physical_stock_count: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' }
     };
     const cfg = featureByObj[objectApiName];
 

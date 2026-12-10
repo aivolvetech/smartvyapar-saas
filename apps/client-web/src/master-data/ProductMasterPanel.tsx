@@ -4,10 +4,12 @@ import type {
   BranchDto,
   BrandDto,
   DynamicObjectRuntimeBundleDto,
+  InventoryBalanceDto,
   OrganizationDto,
   ProductCategoryDto,
   ProductDto,
   ProductType,
+  StockAlertStatus,
   TaxRateDto,
   UnitOfMeasureDto
 } from '@sv/shared-types';
@@ -68,6 +70,16 @@ export function ProductMasterPanel({
 
   const [selectedId, setSelectedId] = useState<string>(initialSelectedId ?? '');
   const [selectedDetail, setSelectedDetail] = useState<ProductDto | null>(null);
+  const [stockSummary, setStockSummary] = useState<{
+    total_available_qty: string;
+    total_on_hand_qty: string;
+    total_reserved_qty: string;
+    total_in_transit_qty: string;
+    total_valuation: string | null;
+    stock_status: StockAlertStatus;
+    alternate_equivalents: Array<{ uom_id: string; uom_code: string; converted_available_qty: string }>;
+    by_warehouse: InventoryBalanceDto[];
+  } | null>(null);
   const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>('none');
 
   // Product form fields
@@ -173,13 +185,19 @@ export function ProductMasterPanel({
   const loadSelectedProduct = useCallback(async () => {
     if (!selectedId) {
       setSelectedDetail(null);
+      setStockSummary(null);
       return;
     }
     try {
-      const detail = await api.getProduct(tenantId, selectedId);
+      const [detail, stock] = await Promise.all([
+        api.getProduct(tenantId, selectedId),
+        api.getProductStockSummary(tenantId, selectedId).catch(() => null)
+      ]);
       setSelectedDetail(detail);
+      setStockSummary(stock);
     } catch {
       setSelectedDetail(null);
+      setStockSummary(null);
     }
   }, [api, tenantId, selectedId]);
 
@@ -549,8 +567,10 @@ export function ProductMasterPanel({
             </strong>
           </div>
           <div className="rdms-kpi">
-            <span>Live Inventory Balances</span>
-            <strong>Pending M10.2</strong>
+            <span>Selected Product Available Stock</span>
+            <strong>
+              {stockSummary ? `${stockSummary.total_available_qty} (${stockSummary.stock_status})` : '0 (Live)'}
+            </strong>
           </div>
         </div>
 
@@ -959,7 +979,12 @@ export function ProductMasterPanel({
                 { label: 'Base UOM', value: selectedDetail.base_uom_code || '—' },
                 { label: 'Selling / MRP', value: `₹${selectedDetail.selling_price ?? '0'} / ₹${selectedDetail.mrp ?? '0'}` },
                 { label: 'Tax Rule', value: selectedDetail.tax_rate_name || 'Unassigned' },
-                { label: 'Live Stock', value: '0 (Pending M10.2)' }
+                {
+                  label: 'Live Stock',
+                  value: stockSummary
+                    ? `${stockSummary.total_available_qty} Avail / ${stockSummary.total_on_hand_qty} On-Hand (${stockSummary.stock_status})`
+                    : '0 (Live)'
+                }
               ]}
               fields={detailFields}
               actions={
@@ -989,6 +1014,53 @@ export function ProductMasterPanel({
                       />
                     </div>
                   )}
+
+                  <div>
+                    <h4>Live Warehouse Stock Breakdown</h4>
+                    {stockSummary ? (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        <p className="muted" style={{ margin: 0 }}>
+                          Reserved: {stockSummary.total_reserved_qty} · In-Transit: {stockSummary.total_in_transit_qty}
+                          {stockSummary.total_valuation !== null ? ` · Asset Value: ₹${stockSummary.total_valuation}` : ''}
+                          {stockSummary.alternate_equivalents.length > 0
+                            ? ` · Alt UOMs: ${stockSummary.alternate_equivalents.map((a) => `${a.converted_available_qty} ${a.uom_code}`).join(', ')}`
+                            : ''}
+                        </p>
+                        {stockSummary.by_warehouse.length > 0 ? (
+                          <div className="scroll">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Warehouse / Bin</th>
+                                  <th>Batch</th>
+                                  <th>Available</th>
+                                  <th>Reserved</th>
+                                  <th>On-Hand</th>
+                                  <th>In-Transit</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {stockSummary.by_warehouse.map((b) => (
+                                  <tr key={b.id}>
+                                    <td>{b.warehouse_name} / {b.location_code}</td>
+                                    <td>{b.batch_number || '—'}</td>
+                                    <td>{b.available_qty}</td>
+                                    <td>{b.reserved_qty}</td>
+                                    <td>{b.on_hand_qty}</td>
+                                    <td>{b.in_transit_qty}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <p className="muted" style={{ margin: 0 }}>No warehouse balances posted yet for this product.</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="muted" style={{ margin: 0 }}>Live stock unavailable for current role or module entitlement.</p>
+                    )}
+                  </div>
 
                   <div>
                     <h4>Alternate Units of Measure</h4>

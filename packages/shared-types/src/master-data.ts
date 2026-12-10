@@ -15,7 +15,11 @@ export type StandardMasterObjectApiName =
   | 'product_category'
   | 'brand'
   | 'tax_rate'
-  | 'price_book';
+  | 'price_book'
+  | 'warehouse_location'
+  | 'inventory_transaction'
+  | 'stock_transfer'
+  | 'physical_stock_count';
 
 export interface ProductCategoryDto {
   id: string;
@@ -347,7 +351,7 @@ export interface PriceBookEntryDto {
   product_name?: string;
   uom_id: string | null;
   uom_code?: string | null;
-  purchase_price: string;
+  purchase_price: string | null;
   selling_price: string;
   mrp: string;
   min_selling_price: string | null;
@@ -405,7 +409,7 @@ export interface ResolvedPriceDto {
   mrp: string;
   min_selling_price: string | null;
   wholesale_price: string | null;
-  purchase_price: string;
+  purchase_price: string | null;
   tax_inclusive: boolean;
   currency: string;
   effective_as_of: string;
@@ -422,6 +426,58 @@ const POW10_CACHE: bigint[] = Array.from({ length: 19 }, (_, idx) => 10n ** BigI
 function pow10(n: number): bigint {
   if (n >= 0 && n < POW10_CACHE.length) return POW10_CACHE[n]!;
   return 10n ** BigInt(n);
+}
+
+export function parseExactDecimalStrict(value: string | number, maxScale = 6): bigint {
+  const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toString() : '') : String(value ?? '').trim();
+  if (!DECIMAL_INPUT_RE.test(raw)) {
+    throw new Error(`Invalid exact decimal value: ${String(value)}`);
+  }
+  const neg = raw.startsWith('-');
+  const unsigned = neg ? raw.slice(1) : raw;
+  const [intPart = '0', fracPart = ''] = unsigned.split('.');
+  const trimmedFrac = fracPart.replace(/0+$/, '');
+  if (trimmedFrac.length > maxScale) {
+    throw new Error(`Decimal precision (${trimmedFrac.length}) exceeds maximum supported scale (${maxScale})`);
+  }
+  const paddedFrac = (fracPart + '0'.repeat(maxScale)).slice(0, maxScale);
+  const scaled = BigInt(intPart) * pow10(maxScale) + BigInt(paddedFrac || '0');
+  return neg ? -scaled : scaled;
+}
+
+export function assertQuantityMatchesUomPrecision(
+  value: string | number,
+  decimalAllowed: boolean,
+  decimalPlaces: number,
+  uomLabel?: string
+): void {
+  const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toString() : '') : String(value ?? '').trim();
+  if (!DECIMAL_INPUT_RE.test(raw)) {
+    throw new Error(`Invalid quantity value: ${String(value)}`);
+  }
+  const unsigned = raw.startsWith('-') ? raw.slice(1) : raw;
+  const [, fracPart = ''] = unsigned.split('.');
+  const nonZeroDecimals = fracPart.replace(/0+$/, '').length;
+  const allowedDecimals = decimalAllowed ? Math.min(Math.max(Math.trunc(decimalPlaces), 0), 6) : 0;
+  const targetDesc = uomLabel ? ` for UOM ${uomLabel}` : '';
+  if (!decimalAllowed && nonZeroDecimals > 0) {
+    throw new Error(`Fractional quantity (${raw}) is not permitted${targetDesc} (integer-only UOM)`);
+  }
+  if (nonZeroDecimals > allowedDecimals) {
+    throw new Error(
+      `Quantity (${raw}) has ${nonZeroDecimals} decimal places, exceeding configured precision (${allowedDecimals})${targetDesc}`
+    );
+  }
+}
+
+export function formatExactScaledMinimum(scaled: bigint, inputScale: number, minOutputScale = 3): string {
+  let outScale = inputScale;
+  while (outScale > minOutputScale && scaled % pow10(inputScale - outScale + 1) === 0n) {
+    outScale -= 1;
+  }
+  const divisor = pow10(inputScale - outScale);
+  const adjusted = scaled / divisor;
+  return formatScaledDecimal(adjusted, outScale, outScale);
 }
 
 /**
@@ -687,8 +743,8 @@ export function calculateGstTaxBreakdown(params: {
 }
 
 /**
- * Exact UOM quantity conversion using scaled BigInt rational arithmetic (scale 6).
- * Prevents floating-point errors (e.g. 5 Cases * 12 = 60.000 Pieces).
+ * Exact UOM quantity conversion using full scaled BigInt rational arithmetic (intermediate scale 12).
+ * Rejects quantities incompatible with source or target UOM decimal precision instead of truncating.
  */
 export function convertUomQuantityExact(params: {
   quantity: string | number;
@@ -696,30 +752,49 @@ export function convertUomQuantityExact(params: {
   toConversionFactorToBase: string | number;
   toDecimalAllowed: boolean;
   toDecimalPlaces: number;
+  fromDecimalAllowed?: boolean;
+  fromDecimalPlaces?: number;
+  fromUomCode?: string;
+  toUomCode?: string;
 }): { convertedQuantity: string; baseQuantity: string } {
-  const qty6 = parseDecimalScaled(params.quantity, 6);
-  const from6 = parseDecimalScaled(params.fromConversionFactorToBase, 6);
-  const to6 = parseDecimalScaled(params.toConversionFactorToBase, 6);
+  if (params.fromDecimalAllowed !== undefined) {
+    assertQuantityMatchesUomPrecision(
+      params.quantity,
+      params.fromDecimalAllowed,
+      params.fromDecimalPlaces ?? 0,
+      params.fromUomCode
+    );
+  }
+  const qty6 = parseExactDecimalStrict(params.quantity, 6);
+  const from6 = parseExactDecimalStrict(params.fromConversionFactorToBase, 6);
+  const to6 = parseExactDecimalStrict(params.toConversionFactorToBase, 6);
   if (qty6 <= 0n) throw new Error('Quantity must be greater than zero');
   if (from6 <= 0n || to6 <= 0n) {
     throw new Error('Conversion factors must be strictly positive');
   }
 
-  // baseQty6 = (qty6 * from6) / 10^6
-  const baseQty6 = divideBigIntWithRounding(qty6 * from6, pow10(6), 'HALF_UP');
+  // Exact base quantity at scale 12 (zero intermediate rounding or precision loss)
+  const baseQty12 = qty6 * from6;
   const outScale = params.toDecimalAllowed
     ? Math.min(Math.max(Math.trunc(params.toDecimalPlaces), 0), 6)
     : 0;
 
-  // targetScaled = (baseQty6 * 10^outScale) / to6
-  const num = baseQty6 * pow10(outScale);
-  if (!params.toDecimalAllowed && num % to6 !== 0n) {
-    throw new Error('Converted quantity has a fraction not permitted for target integer-only UOM');
+  const num = baseQty12 * pow10(outScale);
+  const den = to6 * pow10(6);
+  if (num % den !== 0n) {
+    if (!params.toDecimalAllowed) {
+      throw new Error(
+        `Converted quantity has a fraction not permitted for target integer-only UOM${params.toUomCode ? ` ${params.toUomCode}` : ''}`
+      );
+    }
+    throw new Error(
+      `Converted quantity is incompatible with target UOM${params.toUomCode ? ` ${params.toUomCode}` : ''} decimal precision (${outScale} places)`
+    );
   }
-  const targetOut = divideBigIntWithRounding(num, to6, 'HALF_UP');
+  const targetOut = num / den;
   return {
     convertedQuantity: formatScaledDecimal(targetOut, outScale, outScale),
-    baseQuantity: formatScaledDecimal(baseQty6, 6, 3)
+    baseQuantity: formatExactScaledMinimum(baseQty12, 12, 3)
   };
 }
 

@@ -56,6 +56,8 @@ test('M09 unit / Phase 0: verifyWorkerExecutionContext never fabricates syntheti
         sql.includes('sv_data.profile_permission') ||
         sql.includes('sv_data.permission_set_assignment') ||
         sql.includes('sv_data.organization') ||
+        sql.includes('sv_data.branch') ||
+        sql.includes('sv_data.warehouse') ||
         sql.includes('sv_data.user_branch_assignment') ||
         sql.includes('sv_data.user_warehouse_assignment')
       ) {
