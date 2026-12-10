@@ -116,8 +116,8 @@ export class PurchasePostingService {
         `INSERT INTO sv_data.purchase_document
         (tenant_id,kind,number,status,organization_id,branch_id,warehouse_id,supplier_id,
          financial_year_id,document_date,reference,order_id,source_document_id,currency,total,remarks,owner_user_id,
-         freight,additional_charges,rounding)
-       VALUES ($1,$2,$3,'DRAFT',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+         freight,additional_charges,rounding,payment_terms)
+       VALUES ($1,$2,$3,'DRAFT',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
         [
           ctx.tenantId,
           kind,
@@ -137,7 +137,8 @@ export class PurchasePostingService {
           ctx.userId,
           charges.freight ?? '0',
           charges.additionalCharges ?? '0',
-          charges.rounding ?? '0'
+          charges.rounding ?? '0',
+          parent.payment_terms
         ]
       )
     ).rows[0]!.id;
@@ -572,12 +573,7 @@ export class PurchasePostingService {
     );
   }
 
-  private async usedReturnQuantity(
-    client: PoolClient,
-    tenantId: string,
-    receiptLineId: string,
-    invoiceId?: string
-  ) {
+  private async usedReturnQuantity(client: PoolClient, tenantId: string, receiptLineId: string) {
     return parseDecimalScaled(
       (
         await client.query<{ used: string }>(
@@ -586,8 +582,8 @@ export class PurchasePostingService {
        JOIN sv_data.purchase_document_line l ON (l.tenant_id,l.id)=(m.tenant_id,m.line_id)
        JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(l.tenant_id,l.document_id)
        WHERE m.tenant_id=$1 AND m.matched_line_id=$2 AND d.kind='RETURN' AND d.status='POSTED'
-         AND ($3::uuid IS NULL OR d.source_document_id=$3)`,
-          [tenantId, receiptLineId, invoiceId ?? null]
+         `,
+          [tenantId, receiptLineId]
         )
       ).rows[0]!.used,
       6
@@ -597,7 +593,7 @@ export class PurchasePostingService {
   private async linkedAmounts(
     client: PoolClient,
     tenantId: string,
-    receiptLineId: string,
+    invoicedSourceId: string,
     documentId: string,
     returning: boolean
   ) {
@@ -606,9 +602,16 @@ export class PurchasePostingService {
         `SELECT m.base_quantity::text AS quantity, l.tax_snapshot AS snapshot FROM sv_data.purchase_document_match m
        JOIN sv_data.purchase_document_line l ON (l.tenant_id,l.id)=(m.tenant_id,m.line_id)
        JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(l.tenant_id,l.document_id)
-       WHERE m.tenant_id=$1 AND m.matched_line_id=$2 AND d.status='POSTED'
-         AND ${returning ? "d.kind='RETURN' AND d.source_document_id=$3" : "d.kind='INVOICE' AND d.id=$3"}`,
-        [tenantId, receiptLineId, documentId]
+       WHERE m.tenant_id=$1 AND d.status='POSTED'
+         AND ${
+           returning
+             ? `d.kind='RETURN' AND d.source_document_id=$3 AND (m.matched_line_id=$2 OR EXISTS (
+                 SELECT 1 FROM sv_data.purchase_document_match rm
+                 WHERE (rm.tenant_id,rm.line_id,rm.matched_line_id)=(m.tenant_id,m.matched_line_id,$2)
+               ))`
+             : "d.kind='INVOICE' AND d.id=$3 AND m.matched_line_id=$2"
+         }`,
+        [tenantId, invoicedSourceId, documentId]
       )
     ).rows;
     const sum = Object.fromEntries(
@@ -663,6 +666,10 @@ export class PurchasePostingService {
         let total = 0n;
         let taxes = 0n;
         const used = new Set<string>();
+        const pendingReturns = new Map<
+          string,
+          { sum: PurchaseSnapshotAmounts; quantity: bigint }
+        >();
         for (const line of input.lines) {
           const source = sources.get(line.receiptLineId);
           if (!source || used.has(source.id))
@@ -676,44 +683,30 @@ export class PurchasePostingService {
             throw new ConflictException('Return exceeds remaining receipt quantity');
           }
           const invoiceMatches = (
-            await client.query<{ invoice_id: string; quantity: string }>(
-              `SELECT d.id AS invoice_id, sum(m.base_quantity)::text AS quantity FROM sv_data.purchase_document_match m
-           JOIN sv_data.purchase_document_line l ON (l.tenant_id,l.id)=(m.tenant_id,m.line_id)
-           JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(l.tenant_id,l.document_id)
-           WHERE m.tenant_id=$1 AND m.matched_line_id=$2 AND d.kind='INVOICE' AND d.status='POSTED' GROUP BY d.id`,
+            await client.query<{ invoice_id: string; invoiced_source_id: string }>(
+              `SELECT DISTINCT d.id AS invoice_id, m.matched_line_id AS invoiced_source_id
+             FROM sv_data.purchase_document_match m
+             JOIN sv_data.purchase_document_line l ON (l.tenant_id,l.id)=(m.tenant_id,m.line_id)
+             JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(l.tenant_id,l.document_id)
+             WHERE m.tenant_id=$1 AND d.kind='INVOICE' AND d.status='POSTED'
+               AND (m.matched_line_id=$2 OR EXISTS (
+                 SELECT 1 FROM sv_data.purchase_document_match rm
+                 WHERE (rm.tenant_id,rm.line_id,rm.matched_line_id)=(m.tenant_id,$2,m.matched_line_id)
+               ))`,
               [ctx.tenantId, source.id]
             )
           ).rows;
-          if (invoice) {
-            const match = invoiceMatches.find((entry) => entry.invoice_id === invoice.id);
-            const prior = await this.usedReturnQuantity(
-              client,
-              ctx.tenantId,
-              source.id,
-              invoice.id
+          const match = invoice
+            ? invoiceMatches.find((entry) => entry.invoice_id === invoice.id)
+            : undefined;
+          if (invoice && !match)
+            throw new ConflictException(
+              'The selected invoice does not match this receipt line or its order line'
             );
-            if (!match || prior + base > parseDecimalScaled(match.quantity, 6)) {
-              throw new ConflictException(
-                'Return requires sufficient three-way matched quantity on the selected invoice'
-              );
-            }
-          } else if (invoiceMatches.length > 0) {
+          if (!invoice && invoiceMatches.length > 0) {
             throw new ConflictException(
               'An invoiced receipt line must be returned against its matched invoice'
             );
-          } else {
-            const twoWayInvoice = await client.query(
-              `SELECT 1 FROM sv_data.purchase_document_match rm
-             JOIN sv_data.purchase_document_match im ON (im.tenant_id,im.matched_line_id)=(rm.tenant_id,rm.matched_line_id)
-             JOIN sv_data.purchase_document_line il ON (il.tenant_id,il.id)=(im.tenant_id,im.line_id)
-             JOIN sv_data.purchase_document i ON (i.tenant_id,i.id)=(il.tenant_id,il.document_id)
-             WHERE rm.tenant_id=$1 AND rm.line_id=$2 AND i.kind='INVOICE' AND i.status='POSTED' LIMIT 1`,
-              [ctx.tenantId, source.id]
-            );
-            if (twoWayInvoice.rowCount)
-              throw new ConflictException(
-                'Receipts billed through two-way matching require invoice reversal before return'
-              );
           }
           if (line.serialNumbers?.some((serial) => !source.serial_numbers.includes(serial))) {
             throw new BadRequestException(
@@ -727,24 +720,42 @@ export class PurchasePostingService {
             )
           ).rows[0]!;
           const baselineTax = purchaseTaxForQuantity(source, line.quantity);
-          const eligible = invoice
-            ? await this.linkedAmounts(client, ctx.tenantId, source.id, invoice.id, false)
-            : undefined;
-          const alreadyReturned = invoice
-            ? await this.linkedAmounts(client, ctx.tenantId, source.id, invoice.id, true)
-            : undefined;
-          const tax =
-            eligible && alreadyReturned
-              ? {
-                  ...baselineTax,
-                  ...proratePurchaseReturn(
-                    eligible.sum,
-                    alreadyReturned.sum,
-                    eligible.quantity - alreadyReturned.quantity,
-                    base
-                  )
-                }
-              : baselineTax;
+          let tax = baselineTax;
+          if (invoice && match) {
+            const sourceId = match.invoiced_source_id;
+            const eligible = await this.linkedAmounts(
+              client,
+              ctx.tenantId,
+              sourceId,
+              invoice.id,
+              false
+            );
+            const already =
+              pendingReturns.get(sourceId) ??
+              (await this.linkedAmounts(client, ctx.tenantId, sourceId, invoice.id, true));
+            if (already.quantity + base > eligible.quantity) {
+              throw new ConflictException(
+                'Return exceeds the remaining quantity on the selected invoice'
+              );
+            }
+            const remainingAmounts = proratePurchaseReturn(
+              eligible.sum,
+              already.sum,
+              eligible.quantity - already.quantity,
+              base
+            );
+            tax = { ...baselineTax, ...remainingAmounts };
+            const cumulative = Object.fromEntries(
+              TAX_SNAPSHOT_AMOUNTS.map((field) => [
+                field,
+                amountText(
+                  parseDecimalScaled(already.sum[field], 4) +
+                    parseDecimalScaled(remainingAmounts[field], 4)
+                )
+              ])
+            ) as PurchaseSnapshotAmounts;
+            pendingReturns.set(sourceId, { sum: cumulative, quantity: already.quantity + base });
+          }
           total += parseDecimalScaled(tax.gross_amount, 4);
           taxes += parseDecimalScaled(tax.total_tax_amount, 4);
           lines.push({ source, line, base, tax, baseUomId: product.base_uom_id });

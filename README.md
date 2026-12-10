@@ -8,15 +8,15 @@
 
 | Path | Package / Purpose | Status |
 |---|---|---|
-| `apps/api` | `@sv/api` — NestJS v11 modular monolith REST API + OpenAPI (`/v1/docs`) + Better Auth (`/api/auth/*`) | Implemented (M05.1 Hardened) |
-| `apps/client-web` | `@sv/client-web` — React + TS + Vite Client SaaS Portal (`:5173`) | Implemented (Auth, Orgs, RBAC, Licensing) |
+| `apps/api` | `@sv/api` — NestJS v11 modular monolith REST API + OpenAPI (`/v1/docs`) + Better Auth (`/api/auth/*`) | Implemented through M10.3 |
+| `apps/client-web` | `@sv/client-web` — React + TS + Vite Client SaaS Portal (`:5173`) | Implemented (Auth, Orgs, RBAC, Master Data, Inventory, Purchasing) |
 | `apps/platform-admin` | `@sv/platform-admin` — React + TS + Vite Platform Super Admin Portal (`:5174`) | Implemented (Governance, Plans, Licensing) |
 | `packages/shared-types` | `@sv/shared-types` — Shared DTOs and domain types | Implemented |
-| `packages/authorization` | `@sv/authorization` — Deny-by-default 8-condition entitlement engine (`evaluateEntitlementAccess`, `decide`, `canPlatformRole`, `canTenantAdmin`) | Implemented (M05.1 Hardened) |
+| `packages/authorization` | `@sv/authorization` — Deny-by-default 8-condition entitlement engine (`evaluateEntitlementAccess`, `decide`, `canPlatformRole`, `canTenantAdmin`) | Implemented through M10.3 |
 | `packages/api-client` | `@sv/api-client` — Typed fetch client for frontends | Implemented |
 | `packages/auth-client` | `@sv/auth-client` — Vendor-neutral auth abstraction (Better Auth / OIDC / Supabase) | Implemented |
 | `packages/ui` | `@sv/ui` — Shared React UI components and styles | Implemented |
-| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`031` | Implemented (M05.3 Verified) |
+| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`031` | Implemented through M10.3 |
 | `infrastructure/` | Dockerfiles and `docker-compose.db.yml` | Implemented |
 | `tests/` | Unit (`test:unit`) and credential-gated live Neon / E2E tests (`test:live`) | Implemented (M05.1 Verified) |
 | `docs/` | Architecture, security, threat model, database, entitlement matrix, and roadmap docs | Implemented |

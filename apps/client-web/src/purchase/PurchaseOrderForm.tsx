@@ -11,7 +11,13 @@ import {
 } from '@sv/shared-types';
 import { formGridStyle } from '../master-data/masterDataShared.js';
 
-type DraftLine = PurchaseOrderLineInput & { row: string; batchNumber: string; serials: string };
+type DraftLine = PurchaseOrderLineInput & {
+  row: string;
+  batchNumber: string;
+  serials: string;
+  manufacturingDate: string;
+  expiryDate: string;
+};
 type Api = ReturnType<typeof createApiClient>;
 const newLine = (): DraftLine => ({
   row: crypto.randomUUID(),
@@ -21,7 +27,9 @@ const newLine = (): DraftLine => ({
   unitPrice: '0',
   unitDiscount: '0',
   batchNumber: '',
-  serials: ''
+  serials: '',
+  manufacturingDate: '',
+  expiryDate: ''
 });
 
 export function PurchaseOrderForm({
@@ -62,7 +70,9 @@ export function PurchaseOrderForm({
           unitPrice: line.unit_price ?? '',
           unitDiscount: line.unit_discount ?? '0',
           batchNumber: '',
-          serials: ''
+          serials: '',
+          manufacturingDate: '',
+          expiryDate: ''
         }))
       : [newLine()]
   );
@@ -178,7 +188,18 @@ export function PurchaseOrderForm({
     );
   }
 
+  function loadPurchaseUnits(product: ProductDto) {
+    if (product.product_uoms) return;
+    void api
+      .getProduct(tenantId, product.id)
+      .then((detail) => {
+        setProducts((previous) => previous.map((item) => (item.id === detail.id ? detail : item)));
+      })
+      .catch((error: Error) => onError(error.message));
+  }
+
   function choose(line: DraftLine, product: ProductDto) {
+    loadPurchaseUnits(product);
     patch(line.row, {
       productId: product.id,
       uomId: product.default_purchase_uom_id ?? product.base_uom_id,
@@ -191,6 +212,7 @@ export function PurchaseOrderForm({
   async function addByBarcode() {
     try {
       const product = await api.lookupProductByBarcode(tenantId, barcode.trim());
+      loadPurchaseUnits(product);
       setProducts((previous) =>
         previous.some((item) => item.id === product.id) ? previous : [product, ...previous]
       );
@@ -240,6 +262,8 @@ export function PurchaseOrderForm({
           lines: lineData.map((line, index) => ({
             ...line,
             batchNumber: lines[index]?.batchNumber || undefined,
+            manufacturingDate: lines[index]?.manufacturingDate || undefined,
+            expiryDate: lines[index]?.expiryDate || undefined,
             serialNumbers: lines[index]?.serials
               .split(',')
               .map((serial) => serial.trim())
@@ -271,7 +295,8 @@ export function PurchaseOrderForm({
       <div style={formGridStyle}>
         <label>
           Supplier
-          <select aria-label="Supplier"
+          <select
+            aria-label="Supplier"
             required
             value={supplierId}
             onChange={(event) => setSupplierId(event.target.value)}
@@ -379,7 +404,8 @@ export function PurchaseOrderForm({
             <legend>Line {index + 1}</legend>
             <label>
               Product
-              <select aria-label="Product"
+              <select
+                aria-label="Product"
                 required
                 value={line.productId}
                 onChange={(event) => {
@@ -445,6 +471,27 @@ export function PurchaseOrderForm({
                   onChange={(event) => patch(line.row, { batchNumber: event.target.value })}
                 />
               </label>
+            )}
+            {direct && product?.expiry_tracking && (
+              <>
+                <label>
+                  Manufacturing date
+                  <input
+                    type="date"
+                    value={line.manufacturingDate}
+                    onChange={(event) => patch(line.row, { manufacturingDate: event.target.value })}
+                  />
+                </label>
+                <label>
+                  Expiry date
+                  <input
+                    required
+                    type="date"
+                    value={line.expiryDate}
+                    onChange={(event) => patch(line.row, { expiryDate: event.target.value })}
+                  />
+                </label>
+              </>
             )}
             {direct && product?.serial_tracking && (
               <label>

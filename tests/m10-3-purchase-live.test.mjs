@@ -527,22 +527,56 @@ test(
       assert.equal((await call(`/documents/ORDER/${approvalOrder.id}`)).status, 'APPROVED');
       await call(`/orders/${approvalOrder.id}/actions/CONFIRM`, { version: 3 });
       const policy = await fetch(baseUrl + prefix + `/organizations/${f.organization}/matching`, {
-        method: 'PUT', headers: { Cookie: f.approver.cookie, Origin: origin, 'Content-Type': 'application/json' },
+        method: 'PUT',
+        headers: { Cookie: f.approver.cookie, Origin: origin, 'Content-Type': 'application/json' },
         body: JSON.stringify({ matching: 'TWO_WAY' })
       });
       assert.equal(policy.status, 200);
       const approvedLine = (await call(`/documents/ORDER/${approvalOrder.id}`)).lines[0].id;
       const twoWay = {
-        idempotencyKey: 'qa-two-way-invoice', documentDate: date, reference: 'QA two-way invoice',
-        matching: 'TWO_WAY', lines: [{ sourceLineId: approvedLine, quantity: '3' }]
+        idempotencyKey: 'qa-two-way-invoice',
+        documentDate: date,
+        reference: 'QA two-way invoice',
+        matching: 'TWO_WAY',
+        lines: [{ sourceLineId: approvedLine, quantity: '3' }]
       };
-      await call(`/orders/${approvalOrder.id}/invoices`, twoWay);
+      const twoWayInvoice = await call(`/orders/${approvalOrder.id}/invoices`, twoWay);
       assert.equal(await stock(), 94);
-      const restoredPolicy = await fetch(baseUrl + prefix + `/organizations/${f.organization}/matching`, {
-        method: 'PUT', headers: { Cookie: f.approver.cookie, Origin: origin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ matching: 'THREE_WAY' })
-      });
+      const restoredPolicy = await fetch(
+        baseUrl + prefix + `/organizations/${f.organization}/matching`,
+        {
+          method: 'PUT',
+          headers: {
+            Cookie: f.approver.cookie,
+            Origin: origin,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ matching: 'THREE_WAY' })
+        }
+      );
       assert.equal(restoredPolicy.status, 200);
+      const twoWayReceipt = await call(`/orders/${approvalOrder.id}/receipts`, {
+        idempotencyKey: 'qa-two-way-receipt',
+        documentDate: date,
+        reference: 'QA two-way delivery',
+        lines: [
+          {
+            orderLineId: approvedLine,
+            quantity: '3',
+            batchNumber: 'QA-TWO-WAY',
+            serialNumbers: ['TW001', 'TW002', 'TW003']
+          }
+        ]
+      });
+      const twoWayReceiptLine = (await call(`/documents/RECEIPT/${twoWayReceipt.id}`)).lines[0].id;
+      await call(`/receipts/${twoWayReceipt.id}/returns`, {
+        idempotencyKey: 'qa-two-way-return',
+        documentDate: date,
+        reference: 'Two-way return',
+        reason: 'Return one tracked unit',
+        invoiceId: twoWayInvoice.id,
+        lines: [{ receiptLineId: twoWayReceiptLine, quantity: '1', serialNumbers: ['TW002'] }]
+      });
       await stopApi(api);
       api = await startApi();
       const persisted = await call(`/documents/INVOICE/${invoiceId}`);
@@ -551,7 +585,7 @@ test(
         persisted.history.map((entry) => entry.status),
         ['DRAFT', 'POSTED']
       );
-      assert.equal(await stock(), 94);
+      assert.equal(await stock(), 96);
       const visible = await call(`/documents?kind=ORDER&warehouseId=${f.warehouse}`);
       assert.ok(visible.items.some((item) => item.id === order));
       if (process.env.RUN_PURCHASE_BROWSER === 'true') {

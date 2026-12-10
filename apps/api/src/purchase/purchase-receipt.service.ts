@@ -259,6 +259,7 @@ export class PurchaseReceiptService {
         branch_id: input.branchId,
         warehouse_id: input.warehouseId,
         supplier_id: input.supplierId,
+        payment_terms: terms.paymentTerms,
         currency: terms.currency
       },
       input,
@@ -274,7 +275,12 @@ export class PurchaseReceiptService {
     ctx: VerifiedTenantContext,
     warehouse: Pick<
       PurchaseDocument,
-      'organization_id' | 'branch_id' | 'warehouse_id' | 'supplier_id' | 'currency'
+      | 'organization_id'
+      | 'branch_id'
+      | 'warehouse_id'
+      | 'supplier_id'
+      | 'payment_terms'
+      | 'currency'
     >,
     input: Pick<ReceiptInput, 'reference' | 'documentDate' | 'remarks'>,
     year: string,
@@ -293,8 +299,8 @@ export class PurchaseReceiptService {
       await client.query<{ id: string }>(
         `INSERT INTO sv_data.purchase_document
         (tenant_id,kind,number,status,organization_id,branch_id,warehouse_id,supplier_id,
-         financial_year_id,document_date,reference,order_id,currency,total,remarks,owner_user_id)
-       VALUES ($1,'RECEIPT',$2,'DRAFT',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+         financial_year_id,document_date,reference,order_id,currency,total,remarks,owner_user_id,payment_terms)
+       VALUES ($1,'RECEIPT',$2,'DRAFT',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           ctx.tenantId,
           number,
@@ -309,7 +315,8 @@ export class PurchaseReceiptService {
           warehouse.currency,
           formatScaledDecimal(total, 4, 4),
           input.remarks ?? '',
-          ctx.userId
+          ctx.userId,
+          warehouse.payment_terms
         ]
       )
     ).rows[0]!.id;
