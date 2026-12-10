@@ -1,0 +1,1135 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  BarcodeType,
+  BranchDto,
+  BrandDto,
+  DynamicObjectRuntimeBundleDto,
+  OrganizationDto,
+  ProductCategoryDto,
+  ProductDto,
+  ProductType,
+  TaxRateDto,
+  UnitOfMeasureDto
+} from '@sv/shared-types';
+import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import {
+  AccessBlockedNotice,
+  appendCustomFieldsToRecordDetail,
+  formatRecordDate,
+  formGridStyle,
+  isAccessDeniedMessage,
+  type MasterDataApiClient,
+  ScopeSelectors,
+  StandardCustomFieldsEditor
+} from './masterDataShared.js';
+
+export function ProductMasterPanel({
+  api,
+  tenantId,
+  orgs,
+  branches,
+  selectedOrgId,
+  selectedBranchId,
+  initialSelectedId,
+  onDirtyChange,
+  onMessage
+}: {
+  api: MasterDataApiClient;
+  tenantId: string;
+  orgs: OrganizationDto[];
+  branches: BranchDto[];
+  selectedOrgId: string;
+  selectedBranchId: string;
+  initialSelectedId?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  onMessage: (text: string, type: 'success' | 'error') => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
+  const [blockedError, setBlockedError] = useState<string | null>(null);
+  const [products, setProducts] = useState<ProductDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const pageLimit = 25;
+
+  const [searchFilter, setSearchFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [brandFilter, setBrandFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'' | ProductType>('');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [barcodeLookup, setBarcodeLookup] = useState('');
+
+  const [categories, setCategories] = useState<ProductCategoryDto[]>([]);
+  const [brands, setBrands] = useState<BrandDto[]>([]);
+  const [units, setUnits] = useState<UnitOfMeasureDto[]>([]);
+  const [taxRates, setTaxRates] = useState<TaxRateDto[]>([]);
+  const [metaBundle, setMetaBundle] = useState<DynamicObjectRuntimeBundleDto | null>(null);
+
+  const [selectedId, setSelectedId] = useState<string>(initialSelectedId ?? '');
+  const [selectedDetail, setSelectedDetail] = useState<ProductDto | null>(null);
+  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>('none');
+
+  // Product form fields
+  const [productCode, setProductCode] = useState('');
+  const [name, setName] = useState('');
+  const [sku, setSku] = useState('');
+  const [primaryBarcode, setPrimaryBarcode] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [subcategoryId, setSubcategoryId] = useState('');
+  const [brandId, setBrandId] = useState('');
+  const [manufacturer, setManufacturer] = useState('');
+  const [hsnSacCode, setHsnSacCode] = useState('');
+  const [productType, setProductType] = useState<ProductType>('GOODS');
+  const [baseUomId, setBaseUomId] = useState('');
+  const [defaultSalesUomId, setDefaultSalesUomId] = useState('');
+  const [defaultPurchaseUomId, setDefaultPurchaseUomId] = useState('');
+  const [taxRateId, setTaxRateId] = useState('');
+  const [taxInclusive, setTaxInclusive] = useState(false);
+  const [purchasePrice, setPurchasePrice] = useState('0.00');
+  const [sellingPrice, setSellingPrice] = useState('0.00');
+  const [mrp, setMrp] = useState('0.00');
+  const [minSellingPrice, setMinSellingPrice] = useState('');
+  const [batchTracking, setBatchTracking] = useState(false);
+  const [expiryTracking, setExpiryTracking] = useState(false);
+  const [serialTracking, setSerialTracking] = useState(false);
+  const [minStockLevel, setMinStockLevel] = useState('0');
+  const [maxStockLevel, setMaxStockLevel] = useState('');
+  const [reorderLevel, setReorderLevel] = useState('0');
+  const [imageUrl, setImageUrl] = useState('');
+  const [description, setDescription] = useState('');
+  const [activeFlag, setActiveFlag] = useState(true);
+  const [scopeOrgId, setScopeOrgId] = useState(selectedOrgId);
+  const [scopeBranchId, setScopeBranchId] = useState(selectedBranchId);
+  const [recordTypeId, setRecordTypeId] = useState('');
+  const [customData, setCustomData] = useState<Record<string, unknown>>({});
+
+  // Clone fields
+  const [cloneCode, setCloneCode] = useState('');
+  const [cloneName, setCloneName] = useState('');
+  const [cloneBarcode, setCloneBarcode] = useState('');
+
+  // Alternate UOM / Barcode editors inside Related tab
+  const [altUomId, setAltUomId] = useState('');
+  const [altFactor, setAltFactor] = useState('12');
+  const [newBarcode, setNewBarcode] = useState('');
+  const [newBarcodeType, setNewBarcodeType] = useState<BarcodeType>('CODE128');
+  const [newBarcodeUomId, setNewBarcodeUomId] = useState('');
+
+  const loadReferenceData = useCallback(async () => {
+    const [cats, brs, uoms, taxes, bundle] = await Promise.all([
+      api.listProductCategories(tenantId, { activeOnly: true }).catch(() => []),
+      api.listBrands(tenantId, { activeOnly: true }).catch(() => []),
+      api.listUnits(tenantId, true).catch(() => []),
+      api.listTaxRates(tenantId, true).catch(() => []),
+      api.getStandardObjectMetadata(tenantId, 'product').catch(() => null)
+    ]);
+    setCategories(cats);
+    setBrands(brs);
+    setUnits(uoms);
+    setTaxRates(taxes);
+    setMetaBundle(bundle);
+  }, [api, tenantId]);
+
+  const loadProducts = useCallback(async () => {
+    setLoading(true);
+    setBlockedError(null);
+    try {
+      const res = await api.listProducts(tenantId, {
+        search: searchFilter.trim() || undefined,
+        categoryId: categoryFilter || undefined,
+        brandId: brandFilter || undefined,
+        productType: typeFilter || undefined,
+        includeArchived,
+        limit: pageLimit,
+        offset
+      });
+      setProducts(res.items);
+      setTotal(res.total);
+      setSelectedId((prev) => {
+        if (prev && res.items.some((p) => p.id === prev)) return prev;
+        if (initialSelectedId && res.items.some((p) => p.id === initialSelectedId)) return initialSelectedId;
+        return res.items[0]?.id || '';
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load products.';
+      if (isAccessDeniedMessage(msg)) setBlockedError(msg);
+      else onMessageRef.current(msg, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    api,
+    tenantId,
+    searchFilter,
+    categoryFilter,
+    brandFilter,
+    typeFilter,
+    includeArchived,
+    offset,
+    initialSelectedId
+  ]);
+
+  const loadSelectedProduct = useCallback(async () => {
+    if (!selectedId) {
+      setSelectedDetail(null);
+      return;
+    }
+    try {
+      const detail = await api.getProduct(tenantId, selectedId);
+      setSelectedDetail(detail);
+    } catch {
+      setSelectedDetail(null);
+    }
+  }, [api, tenantId, selectedId]);
+
+  useEffect(() => {
+    void loadReferenceData();
+  }, [loadReferenceData]);
+
+  useEffect(() => {
+    void loadProducts();
+  }, [loadProducts]);
+
+  useEffect(() => {
+    void loadSelectedProduct();
+  }, [loadSelectedProduct]);
+
+  useEffect(() => {
+    if (initialSelectedId) setSelectedId(initialSelectedId);
+  }, [initialSelectedId]);
+
+  const listRecords: ListRecord[] = useMemo(
+    () =>
+      products.map((p) => ({
+        id: p.id,
+        name: `${p.product_code} — ${p.name}${p.base_uom_code ? ` (${p.base_uom_code})` : ''}`,
+        status: `${p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE'} · ₹${p.selling_price ?? '0.00'}`
+      })),
+    [products]
+  );
+
+  function openCreateForm() {
+    setFormMode('create');
+    setProductCode('');
+    setName('');
+    setSku('');
+    setPrimaryBarcode('');
+    setCategoryId('');
+    setSubcategoryId('');
+    setBrandId('');
+    setManufacturer('');
+    setHsnSacCode('');
+    setProductType('GOODS');
+    setBaseUomId(units[0]?.id ?? '');
+    setDefaultSalesUomId('');
+    setDefaultPurchaseUomId('');
+    setTaxRateId('');
+    setTaxInclusive(false);
+    setPurchasePrice('0.00');
+    setSellingPrice('0.00');
+    setMrp('0.00');
+    setMinSellingPrice('');
+    setBatchTracking(false);
+    setExpiryTracking(false);
+    setSerialTracking(false);
+    setMinStockLevel('0');
+    setMaxStockLevel('');
+    setReorderLevel('0');
+    setImageUrl('');
+    setDescription('');
+    setActiveFlag(true);
+    setScopeOrgId(selectedOrgId);
+    setScopeBranchId(selectedBranchId);
+    setRecordTypeId('');
+    setCustomData({});
+    onDirtyChange?.(true);
+  }
+
+  function openEditForm() {
+    if (!selectedDetail) return;
+    setFormMode('edit');
+    setProductCode(selectedDetail.product_code);
+    setName(selectedDetail.name);
+    setSku(selectedDetail.sku ?? '');
+    setPrimaryBarcode(selectedDetail.primary_barcode ?? '');
+    setCategoryId(selectedDetail.category_id ?? '');
+    setSubcategoryId(selectedDetail.subcategory_id ?? '');
+    setBrandId(selectedDetail.brand_id ?? '');
+    setManufacturer(selectedDetail.manufacturer);
+    setHsnSacCode(selectedDetail.hsn_sac_code ?? '');
+    setProductType(selectedDetail.product_type);
+    setBaseUomId(selectedDetail.base_uom_id);
+    setDefaultSalesUomId(selectedDetail.default_sales_uom_id ?? '');
+    setDefaultPurchaseUomId(selectedDetail.default_purchase_uom_id ?? '');
+    setTaxRateId(selectedDetail.tax_rate_id ?? '');
+    setTaxInclusive(selectedDetail.tax_inclusive);
+    setPurchasePrice(selectedDetail.purchase_price ?? '0.00');
+    setSellingPrice(selectedDetail.selling_price ?? '0.00');
+    setMrp(selectedDetail.mrp ?? '0.00');
+    setMinSellingPrice(selectedDetail.min_selling_price ?? '');
+    setBatchTracking(selectedDetail.batch_tracking);
+    setExpiryTracking(selectedDetail.expiry_tracking);
+    setSerialTracking(selectedDetail.serial_tracking);
+    setMinStockLevel(selectedDetail.min_stock_level);
+    setMaxStockLevel(selectedDetail.max_stock_level ?? '');
+    setReorderLevel(selectedDetail.reorder_level);
+    setImageUrl(selectedDetail.image_url ?? '');
+    setDescription(selectedDetail.description);
+    setActiveFlag(selectedDetail.active);
+    setRecordTypeId(selectedDetail.record_type_id ?? '');
+    setCustomData(selectedDetail.custom_data_json ?? {});
+    onDirtyChange?.(true);
+  }
+
+  function openCloneForm() {
+    if (!selectedDetail) return;
+    setFormMode('clone');
+    setCloneCode(`${selectedDetail.product_code}-COPY`);
+    setCloneName(`${selectedDetail.name} (Copy)`);
+    setCloneBarcode('');
+    onDirtyChange?.(true);
+  }
+
+  async function handleSaveProduct(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      if (formMode === 'clone' && selectedDetail) {
+        const cloned = await api.cloneProduct(tenantId, selectedDetail.id, {
+          newProductCode: cloneCode.trim(),
+          newName: cloneName.trim(),
+          newPrimaryBarcode: cloneBarcode.trim() || null
+        });
+        setSelectedId(cloned.id);
+        onMessage(`Cloned product as ${cloned.product_code}.`, 'success');
+      } else if (formMode === 'create') {
+        const created = await api.createProduct(tenantId, {
+          productCode: productCode.trim(),
+          name: name.trim(),
+          sku: sku.trim() || null,
+          primaryBarcode: primaryBarcode.trim() || null,
+          categoryId: categoryId || null,
+          subcategoryId: subcategoryId || null,
+          brandId: brandId || null,
+          manufacturer: manufacturer.trim(),
+          hsnSacCode: hsnSacCode.trim() || null,
+          productType,
+          baseUomId,
+          defaultSalesUomId: defaultSalesUomId || null,
+          defaultPurchaseUomId: defaultPurchaseUomId || null,
+          taxRateId: taxRateId || null,
+          taxInclusive,
+          purchasePrice: purchasePrice.trim(),
+          sellingPrice: sellingPrice.trim(),
+          mrp: mrp.trim(),
+          minSellingPrice: minSellingPrice.trim() || null,
+          batchTracking,
+          expiryTracking,
+          serialTracking,
+          minStockLevel: minStockLevel.trim() || '0',
+          maxStockLevel: maxStockLevel.trim() || null,
+          reorderLevel: reorderLevel.trim() || '0',
+          imageUrl: imageUrl.trim() || null,
+          description: description.trim(),
+          organizationId: scopeOrgId || null,
+          branchId: scopeBranchId || null,
+          recordTypeId: recordTypeId || null,
+          customData
+        });
+        setSelectedId(created.id);
+        onMessage(`Product ${created.product_code} created.`, 'success');
+      } else if (formMode === 'edit' && selectedDetail) {
+        await api.updateProduct(tenantId, selectedDetail.id, {
+          version: selectedDetail.version,
+          productCode: productCode.trim(),
+          name: name.trim(),
+          sku: sku.trim() || null,
+          primaryBarcode: primaryBarcode.trim() || null,
+          categoryId: categoryId || null,
+          subcategoryId: subcategoryId || null,
+          brandId: brandId || null,
+          manufacturer: manufacturer.trim(),
+          hsnSacCode: hsnSacCode.trim() || null,
+          productType,
+          defaultSalesUomId: defaultSalesUomId || null,
+          defaultPurchaseUomId: defaultPurchaseUomId || null,
+          taxRateId: taxRateId || null,
+          taxInclusive,
+          purchasePrice: purchasePrice.trim(),
+          sellingPrice: sellingPrice.trim(),
+          mrp: mrp.trim(),
+          minSellingPrice: minSellingPrice.trim() || null,
+          batchTracking,
+          expiryTracking,
+          serialTracking,
+          minStockLevel: minStockLevel.trim() || '0',
+          maxStockLevel: maxStockLevel.trim() || null,
+          reorderLevel: reorderLevel.trim() || '0',
+          imageUrl: imageUrl.trim() || null,
+          description: description.trim(),
+          active: activeFlag,
+          recordTypeId: recordTypeId || null,
+          customData
+        });
+        onMessage(`Product ${productCode} updated.`, 'success');
+      }
+      setFormMode('none');
+      onDirtyChange?.(false);
+      await loadProducts();
+      await loadSelectedProduct();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Unable to save product.', 'error');
+    }
+  }
+
+  async function handleBarcodeSearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!barcodeLookup.trim()) return;
+    try {
+      const found = await api.lookupProductByBarcode(tenantId, barcodeLookup.trim());
+      setSelectedId(found.id);
+      setSelectedDetail(found);
+      onMessage(`Matched barcode ${barcodeLookup.trim()} -> ${found.product_code}`, 'success');
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Barcode not found.', 'error');
+    }
+  }
+
+  async function handleAddAlternateUom(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDetail || !altUomId) return;
+    try {
+      const existingAlts = (selectedDetail.product_uoms ?? [])
+        .filter((u) => !u.is_base && u.uom_id !== altUomId)
+        .map((u) => ({
+          uomId: u.uom_id,
+          conversionFactor: u.conversion_factor,
+          salesAllowed: u.sales_allowed,
+          purchaseAllowed: u.purchase_allowed
+        }));
+      await api.replaceProductUoms(tenantId, selectedDetail.id, [
+        ...existingAlts,
+        { uomId: altUomId, conversionFactor: altFactor.trim(), salesAllowed: true, purchaseAllowed: true }
+      ]);
+      onMessage('Alternate unit conversion saved.', 'success');
+      await loadSelectedProduct();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Unable to save unit conversion.', 'error');
+    }
+  }
+
+  async function handleRemoveAlternateUom(uomIdToRemove: string) {
+    if (!selectedDetail) return;
+    try {
+      const next = (selectedDetail.product_uoms ?? [])
+        .filter((u) => !u.is_base && u.uom_id !== uomIdToRemove)
+        .map((u) => ({
+          uomId: u.uom_id,
+          conversionFactor: u.conversion_factor,
+          salesAllowed: u.sales_allowed,
+          purchaseAllowed: u.purchase_allowed
+        }));
+      await api.replaceProductUoms(tenantId, selectedDetail.id, next);
+      onMessage('Alternate unit removed.', 'success');
+      await loadSelectedProduct();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Unable to remove alternate unit.', 'error');
+    }
+  }
+
+  async function handleAddExtraBarcode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDetail || !newBarcode.trim()) return;
+    try {
+      const existing = (selectedDetail.barcodes ?? []).map((b) => ({
+        barcode: b.barcode,
+        uomId: b.uom_id,
+        barcodeType: b.barcode_type,
+        isPrimary: b.is_primary
+      }));
+      await api.replaceProductBarcodes(tenantId, selectedDetail.id, [
+        ...existing,
+        {
+          barcode: newBarcode.trim(),
+          uomId: newBarcodeUomId || null,
+          barcodeType: newBarcodeType,
+          isPrimary: existing.length === 0
+        }
+      ]);
+      setNewBarcode('');
+      onMessage('Barcode added.', 'success');
+      await loadSelectedProduct();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Unable to add barcode.', 'error');
+    }
+  }
+
+  async function handleArchiveOrRestore(archive: boolean) {
+    if (!selectedDetail) return;
+    try {
+      if (archive) await api.archiveProduct(tenantId, selectedDetail.id);
+      else await api.restoreProduct(tenantId, selectedDetail.id);
+      onMessage(archive ? 'Product archived.' : 'Product restored.', 'success');
+      await loadProducts();
+      await loadSelectedProduct();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Operation failed.', 'error');
+    }
+  }
+
+  if (blockedError) {
+    return <AccessBlockedNotice moduleTitle="Product Master" error={blockedError} />;
+  }
+
+  const rootCategories = categories.filter((c) => !c.parent_category_id);
+  const subCategories = categories.filter((c) => c.parent_category_id === categoryId);
+
+  const detailFields: Record<string, string> = {};
+  if (selectedDetail) {
+    detailFields['Product Code'] = selectedDetail.product_code;
+    detailFields['SKU'] = selectedDetail.sku || '—';
+    detailFields['Primary Barcode'] = selectedDetail.primary_barcode || '—';
+    detailFields['Product Type'] = selectedDetail.product_type;
+    detailFields['Category / Subcategory'] = `${selectedDetail.category_name || '—'}${
+      selectedDetail.subcategory_name ? ` / ${selectedDetail.subcategory_name}` : ''
+    }`;
+    detailFields['Brand & Manufacturer'] = `${selectedDetail.brand_name || '—'}${
+      selectedDetail.manufacturer ? ` (${selectedDetail.manufacturer})` : ''
+    }`;
+    detailFields['HSN / SAC Code'] = selectedDetail.hsn_sac_code || '—';
+    detailFields['Base UOM'] = selectedDetail.base_uom_code || selectedDetail.base_uom_id;
+    detailFields['Tax Rate'] = selectedDetail.tax_rate_name || '—';
+    detailFields['Tax Inclusive Pricing'] = selectedDetail.tax_inclusive ? 'Yes' : 'No';
+    detailFields['Purchase Price'] = selectedDetail.purchase_price ?? '—';
+    detailFields['Selling Price'] = selectedDetail.selling_price ?? '—';
+    detailFields['MRP'] = selectedDetail.mrp ?? '—';
+    detailFields['Min Selling Price Floor'] = selectedDetail.min_selling_price ?? '—';
+    detailFields['Tracking Rules'] = [
+      selectedDetail.batch_tracking ? 'Batch' : '',
+      selectedDetail.expiry_tracking ? 'Expiry' : '',
+      selectedDetail.serial_tracking ? 'Serial No' : ''
+    ]
+      .filter(Boolean)
+      .join(', ') || 'None';
+    detailFields['Min / Reorder / Max Levels'] = `${selectedDetail.min_stock_level} / ${selectedDetail.reorder_level} / ${
+      selectedDetail.max_stock_level ?? '∞'
+    } (Stock balance tracking opens in M10.2)`;
+    detailFields['Description'] = selectedDetail.description || '—';
+    appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedDetail.custom_data_json);
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <section className="panel">
+        <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <div>
+            <p className="eyebrow">M10.1 PRODUCT CATALOG</p>
+            <h2>Product Master</h2>
+          </div>
+          <div className="actions">
+            <button type="button" className="primary" onClick={openCreateForm}>
+              + New Product
+            </button>
+          </div>
+        </div>
+
+        <div className="rdms-kpi-grid" style={{ marginBottom: 12 }}>
+          <div className="rdms-kpi">
+            <span>Matching Products</span>
+            <strong>{total}</strong>
+          </div>
+          <div className="rdms-kpi">
+            <span>Loaded Page</span>
+            <strong>{products.length}</strong>
+          </div>
+          <div className="rdms-kpi">
+            <span>Categories / Brands</span>
+            <strong>
+              {categories.length} / {brands.length}
+            </strong>
+          </div>
+          <div className="rdms-kpi">
+            <span>Live Inventory Balances</span>
+            <strong>Pending M10.2</strong>
+          </div>
+        </div>
+
+        <div style={formGridStyle}>
+          <label>
+            Search Name, Code, SKU or Barcode
+            <input
+              placeholder="Search products…"
+              value={searchFilter}
+              onChange={(e) => {
+                setSearchFilter(e.target.value);
+                setOffset(0);
+              }}
+            />
+          </label>
+          <label>
+            Category
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="">All Categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Brand
+            <select
+              value={brandFilter}
+              onChange={(e) => {
+                setBrandFilter(e.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="">All Brands</option>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Type
+            <select
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value as '' | ProductType);
+                setOffset(0);
+              }}
+            >
+              <option value="">Goods &amp; Services</option>
+              <option value="GOODS">GOODS</option>
+              <option value="SERVICE">SERVICE</option>
+            </select>
+          </label>
+          <form onSubmit={handleBarcodeSearch} style={{ display: 'flex', gap: 6, alignItems: 'end' }}>
+            <label style={{ flex: 1 }}>
+              Scan / Exact Barcode
+              <input
+                placeholder="890..."
+                value={barcodeLookup}
+                onChange={(e) => setBarcodeLookup(e.target.value)}
+              />
+            </label>
+            <button type="submit">Find</button>
+          </form>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={includeArchived}
+              onChange={(e) => {
+                setIncludeArchived(e.target.checked);
+                setOffset(0);
+              }}
+            />
+            Show Archived
+          </label>
+        </div>
+      </section>
+
+      {formMode !== 'none' && (
+        <section className="panel" aria-label="Product Form">
+          <h3>
+            {formMode === 'create'
+              ? 'New Product'
+              : formMode === 'clone'
+                ? `Clone Product: ${selectedDetail?.product_code}`
+                : `Edit Product: ${selectedDetail?.product_code}`}
+          </h3>
+          <form onSubmit={handleSaveProduct} style={{ display: 'grid', gap: 12 }}>
+            {formMode === 'clone' ? (
+              <div style={formGridStyle}>
+                <label>
+                  New Product Code *
+                  <input required value={cloneCode} onChange={(e) => setCloneCode(e.target.value)} />
+                </label>
+                <label>
+                  New Product Name *
+                  <input required value={cloneName} onChange={(e) => setCloneName(e.target.value)} />
+                </label>
+                <label>
+                  New Primary Barcode
+                  <input value={cloneBarcode} onChange={(e) => setCloneBarcode(e.target.value)} />
+                </label>
+              </div>
+            ) : (
+              <>
+                <div style={formGridStyle}>
+                  <label>
+                    Product Code *
+                    <input required value={productCode} onChange={(e) => setProductCode(e.target.value)} />
+                  </label>
+                  <label>
+                    Product Name *
+                    <input required value={name} onChange={(e) => setName(e.target.value)} />
+                  </label>
+                  <label>
+                    SKU
+                    <input value={sku} onChange={(e) => setSku(e.target.value)} />
+                  </label>
+                  <label>
+                    Primary Barcode
+                    <input value={primaryBarcode} onChange={(e) => setPrimaryBarcode(e.target.value)} />
+                  </label>
+                  <label>
+                    Product Type
+                    <select value={productType} onChange={(e) => setProductType(e.target.value as ProductType)}>
+                      <option value="GOODS">GOODS</option>
+                      <option value="SERVICE">SERVICE</option>
+                    </select>
+                  </label>
+                  <label>
+                    Base UOM *
+                    <select
+                      required
+                      disabled={formMode === 'edit'}
+                      value={baseUomId}
+                      onChange={(e) => setBaseUomId(e.target.value)}
+                    >
+                      <option value="">Select unit…</option>
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.code} — {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Default Sales UOM
+                    <select value={defaultSalesUomId} onChange={(e) => setDefaultSalesUomId(e.target.value)}>
+                      <option value="">Same as Base UOM</option>
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.code} — {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Default Purchase UOM
+                    <select value={defaultPurchaseUomId} onChange={(e) => setDefaultPurchaseUomId(e.target.value)}>
+                      <option value="">Same as Base UOM</option>
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.code} — {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Category
+                    <select
+                      value={categoryId}
+                      onChange={(e) => {
+                        setCategoryId(e.target.value);
+                        setSubcategoryId('');
+                      }}
+                    >
+                      <option value="">Uncategorized</option>
+                      {rootCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Subcategory
+                    <select value={subcategoryId} onChange={(e) => setSubcategoryId(e.target.value)}>
+                      <option value="">None</option>
+                      {subCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Brand
+                    <select value={brandId} onChange={(e) => setBrandId(e.target.value)}>
+                      <option value="">No Brand</option>
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Manufacturer
+                    <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} />
+                  </label>
+                  <label>
+                    HSN / SAC Code
+                    <input value={hsnSacCode} onChange={(e) => setHsnSacCode(e.target.value)} placeholder="e.g. 2201" />
+                  </label>
+                  <label>
+                    GST Tax Rule
+                    <select value={taxRateId} onChange={(e) => setTaxRateId(e.target.value)}>
+                      <option value="">Unassigned</option>
+                      {taxRates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.tax_code} — {t.name} ({t.rate_percent}%)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Purchase Price
+                    <input value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} />
+                  </label>
+                  <label>
+                    Selling Price
+                    <input value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} />
+                  </label>
+                  <label>
+                    MRP
+                    <input value={mrp} onChange={(e) => setMrp(e.target.value)} />
+                  </label>
+                  <label>
+                    Min Selling Price Floor
+                    <input value={minSellingPrice} onChange={(e) => setMinSellingPrice(e.target.value)} />
+                  </label>
+                  <label>
+                    Min Stock Level
+                    <input value={minStockLevel} onChange={(e) => setMinStockLevel(e.target.value)} />
+                  </label>
+                  <label>
+                    Reorder Level
+                    <input value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} />
+                  </label>
+                  <label>
+                    Max Stock Level
+                    <input value={maxStockLevel} onChange={(e) => setMaxStockLevel(e.target.value)} />
+                  </label>
+                  <label>
+                    Safe HTTPS Image URL
+                    <input
+                      type="url"
+                      placeholder="https://…"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                    />
+                  </label>
+                  {formMode === 'create' && (
+                    <ScopeSelectors
+                      orgs={orgs}
+                      branches={branches}
+                      organizationId={scopeOrgId}
+                      branchId={scopeBranchId}
+                      onOrganizationChange={setScopeOrgId}
+                      onBranchChange={setScopeBranchId}
+                    />
+                  )}
+                </div>
+
+                <div className="actions" style={{ flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={taxInclusive}
+                      onChange={(e) => setTaxInclusive(e.target.checked)}
+                    />
+                    Tax Inclusive Pricing
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={batchTracking}
+                      onChange={(e) => setBatchTracking(e.target.checked)}
+                    />
+                    Batch Tracking
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={expiryTracking}
+                      onChange={(e) => setExpiryTracking(e.target.checked)}
+                    />
+                    Expiry Tracking
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={serialTracking}
+                      onChange={(e) => setSerialTracking(e.target.checked)}
+                    />
+                    Serial Tracking
+                  </label>
+                  {formMode === 'edit' && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        style={{ width: 'auto' }}
+                        checked={activeFlag}
+                        onChange={(e) => setActiveFlag(e.target.checked)}
+                      />
+                      Active
+                    </label>
+                  )}
+                </div>
+
+                <label>
+                  Description
+                  <input value={description} onChange={(e) => setDescription(e.target.value)} />
+                </label>
+
+                <StandardCustomFieldsEditor
+                  bundle={metaBundle}
+                  recordTypeId={recordTypeId}
+                  onRecordTypeChange={setRecordTypeId}
+                  customData={customData}
+                  onCustomDataChange={setCustomData}
+                />
+              </>
+            )}
+
+            <div className="actions">
+              <button type="submit" className="primary">
+                {formMode === 'clone' ? 'Clone Product' : 'Save Product'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormMode('none');
+                  onDirtyChange?.(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <div className="setup-split">
+        <section className="panel">
+          <RecordList
+            records={listRecords}
+            loading={loading}
+            onOpen={(rec) => {
+              setSelectedId(rec.id);
+              setFormMode('none');
+              onDirtyChange?.(false);
+            }}
+          />
+          <div className="actions" style={{ marginTop: 10, justifyContent: 'space-between' }}>
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset((o) => Math.max(0, o - pageLimit))}
+            >
+              Prev Server Page
+            </button>
+            <span className="rdms-muted">
+              Showing {products.length} of {total}
+            </span>
+            <button
+              type="button"
+              disabled={offset + pageLimit >= total}
+              onClick={() => setOffset((o) => o + pageLimit)}
+            >
+              Next Server Page
+            </button>
+          </div>
+        </section>
+
+        <div>
+          {selectedDetail ? (
+            <RecordDetail
+              title={`${selectedDetail.product_code} — ${selectedDetail.name}`}
+              highlights={[
+                { label: 'Base UOM', value: selectedDetail.base_uom_code || '—' },
+                { label: 'Selling / MRP', value: `₹${selectedDetail.selling_price ?? '0'} / ₹${selectedDetail.mrp ?? '0'}` },
+                { label: 'Tax Rule', value: selectedDetail.tax_rate_name || 'Unassigned' },
+                { label: 'Live Stock', value: '0 (Pending M10.2)' }
+              ]}
+              fields={detailFields}
+              actions={
+                <div className="actions">
+                  <button type="button" onClick={openEditForm}>
+                    Edit
+                  </button>
+                  <button type="button" onClick={openCloneForm}>
+                    Clone
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleArchiveOrRestore(!selectedDetail.archived)}
+                  >
+                    {selectedDetail.archived ? 'Restore' : 'Archive'}
+                  </button>
+                </div>
+              }
+              related={
+                <div style={{ display: 'grid', gap: 16 }}>
+                  {selectedDetail.image_url && (
+                    <div>
+                      <img
+                        src={selectedDetail.image_url}
+                        alt={selectedDetail.name}
+                        style={{ maxHeight: 120, borderRadius: 8, objectFit: 'contain' }}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <h4>Alternate Units of Measure</h4>
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Unit</th>
+                            <th>Factor (Base UOM per 1 Unit)</th>
+                            <th>Base?</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(selectedDetail.product_uoms ?? []).map((pu) => (
+                            <tr key={pu.id}>
+                              <td>{pu.uom_code || pu.uom_id}</td>
+                              <td>{pu.conversion_factor}</td>
+                              <td>{pu.is_base ? 'Base' : 'Alternate'}</td>
+                              <td>
+                                {!pu.is_base && (
+                                  <button type="button" onClick={() => handleRemoveAlternateUom(pu.uom_id)}>
+                                    Remove
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <form onSubmit={handleAddAlternateUom} style={{ ...formGridStyle, marginTop: 10 }}>
+                      <label>
+                        Alternate Unit
+                        <select required value={altUomId} onChange={(e) => setAltUomId(e.target.value)}>
+                          <option value="">Choose UOM…</option>
+                          {units
+                            .filter((u) => u.id !== selectedDetail.base_uom_id)
+                            .map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.code} — {u.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Base Units per 1 Alternate Unit
+                        <input required value={altFactor} onChange={(e) => setAltFactor(e.target.value)} />
+                      </label>
+                      <div style={{ alignSelf: 'end' }}>
+                        <button type="submit" className="primary">
+                          Add / Update Unit
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  <div>
+                    <h4>Assigned Barcodes</h4>
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Barcode</th>
+                            <th>Type</th>
+                            <th>Unit</th>
+                            <th>Primary</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(selectedDetail.barcodes ?? []).map((b) => (
+                            <tr key={b.id}>
+                              <td>
+                                <code>{b.barcode}</code>
+                              </td>
+                              <td>{b.barcode_type}</td>
+                              <td>{b.uom_code || 'Base'}</td>
+                              <td>{b.is_primary ? 'Yes' : 'No'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <form onSubmit={handleAddExtraBarcode} style={{ ...formGridStyle, marginTop: 10 }}>
+                      <label>
+                        Barcode Value *
+                        <input required value={newBarcode} onChange={(e) => setNewBarcode(e.target.value)} />
+                      </label>
+                      <label>
+                        Symbology
+                        <select
+                          value={newBarcodeType}
+                          onChange={(e) => setNewBarcodeType(e.target.value as BarcodeType)}
+                        >
+                          <option value="CODE128">CODE128</option>
+                          <option value="EAN13">EAN13</option>
+                          <option value="EAN8">EAN8</option>
+                          <option value="UPC">UPC</option>
+                          <option value="CUSTOM">CUSTOM</option>
+                        </select>
+                      </label>
+                      <label>
+                        Linked UOM
+                        <select value={newBarcodeUomId} onChange={(e) => setNewBarcodeUomId(e.target.value)}>
+                          <option value="">Base UOM</option>
+                          {units.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.code}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div style={{ alignSelf: 'end' }}>
+                        <button type="submit" className="primary">
+                          Add Barcode
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              }
+              history={
+                <div>
+                  <p>
+                    <strong>Version:</strong> {selectedDetail.version} · <strong>Created:</strong>{' '}
+                    {formatRecordDate(selectedDetail.created_at)} · <strong>Updated:</strong>{' '}
+                    {formatRecordDate(selectedDetail.updated_at)}
+                  </p>
+                  <p className="rdms-muted">
+                    Full field change auditing is recorded immutably in tenant security audit logs.
+                  </p>
+                </div>
+              }
+            />
+          ) : (
+            <section className="panel">
+              <p className="rdms-muted">Select or create a product to view pricing, UOMs, barcodes, and extensions.</p>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

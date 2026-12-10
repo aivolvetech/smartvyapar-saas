@@ -131,6 +131,55 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
     );
   }
 
+  /**
+   * Emits transactional outbox events for M10.1+ relational Standard Objects without
+   * duplicating authoritative business records into sv_data.dynamic_record.
+   */
+  async emitStandardRecordCommitted(
+    client: PoolClient,
+    event: {
+      tenantId: string;
+      eventType: 'RECORD_CREATED' | 'RECORD_UPDATED' | 'RECORD_ARCHIVED';
+      objectId: string;
+      objectApiName: string;
+      recordId: string;
+      version: number;
+      actorUserId: string;
+      ownerUserId: string;
+      beforeData: Record<string, unknown> | null;
+      afterData: Record<string, unknown>;
+      changedFields: string[];
+    }
+  ): Promise<void> {
+    const corrId = `std-${event.objectApiName}-${event.recordId}-v${event.version}`;
+    const idempotencyKey = `${event.eventType}:${event.objectApiName}:${event.recordId}:v${event.version}`;
+    await client.query(
+      `INSERT INTO sv_data.automation_outbox (
+         tenant_id, idempotency_key, event_type, object_id, record_id, actor_user_id,
+         depth, correlation_id, payload_json, before_data_json, after_data_json
+       ) VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8::jsonb,$9::jsonb,$10::jsonb)
+       ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
+      [
+        event.tenantId,
+        idempotencyKey,
+        event.eventType,
+        event.objectId,
+        event.recordId,
+        event.actorUserId,
+        corrId,
+        JSON.stringify({
+          objectApiName: event.objectApiName,
+          isStandard: true,
+          ownerUserId: event.ownerUserId,
+          changedFields: event.changedFields,
+          recordVersion: event.version
+        }),
+        event.beforeData ? JSON.stringify(event.beforeData) : null,
+        JSON.stringify(event.afterData ?? {})
+      ]
+    );
+  }
+
   async enqueueManualExecution(
     client: PoolClient,
     tenantId: string,
@@ -516,16 +565,30 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
     const beforeData = (variables['__beforeData'] as Record<string, unknown> | null) ?? null;
 
     let objectApiName: string | null = null;
+    let isStandardObject = false;
+    let standardOwnerUserId: string | null = null;
     let currentData: Record<string, unknown> = {};
     if (exec.object_id) {
       const objRow = (
-        await client.query<{ api_name: string }>(
-          `SELECT api_name FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`,
+        await client.query<{ api_name: string; is_standard: boolean }>(
+          `SELECT api_name, is_standard FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`,
           [tenantId, exec.object_id]
         )
       ).rows[0];
       objectApiName = objRow?.api_name ?? null;
-      if (objectApiName && exec.record_id) {
+      isStandardObject = Boolean(objRow?.is_standard);
+      if (isStandardObject && exec.outbox_id) {
+        const ob = (
+          await client.query<{ after_data_json: Record<string, unknown>; payload_json: Record<string, unknown> }>(
+            `SELECT after_data_json, payload_json FROM sv_data.automation_outbox WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, exec.outbox_id]
+          )
+        ).rows[0];
+        currentData = { ...(ob?.after_data_json ?? {}) };
+        if (typeof ob?.payload_json?.['ownerUserId'] === 'string') {
+          standardOwnerUserId = ob.payload_json['ownerUserId'];
+        }
+      } else if (objectApiName && exec.record_id && !isStandardObject) {
         const rec = await this.recordsService.getRecord(client, tenantId, ctx, objectApiName, exec.record_id);
         currentData = {
           ...(rec.record.data_json ?? {}),
@@ -643,6 +706,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
           exec,
           currNode,
           objectApiName,
+          isStandardObject,
+          standardOwnerUserId,
           currentData,
           variables
         );
@@ -664,8 +729,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
             )
           ).rows[0]!;
         }
-        // Refresh currentData if record updated
-        if (objectApiName && exec.record_id) {
+        // Refresh currentData if dynamic record updated
+        if (objectApiName && exec.record_id && !isStandardObject) {
           const refreshed = await this.recordsService.getRecord(client, tenantId, ctx, objectApiName, exec.record_id);
           currentData = {
             ...(refreshed.record.data_json ?? {}),
@@ -694,6 +759,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
     exec: WorkflowExecutionDto,
     node: WorkflowNodeDto,
     objectApiName: string | null,
+    isStandardObject: boolean,
+    standardOwnerUserId: string | null,
     currentData: Record<string, unknown>,
     variables: Record<string, unknown>
   ): Promise<void> {
@@ -715,8 +782,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
     }
 
     if (kind === 'CREATE_NOTIFICATION') {
-      let recipientId = cfg.notificationUserId;
-      if (!recipientId && exec.record_id) {
+      let recipientId = cfg.notificationUserId ?? standardOwnerUserId ?? undefined;
+      if (!recipientId && exec.record_id && !isStandardObject) {
         recipientId = (
           await client.query<{ owner_user_id: string }>(
             `SELECT owner_user_id FROM sv_data.dynamic_record WHERE tenant_id = $1 AND id = $2`,
@@ -743,8 +810,8 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
     }
 
     if (kind === 'CREATE_TASK') {
-      let assignee = cfg.taskAssignedToUserId;
-      if (!assignee && exec.record_id) {
+      let assignee = cfg.taskAssignedToUserId ?? standardOwnerUserId ?? undefined;
+      if (!assignee && exec.record_id && !isStandardObject) {
         assignee = (
           await client.query<{ owner_user_id: string }>(
             `SELECT owner_user_id FROM sv_data.dynamic_record WHERE tenant_id = $1 AND id = $2`,
@@ -804,6 +871,9 @@ export class AutomationEngineService implements OnModuleInit, RecordMutationEven
       const targetApi = cfg.targetObjectApiName ?? objectApiName;
       if (!targetApi || !exec.record_id) {
         throw new BadRequestException(`${kind} requires active object_id and record_id`);
+      }
+      if (isStandardObject && !cfg.targetObjectApiName) {
+        throw new BadRequestException(`${kind} on relational standard object ${targetApi} is not permitted inside background automation`);
       }
       const latest = await this.recordsService.getRecord(client, tenantId, ctx, targetApi, exec.record_id);
       const updated = await this.recordsService.updateRecord(

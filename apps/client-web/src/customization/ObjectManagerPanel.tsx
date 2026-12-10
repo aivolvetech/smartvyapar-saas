@@ -176,7 +176,8 @@ export function ObjectManagerPanel({
   async function handleSyncStandard() {
     try {
       await api.syncStandardObjects(tenantId);
-      onMessage('Standard RDMS objects registered in Object Manager.', 'success');
+      await api.seedStandardMasterObjects(tenantId);
+      onMessage('Standard RDMS & Master Data objects registered in Object Manager.', 'success');
       await loadObjects();
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Sync failed.', 'error');

@@ -63,6 +63,15 @@ model Tenant {
   inAppNotifications     InAppNotification[]
   businessApplications   BusinessApplication[]
   dashboards             DashboardDefinition[]
+  productCategories      ProductCategory[]
+  brands                 Brand[]
+  unitsOfMeasure         UnitOfMeasure[]
+  taxRates               TaxRate[]
+  priceBooks             PriceBook[]
+  products               Product[]
+  customers              Customer[]
+  suppliers              Supplier[]
+  priceRevisionHistories PriceRevisionHistory[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -1559,5 +1568,471 @@ model WorkspacePreference {
 
   @@id([tenantId, userId])
   @@map("workspace_preference")
+  @@schema("sv_data")
+}
+
+// ==========================================
+// 7. M10.1 Master Data & Pricing Engine (sv_data)
+// ==========================================
+
+model ProductCategory {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String            @map("tenant_id") @db.Uuid
+  parentCategoryId String?           @map("parent_category_id") @db.Uuid
+  code             String
+  normalizedCode   String            @map("normalized_code")
+  name             String
+  normalizedName   String            @map("normalized_name")
+  description      String            @default("")
+  sortOrder        Int               @default(100) @map("sort_order")
+  organizationId   String?           @map("organization_id") @db.Uuid
+  branchId         String?           @map("branch_id") @db.Uuid
+  recordTypeId     String?           @map("record_type_id") @db.Uuid
+  ownerUserId      String            @map("owner_user_id") @db.Uuid
+  customDataJson   Json              @default("{}") @map("custom_data_json")
+  active           Boolean           @default(true)
+  archived         Boolean           @default(false)
+  version          Int               @default(1)
+  createdBy        String            @map("created_by") @db.Uuid
+  updatedBy        String            @map("updated_by") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  parentCategory   ProductCategory?  @relation("CategoryParent", fields: [tenantId, parentCategoryId], references: [tenantId, id])
+  childCategories  ProductCategory[] @relation("CategoryParent")
+  primaryProducts  Product[]         @relation("ProductCategory")
+  subProducts      Product[]         @relation("ProductSubcategory")
+
+  @@unique([tenantId, id])
+  @@map("product_category")
+  @@schema("sv_data")
+}
+
+model Brand {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  code           String
+  normalizedCode String    @map("normalized_code")
+  name           String
+  normalizedName String    @map("normalized_name")
+  manufacturer   String    @default("")
+  description    String    @default("")
+  organizationId String?   @map("organization_id") @db.Uuid
+  branchId       String?   @map("branch_id") @db.Uuid
+  recordTypeId   String?   @map("record_type_id") @db.Uuid
+  ownerUserId    String    @map("owner_user_id") @db.Uuid
+  customDataJson Json      @default("{}") @map("custom_data_json")
+  active         Boolean   @default(true)
+  archived       Boolean   @default(false)
+  version        Int       @default(1)
+  createdBy      String    @map("created_by") @db.Uuid
+  updatedBy      String    @map("updated_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id])
+  products       Product[]
+
+  @@unique([tenantId, id])
+  @@map("brand")
+  @@schema("sv_data")
+}
+
+model UnitOfMeasure {
+  id                    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String           @map("tenant_id") @db.Uuid
+  code                  String
+  normalizedCode        String           @map("normalized_code")
+  name                  String
+  normalizedName        String           @map("normalized_name")
+  unitCategory          String           @default("COUNT") @map("unit_category")
+  decimalAllowed        Boolean          @default(false) @map("decimal_allowed")
+  decimalPlaces         Int              @default(0) @map("decimal_places") @db.SmallInt
+  isSystem              Boolean          @default(false) @map("is_system")
+  active                Boolean          @default(true)
+  archived              Boolean          @default(false)
+  version               Int              @default(1)
+  createdBy             String           @map("created_by") @db.Uuid
+  updatedBy             String           @map("updated_by") @db.Uuid
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant                Tenant           @relation(fields: [tenantId], references: [id])
+  baseProducts          Product[]        @relation("ProductBaseUom")
+  salesProducts         Product[]        @relation("ProductSalesUom")
+  purchaseProducts      Product[]        @relation("ProductPurchaseUom")
+  productUoms           ProductUom[]
+  productBarcodes       ProductBarcode[]
+  priceBookEntries      PriceBookEntry[]
+
+  @@unique([tenantId, id])
+  @@map("unit_of_measure")
+  @@schema("sv_data")
+}
+
+model TaxRate {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  taxCode        String    @map("tax_code")
+  normalizedCode String    @map("normalized_code")
+  name           String
+  taxType        String    @map("tax_type")
+  ratePercent    Decimal   @default(0) @map("rate_percent") @db.Decimal(7, 4)
+  cgstPercent    Decimal   @default(0) @map("cgst_percent") @db.Decimal(7, 4)
+  sgstPercent    Decimal   @default(0) @map("sgst_percent") @db.Decimal(7, 4)
+  igstPercent    Decimal   @default(0) @map("igst_percent") @db.Decimal(7, 4)
+  cessPercent    Decimal   @default(0) @map("cess_percent") @db.Decimal(7, 4)
+  roundingMode   String    @default("HALF_UP") @map("rounding_mode")
+  roundingScale  Int       @default(2) @map("rounding_scale") @db.SmallInt
+  effectiveFrom  DateTime  @map("effective_from") @db.Date
+  effectiveTo    DateTime? @map("effective_to") @db.Date
+  organizationId String?   @map("organization_id") @db.Uuid
+  branchId       String?   @map("branch_id") @db.Uuid
+  recordTypeId   String?   @map("record_type_id") @db.Uuid
+  ownerUserId    String    @map("owner_user_id") @db.Uuid
+  customDataJson Json      @default("{}") @map("custom_data_json")
+  active         Boolean   @default(true)
+  archived       Boolean   @default(false)
+  version        Int       @default(1)
+  createdBy      String    @map("created_by") @db.Uuid
+  updatedBy      String    @map("updated_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id])
+  products       Product[]
+
+  @@unique([tenantId, id])
+  @@map("tax_rate")
+  @@schema("sv_data")
+}
+
+model PriceBook {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String                 @map("tenant_id") @db.Uuid
+  code           String
+  normalizedCode String                 @map("normalized_code")
+  name           String
+  bookType       String                 @default("STANDARD") @map("book_type")
+  description    String                 @default("")
+  currency       String                 @default("INR") @db.Char(3)
+  organizationId String?                @map("organization_id") @db.Uuid
+  branchId       String?                @map("branch_id") @db.Uuid
+  effectiveFrom  DateTime?              @map("effective_from") @db.Date
+  effectiveTo    DateTime?              @map("effective_to") @db.Date
+  priority       Int                    @default(100)
+  isDefault      Boolean                @default(false) @map("is_default")
+  recordTypeId   String?                @map("record_type_id") @db.Uuid
+  ownerUserId    String                 @map("owner_user_id") @db.Uuid
+  customDataJson Json                   @default("{}") @map("custom_data_json")
+  active         Boolean                @default(true)
+  archived       Boolean                @default(false)
+  version        Int                    @default(1)
+  createdBy      String                 @map("created_by") @db.Uuid
+  updatedBy      String                 @map("updated_by") @db.Uuid
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant         Tenant                 @relation(fields: [tenantId], references: [id])
+  entries        PriceBookEntry[]
+  customers      Customer[]
+  revisions      PriceRevisionHistory[]
+
+  @@unique([tenantId, id])
+  @@map("price_book")
+  @@schema("sv_data")
+}
+
+model Product {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                 @map("tenant_id") @db.Uuid
+  productCode          String                 @map("product_code")
+  normalizedCode       String                 @map("normalized_code")
+  name                 String
+  normalizedName       String                 @map("normalized_name")
+  sku                  String?
+  primaryBarcode       String?                @map("primary_barcode")
+  categoryId           String?                @map("category_id") @db.Uuid
+  subcategoryId        String?                @map("subcategory_id") @db.Uuid
+  brandId              String?                @map("brand_id") @db.Uuid
+  manufacturer         String                 @default("")
+  hsnSacCode           String?                @map("hsn_sac_code")
+  productType          String                 @default("GOODS") @map("product_type")
+  baseUomId            String                 @map("base_uom_id") @db.Uuid
+  defaultSalesUomId    String?                @map("default_sales_uom_id") @db.Uuid
+  defaultPurchaseUomId String?                @map("default_purchase_uom_id") @db.Uuid
+  taxRateId            String?                @map("tax_rate_id") @db.Uuid
+  taxInclusive         Boolean                @default(false) @map("tax_inclusive")
+  purchasePrice        Decimal                @default(0) @map("purchase_price") @db.Decimal(18, 4)
+  sellingPrice         Decimal                @default(0) @map("selling_price") @db.Decimal(18, 4)
+  mrp                  Decimal                @default(0) @db.Decimal(18, 4)
+  minSellingPrice      Decimal?               @map("min_selling_price") @db.Decimal(18, 4)
+  batchTracking        Boolean                @default(false) @map("batch_tracking")
+  expiryTracking       Boolean                @default(false) @map("expiry_tracking")
+  serialTracking       Boolean                @default(false) @map("serial_tracking")
+  minStockLevel        Decimal                @default(0) @map("min_stock_level") @db.Decimal(18, 3)
+  maxStockLevel        Decimal?               @map("max_stock_level") @db.Decimal(18, 3)
+  reorderLevel         Decimal                @default(0) @map("reorder_level") @db.Decimal(18, 3)
+  imageUrl             String?                @map("image_url")
+  description          String                 @default("")
+  organizationId       String?                @map("organization_id") @db.Uuid
+  branchId             String?                @map("branch_id") @db.Uuid
+  recordTypeId         String?                @map("record_type_id") @db.Uuid
+  ownerUserId          String                 @map("owner_user_id") @db.Uuid
+  customDataJson       Json                   @default("{}") @map("custom_data_json")
+  active               Boolean                @default(true)
+  archived             Boolean                @default(false)
+  version              Int                    @default(1)
+  createdBy            String                 @map("created_by") @db.Uuid
+  updatedBy            String                 @map("updated_by") @db.Uuid
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant               Tenant                 @relation(fields: [tenantId], references: [id])
+  category             ProductCategory?       @relation("ProductCategory", fields: [tenantId, categoryId], references: [tenantId, id])
+  subcategory          ProductCategory?       @relation("ProductSubcategory", fields: [tenantId, subcategoryId], references: [tenantId, id])
+  brand                Brand?                 @relation(fields: [tenantId, brandId], references: [tenantId, id])
+  baseUom              UnitOfMeasure          @relation("ProductBaseUom", fields: [tenantId, baseUomId], references: [tenantId, id])
+  defaultSalesUom      UnitOfMeasure?         @relation("ProductSalesUom", fields: [tenantId, defaultSalesUomId], references: [tenantId, id])
+  defaultPurchaseUom   UnitOfMeasure?         @relation("ProductPurchaseUom", fields: [tenantId, defaultPurchaseUomId], references: [tenantId, id])
+  taxRate              TaxRate?               @relation(fields: [tenantId, taxRateId], references: [tenantId, id])
+  barcodes             ProductBarcode[]
+  productUoms          ProductUom[]
+  supplierProducts     SupplierProduct[]
+  priceBookEntries     PriceBookEntry[]
+  priceRevisions       PriceRevisionHistory[]
+
+  @@unique([tenantId, id])
+  @@map("product")
+  @@schema("sv_data")
+}
+
+model ProductBarcode {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String         @map("tenant_id") @db.Uuid
+  productId         String         @map("product_id") @db.Uuid
+  uomId             String?        @map("uom_id") @db.Uuid
+  barcode           String
+  normalizedBarcode String         @map("normalized_barcode")
+  barcodeType       String         @default("CODE128") @map("barcode_type")
+  isPrimary         Boolean        @default(false) @map("is_primary")
+  active            Boolean        @default(true)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  product           Product        @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Cascade)
+  uom               UnitOfMeasure? @relation(fields: [tenantId, uomId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@map("product_barcode")
+  @@schema("sv_data")
+}
+
+model ProductUom {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String        @map("tenant_id") @db.Uuid
+  productId        String        @map("product_id") @db.Uuid
+  uomId            String        @map("uom_id") @db.Uuid
+  conversionFactor Decimal       @map("conversion_factor") @db.Decimal(18, 6)
+  isBase           Boolean       @default(false) @map("is_base")
+  salesAllowed     Boolean       @default(true) @map("sales_allowed")
+  purchaseAllowed  Boolean       @default(true) @map("purchase_allowed")
+  active           Boolean       @default(true)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  product          Product       @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Cascade)
+  uom              UnitOfMeasure @relation(fields: [tenantId, uomId], references: [tenantId, id])
+
+  @@unique([tenantId, productId, uomId])
+  @@map("product_uom")
+  @@schema("sv_data")
+}
+
+model Customer {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  customerCode        String            @map("customer_code")
+  normalizedCode      String            @map("normalized_code")
+  name                String
+  normalizedName      String            @map("normalized_name")
+  customerType        String            @default("RETAILER") @map("customer_type")
+  parentDistributorId String?           @map("parent_distributor_id") @db.Uuid
+  contactPerson       String            @default("") @map("contact_person")
+  mobile              String?
+  email               String?
+  gstin               String?
+  pan                 String?
+  creditLimit         Decimal           @default(0) @map("credit_limit") @db.Decimal(18, 2)
+  creditPeriodDays    Int               @default(0) @map("credit_period_days")
+  paymentTerms        String            @default("") @map("payment_terms")
+  assignedPriceBookId String?           @map("assigned_price_book_id") @db.Uuid
+  organizationId      String?           @map("organization_id") @db.Uuid
+  branchId            String?           @map("branch_id") @db.Uuid
+  recordTypeId        String?           @map("record_type_id") @db.Uuid
+  ownerUserId         String            @map("owner_user_id") @db.Uuid
+  customDataJson      Json              @default("{}") @map("custom_data_json")
+  active              Boolean           @default(true)
+  archived            Boolean           @default(false)
+  version             Int               @default(1)
+  createdBy           String            @map("created_by") @db.Uuid
+  updatedBy           String            @map("updated_by") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant              Tenant            @relation(fields: [tenantId], references: [id])
+  parentDistributor   Customer?         @relation("DistributorRetailer", fields: [tenantId, parentDistributorId], references: [tenantId, id])
+  retailers           Customer[]        @relation("DistributorRetailer")
+  assignedPriceBook   PriceBook?        @relation(fields: [tenantId, assignedPriceBookId], references: [tenantId, id])
+  addresses           CustomerAddress[]
+
+  @@unique([tenantId, id])
+  @@map("customer")
+  @@schema("sv_data")
+}
+
+model CustomerAddress {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  addressType String   @map("address_type")
+  label       String   @default("Primary")
+  line1       String
+  line2       String   @default("")
+  city        String   @default("")
+  state       String   @default("")
+  stateCode   String?  @map("state_code") @db.Char(2)
+  postalCode  String   @default("") @map("postal_code")
+  country     String   @default("IN") @db.Char(2)
+  isDefault   Boolean  @default(false) @map("is_default")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  customer    Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@map("customer_address")
+  @@schema("sv_data")
+}
+
+model Supplier {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  supplierCode        String            @map("supplier_code")
+  normalizedCode      String            @map("normalized_code")
+  name                String
+  normalizedName      String            @map("normalized_name")
+  contactPerson       String            @default("") @map("contact_person")
+  gstin               String?
+  pan                 String?
+  phone               String?
+  email               String?
+  billingAddressJson  Json              @default("{}") @map("billing_address_json")
+  shippingAddressJson Json              @default("{}") @map("shipping_address_json")
+  paymentTerms        String            @default("") @map("payment_terms")
+  creditPeriodDays    Int               @default(0) @map("credit_period_days")
+  bankAccountHolder   String?           @map("bank_account_holder")
+  bankName            String?           @map("bank_name")
+  bankAccountNumber   String?           @map("bank_account_number")
+  bankIfsc            String?           @map("bank_ifsc")
+  bankBranch          String?           @map("bank_branch")
+  organizationId      String?           @map("organization_id") @db.Uuid
+  branchId            String?           @map("branch_id") @db.Uuid
+  recordTypeId        String?           @map("record_type_id") @db.Uuid
+  ownerUserId         String            @map("owner_user_id") @db.Uuid
+  customDataJson      Json              @default("{}") @map("custom_data_json")
+  active              Boolean           @default(true)
+  archived            Boolean           @default(false)
+  version             Int               @default(1)
+  createdBy           String            @map("created_by") @db.Uuid
+  updatedBy           String            @map("updated_by") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tenant              Tenant            @relation(fields: [tenantId], references: [id])
+  suppliedProducts    SupplierProduct[]
+
+  @@unique([tenantId, id])
+  @@map("supplier")
+  @@schema("sv_data")
+}
+
+model SupplierProduct {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  supplierId      String   @map("supplier_id") @db.Uuid
+  productId       String   @map("product_id") @db.Uuid
+  supplierSku     String?  @map("supplier_sku")
+  lastQuotedPrice Decimal? @map("last_quoted_price") @db.Decimal(18, 4)
+  leadTimeDays    Int      @default(0) @map("lead_time_days")
+  isPreferred     Boolean  @default(false) @map("is_preferred")
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  supplier        Supplier @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Cascade)
+  product         Product  @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, supplierId, productId])
+  @@map("supplier_product")
+  @@schema("sv_data")
+}
+
+model PriceBookEntry {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String          @map("tenant_id") @db.Uuid
+  priceBookId        String          @map("price_book_id") @db.Uuid
+  productId          String          @map("product_id") @db.Uuid
+  uomId              String?         @map("uom_id") @db.Uuid
+  purchasePrice      Decimal         @default(0) @map("purchase_price") @db.Decimal(18, 4)
+  sellingPrice       Decimal         @map("selling_price") @db.Decimal(18, 4)
+  mrp                Decimal         @default(0) @db.Decimal(18, 4)
+  minSellingPrice    Decimal?        @map("min_selling_price") @db.Decimal(18, 4)
+  wholesalePrice     Decimal?        @map("wholesale_price") @db.Decimal(18, 4)
+  maxDiscountPercent Decimal         @default(100) @map("max_discount_percent") @db.Decimal(5, 2)
+  taxInclusive       Boolean         @default(false) @map("tax_inclusive")
+  effectiveFrom      DateTime        @map("effective_from") @db.Date
+  effectiveTo        DateTime?       @map("effective_to") @db.Date
+  active             Boolean         @default(true)
+  version            Int             @default(1)
+  createdBy          String          @map("created_by") @db.Uuid
+  updatedBy          String          @map("updated_by") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  priceBook          PriceBook       @relation(fields: [tenantId, priceBookId], references: [tenantId, id], onDelete: Cascade)
+  product            Product         @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Cascade)
+  uom                UnitOfMeasure?  @relation(fields: [tenantId, uomId], references: [tenantId, id])
+  tiers              PriceBookTier[]
+
+  @@unique([tenantId, id])
+  @@map("price_book_entry")
+  @@schema("sv_data")
+}
+
+model PriceBookTier {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  priceBookEntryId String         @map("price_book_entry_id") @db.Uuid
+  minQty           Decimal        @map("min_qty") @db.Decimal(18, 6)
+  maxQty           Decimal?       @map("max_qty") @db.Decimal(18, 6)
+  unitPrice        Decimal        @map("unit_price") @db.Decimal(18, 4)
+  discountPercent  Decimal?       @map("discount_percent") @db.Decimal(5, 2)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  priceBookEntry   PriceBookEntry @relation(fields: [tenantId, priceBookEntryId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@map("price_book_tier")
+  @@schema("sv_data")
+}
+
+model PriceRevisionHistory {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  priceBookId      String    @map("price_book_id") @db.Uuid
+  priceBookEntryId String?   @map("price_book_entry_id") @db.Uuid
+  productId        String    @map("product_id") @db.Uuid
+  uomId            String?   @map("uom_id") @db.Uuid
+  action           String
+  oldValuesJson    Json?     @map("old_values_json")
+  newValuesJson    Json      @default("{}") @map("new_values_json")
+  actorUserId      String    @map("actor_user_id") @db.Uuid
+  reason           String    @default("")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant           Tenant    @relation(fields: [tenantId], references: [id])
+  priceBook        PriceBook @relation(fields: [tenantId, priceBookId], references: [tenantId, id])
+  product          Product   @relation(fields: [tenantId, productId], references: [tenantId, id])
+
+  @@map("price_revision_history")
   @@schema("sv_data")
 }

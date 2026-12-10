@@ -878,6 +878,7 @@ export interface DynamicObjectRuntimeBundleDto {
   recordTypes: RecordTypeDto[];
   layouts: PageLayoutDto[];
   listViews: ListViewDto[];
+  validationRules?: ValidationRuleDto[];
 }
 
 // M08 Workflow, Automation & Approval Contracts
@@ -1297,3 +1298,5 @@ export interface UniversalSearchGroupResultDto {
   approvals: Array<{ id: string; summary: string; status: string; objectApiName: string | null; recordId: string }>;
   setupSettings: Array<{ sectionId: string; title: string; summary: string }>;
 }
+
+export * from './master-data.js';

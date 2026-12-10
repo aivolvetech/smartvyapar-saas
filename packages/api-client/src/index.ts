@@ -1,4 +1,5 @@
 import type {
+  AddressType,
   AppNavItemDto,
   ApprovalActionConfigDto,
   ApprovalProcessDto,
@@ -6,8 +7,33 @@ import type {
   ApprovalRequestDto,
   ApprovalStepInstanceDto,
   AuditLogDto,
+  BarcodeType,
+  BrandDto,
   BusinessApplicationDto,
+  CustomerAddressDto,
+  CustomerDto,
+  CustomerType,
   InAppNotificationDto,
+  PriceBookDto,
+  PriceBookEntryDto,
+  PriceBookType,
+  PriceRevisionHistoryDto,
+  ProductBarcodeDto,
+  ProductCategoryDto,
+  ProductDto,
+  ProductType,
+  ProductUomDto,
+  ResolvedPriceDto,
+  StandardMasterObjectApiName,
+  SupplierDto,
+  SupplierProductDto,
+  SupplyType,
+  TaxCalculationBreakdownDto,
+  TaxRateDto,
+  TaxRoundingMode,
+  TaxType,
+  UnitCategory,
+  UnitOfMeasureDto,
   WorkflowDefinitionDto,
   WorkflowExecutionDto,
   WorkflowExecutionStepDto,
@@ -1452,6 +1478,897 @@ export function createApiClient(config: ApiClientConfig) {
         executions: WorkflowExecutionDto[];
       }>(
         `/tenants/${encodeURIComponent(tenantId)}/workspace/records/${encodeURIComponent(objectApiName)}/${encodeURIComponent(recordId)}/insights`
+      ),
+
+    // M10.1 Master Data & Pricing Engine
+    seedStandardMasterObjects: (tenantId: string) =>
+      request<CustomObjectDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/standard-objects/seed`,
+        'POST',
+        {}
+      ),
+    getStandardObjectMetadata: (tenantId: string, objectApiName: StandardMasterObjectApiName) =>
+      request<DynamicObjectRuntimeBundleDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/standard-objects/${encodeURIComponent(objectApiName)}/metadata`
+      ),
+    listProductCategories: (
+      tenantId: string,
+      query?: { search?: string; activeOnly?: boolean; includeArchived?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<ProductCategoryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/categories${suffix}`
+      );
+    },
+    createProductCategory: (
+      tenantId: string,
+      body: {
+        parentCategoryId?: string | null;
+        code: string;
+        name: string;
+        description?: string;
+        sortOrder?: number;
+        active?: boolean;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<ProductCategoryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/categories`,
+        'POST',
+        body
+      ),
+    updateProductCategory: (
+      tenantId: string,
+      catId: string,
+      body: {
+        version: number;
+        parentCategoryId?: string | null;
+        code?: string;
+        name?: string;
+        description?: string;
+        sortOrder?: number;
+        active?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<ProductCategoryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/categories/${encodeURIComponent(catId)}`,
+        'PATCH',
+        body
+      ),
+    archiveProductCategory: (tenantId: string, catId: string) =>
+      request<ProductCategoryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/categories/${encodeURIComponent(catId)}/archive`,
+        'POST',
+        {}
+      ),
+    restoreProductCategory: (tenantId: string, catId: string) =>
+      request<ProductCategoryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/categories/${encodeURIComponent(catId)}/restore`,
+        'POST',
+        {}
+      ),
+
+    listBrands: (
+      tenantId: string,
+      query?: { search?: string; activeOnly?: boolean; includeArchived?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<BrandDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/brands${suffix}`
+      );
+    },
+    createBrand: (
+      tenantId: string,
+      body: {
+        code: string;
+        name: string;
+        manufacturer?: string;
+        description?: string;
+        active?: boolean;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<BrandDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/brands`,
+        'POST',
+        body
+      ),
+    updateBrand: (
+      tenantId: string,
+      brandId: string,
+      body: {
+        version: number;
+        code?: string;
+        name?: string;
+        manufacturer?: string;
+        description?: string;
+        active?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<BrandDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/brands/${encodeURIComponent(brandId)}`,
+        'PATCH',
+        body
+      ),
+    archiveBrand: (tenantId: string, brandId: string) =>
+      request<BrandDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/brands/${encodeURIComponent(brandId)}/archive`,
+        'POST',
+        {}
+      ),
+    restoreBrand: (tenantId: string, brandId: string) =>
+      request<BrandDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/brands/${encodeURIComponent(brandId)}/restore`,
+        'POST',
+        {}
+      ),
+
+    listUnits: (tenantId: string, activeOnly?: boolean) =>
+      request<UnitOfMeasureDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/units${activeOnly ? '?activeOnly=true' : ''}`
+      ),
+    seedDefaultUnits: (tenantId: string) =>
+      request<UnitOfMeasureDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/units/seed-defaults`,
+        'POST',
+        {}
+      ),
+    createUnit: (
+      tenantId: string,
+      body: {
+        code: string;
+        name: string;
+        unitCategory: UnitCategory;
+        decimalAllowed?: boolean;
+        decimalPlaces?: number;
+      }
+    ) =>
+      request<UnitOfMeasureDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/units`,
+        'POST',
+        body
+      ),
+    updateUnit: (
+      tenantId: string,
+      uomId: string,
+      body: {
+        version: number;
+        name?: string;
+        decimalAllowed?: boolean;
+        decimalPlaces?: number;
+        active?: boolean;
+      }
+    ) =>
+      request<UnitOfMeasureDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/units/${encodeURIComponent(uomId)}`,
+        'PATCH',
+        body
+      ),
+    convertProductQuantity: (
+      tenantId: string,
+      body: { productId: string; fromUomId: string; toUomId: string; quantity: string }
+    ) =>
+      request<{
+        productId: string;
+        fromUomId: string;
+        toUomId: string;
+        convertedQuantity: string;
+        baseQuantity: string;
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/units/convert`,
+        'POST',
+        body
+      ),
+
+    listTaxRates: (tenantId: string, activeOnly?: boolean) =>
+      request<TaxRateDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/tax-rates${activeOnly ? '?activeOnly=true' : ''}`
+      ),
+    createTaxRate: (
+      tenantId: string,
+      body: {
+        taxCode: string;
+        name: string;
+        taxType: TaxType;
+        ratePercent: string;
+        cgstPercent?: string;
+        sgstPercent?: string;
+        igstPercent?: string;
+        cessPercent?: string;
+        roundingMode?: TaxRoundingMode;
+        roundingScale?: number;
+        effectiveFrom: string;
+        effectiveTo?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<TaxRateDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/tax-rates`,
+        'POST',
+        body
+      ),
+    updateTaxRate: (
+      tenantId: string,
+      taxId: string,
+      body: {
+        version: number;
+        name?: string;
+        effectiveTo?: string | null;
+        active?: boolean;
+        roundingMode?: TaxRoundingMode;
+        roundingScale?: number;
+      }
+    ) =>
+      request<TaxRateDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/tax-rates/${encodeURIComponent(taxId)}`,
+        'PATCH',
+        body
+      ),
+    calculateTax: (
+      tenantId: string,
+      body: {
+        taxRateId: string;
+        unitPrice: string;
+        quantity?: string;
+        taxInclusive?: boolean;
+        supplyType: SupplyType;
+      }
+    ) =>
+      request<TaxCalculationBreakdownDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/tax-rates/calculate`,
+        'POST',
+        body
+      ),
+
+    listProducts: (
+      tenantId: string,
+      query?: {
+        search?: string;
+        categoryId?: string;
+        brandId?: string;
+        productType?: ProductType;
+        activeOnly?: boolean;
+        includeArchived?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.categoryId) qs.set('categoryId', query.categoryId);
+      if (query?.brandId) qs.set('brandId', query.brandId);
+      if (query?.productType) qs.set('productType', query.productType);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: ProductDto[]; total: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products${suffix}`
+      );
+    },
+    lookupProductByBarcode: (tenantId: string, barcode: string) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/barcode/${encodeURIComponent(barcode)}`
+      ),
+    getProduct: (tenantId: string, productId: string) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}`
+      ),
+    createProduct: (
+      tenantId: string,
+      body: {
+        productCode: string;
+        name: string;
+        sku?: string | null;
+        primaryBarcode?: string | null;
+        categoryId?: string | null;
+        subcategoryId?: string | null;
+        brandId?: string | null;
+        manufacturer?: string;
+        hsnSacCode?: string | null;
+        productType?: ProductType;
+        baseUomId: string;
+        defaultSalesUomId?: string | null;
+        defaultPurchaseUomId?: string | null;
+        taxRateId?: string | null;
+        taxInclusive?: boolean;
+        purchasePrice?: string;
+        sellingPrice?: string;
+        mrp?: string;
+        minSellingPrice?: string | null;
+        batchTracking?: boolean;
+        expiryTracking?: boolean;
+        serialTracking?: boolean;
+        minStockLevel?: string;
+        maxStockLevel?: string | null;
+        reorderLevel?: string;
+        imageUrl?: string | null;
+        description?: string;
+        alternateUoms?: Array<{
+          uomId: string;
+          conversionFactor: string;
+          salesAllowed?: boolean;
+          purchaseAllowed?: boolean;
+        }>;
+        extraBarcodes?: Array<{
+          barcode: string;
+          uomId?: string | null;
+          barcodeType?: BarcodeType;
+        }>;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products`,
+        'POST',
+        body
+      ),
+    updateProduct: (
+      tenantId: string,
+      productId: string,
+      body: {
+        version: number;
+        productCode?: string;
+        name?: string;
+        sku?: string | null;
+        primaryBarcode?: string | null;
+        categoryId?: string | null;
+        subcategoryId?: string | null;
+        brandId?: string | null;
+        manufacturer?: string;
+        hsnSacCode?: string | null;
+        productType?: ProductType;
+        defaultSalesUomId?: string | null;
+        defaultPurchaseUomId?: string | null;
+        taxRateId?: string | null;
+        taxInclusive?: boolean;
+        purchasePrice?: string;
+        sellingPrice?: string;
+        mrp?: string;
+        minSellingPrice?: string | null;
+        batchTracking?: boolean;
+        expiryTracking?: boolean;
+        serialTracking?: boolean;
+        minStockLevel?: string;
+        maxStockLevel?: string | null;
+        reorderLevel?: string;
+        imageUrl?: string | null;
+        description?: string;
+        active?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}`,
+        'PATCH',
+        body
+      ),
+    cloneProduct: (
+      tenantId: string,
+      productId: string,
+      body: { newProductCode: string; newName: string; newPrimaryBarcode?: string | null }
+    ) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}/clone`,
+        'POST',
+        body
+      ),
+    archiveProduct: (tenantId: string, productId: string) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}/archive`,
+        'POST',
+        {}
+      ),
+    restoreProduct: (tenantId: string, productId: string) =>
+      request<ProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}/restore`,
+        'POST',
+        {}
+      ),
+    replaceProductUoms: (
+      tenantId: string,
+      productId: string,
+      uoms: Array<{
+        uomId: string;
+        conversionFactor: string;
+        salesAllowed?: boolean;
+        purchaseAllowed?: boolean;
+      }>
+    ) =>
+      request<ProductUomDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}/uoms`,
+        'PUT',
+        { uoms }
+      ),
+    replaceProductBarcodes: (
+      tenantId: string,
+      productId: string,
+      barcodes: Array<{
+        barcode: string;
+        uomId?: string | null;
+        barcodeType?: BarcodeType;
+        isPrimary?: boolean;
+      }>
+    ) =>
+      request<ProductBarcodeDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/products/${encodeURIComponent(productId)}/barcodes`,
+        'PUT',
+        { barcodes }
+      ),
+
+    listCustomers: (
+      tenantId: string,
+      query?: {
+        search?: string;
+        customerType?: CustomerType;
+        activeOnly?: boolean;
+        includeArchived?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.customerType) qs.set('customerType', query.customerType);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: CustomerDto[]; total: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers${suffix}`
+      );
+    },
+    getCustomer: (tenantId: string, customerId: string) =>
+      request<CustomerDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}`
+      ),
+    createCustomer: (
+      tenantId: string,
+      body: {
+        customerCode: string;
+        name: string;
+        customerType?: CustomerType;
+        parentDistributorId?: string | null;
+        contactPerson?: string;
+        mobile?: string | null;
+        email?: string | null;
+        gstin?: string | null;
+        pan?: string | null;
+        creditLimit?: string;
+        creditPeriodDays?: number;
+        paymentTerms?: string;
+        assignedPriceBookId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+        billingAddress?: {
+          label?: string;
+          line1: string;
+          line2?: string;
+          city?: string;
+          state?: string;
+          stateCode?: string | null;
+          postalCode?: string;
+          country?: string;
+          isDefault?: boolean;
+        };
+        shippingAddresses?: Array<{
+          label?: string;
+          line1: string;
+          line2?: string;
+          city?: string;
+          state?: string;
+          stateCode?: string | null;
+          postalCode?: string;
+          country?: string;
+          isDefault?: boolean;
+        }>;
+      }
+    ) =>
+      request<CustomerDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers`,
+        'POST',
+        body
+      ),
+    updateCustomer: (
+      tenantId: string,
+      customerId: string,
+      body: {
+        version: number;
+        customerCode?: string;
+        name?: string;
+        customerType?: CustomerType;
+        parentDistributorId?: string | null;
+        contactPerson?: string;
+        mobile?: string | null;
+        email?: string | null;
+        gstin?: string | null;
+        pan?: string | null;
+        creditLimit?: string;
+        creditPeriodDays?: number;
+        paymentTerms?: string;
+        assignedPriceBookId?: string | null;
+        active?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<CustomerDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}`,
+        'PATCH',
+        body
+      ),
+    archiveCustomer: (tenantId: string, customerId: string) =>
+      request<CustomerDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}/archive`,
+        'POST',
+        {}
+      ),
+    restoreCustomer: (tenantId: string, customerId: string) =>
+      request<CustomerDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}/restore`,
+        'POST',
+        {}
+      ),
+    addCustomerAddress: (
+      tenantId: string,
+      customerId: string,
+      body: {
+        addressType: AddressType;
+        label?: string;
+        line1: string;
+        line2?: string;
+        city?: string;
+        state?: string;
+        stateCode?: string | null;
+        postalCode?: string;
+        country?: string;
+        isDefault?: boolean;
+      }
+    ) =>
+      request<CustomerAddressDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}/addresses`,
+        'POST',
+        body
+      ),
+    removeCustomerAddress: (tenantId: string, customerId: string, addrId: string) =>
+      request<{ deleted: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/customers/${encodeURIComponent(customerId)}/addresses/${encodeURIComponent(addrId)}`,
+        'DELETE'
+      ),
+
+    listSuppliers: (
+      tenantId: string,
+      query?: {
+        search?: string;
+        activeOnly?: boolean;
+        includeArchived?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: SupplierDto[]; total: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers${suffix}`
+      );
+    },
+    getSupplier: (tenantId: string, supplierId: string) =>
+      request<SupplierDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}`
+      ),
+    createSupplier: (
+      tenantId: string,
+      body: {
+        supplierCode: string;
+        name: string;
+        contactPerson?: string;
+        gstin?: string | null;
+        pan?: string | null;
+        phone?: string | null;
+        email?: string | null;
+        billingAddressJson?: Record<string, unknown>;
+        shippingAddressJson?: Record<string, unknown>;
+        paymentTerms?: string;
+        creditPeriodDays?: number;
+        bankAccountHolder?: string | null;
+        bankName?: string | null;
+        bankAccountNumber?: string | null;
+        bankIfsc?: string | null;
+        bankBranch?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<SupplierDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers`,
+        'POST',
+        body
+      ),
+    updateSupplier: (
+      tenantId: string,
+      supplierId: string,
+      body: {
+        version: number;
+        supplierCode?: string;
+        name?: string;
+        contactPerson?: string;
+        gstin?: string | null;
+        pan?: string | null;
+        phone?: string | null;
+        email?: string | null;
+        billingAddressJson?: Record<string, unknown>;
+        shippingAddressJson?: Record<string, unknown>;
+        paymentTerms?: string;
+        creditPeriodDays?: number;
+        bankAccountHolder?: string | null;
+        bankName?: string | null;
+        bankAccountNumber?: string | null;
+        bankIfsc?: string | null;
+        bankBranch?: string | null;
+        active?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<SupplierDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}`,
+        'PATCH',
+        body
+      ),
+    archiveSupplier: (tenantId: string, supplierId: string) =>
+      request<SupplierDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}/archive`,
+        'POST',
+        {}
+      ),
+    restoreSupplier: (tenantId: string, supplierId: string) =>
+      request<SupplierDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}/restore`,
+        'POST',
+        {}
+      ),
+    upsertSuppliedProduct: (
+      tenantId: string,
+      supplierId: string,
+      productId: string,
+      body: {
+        supplierSku?: string | null;
+        lastQuotedPrice?: string | null;
+        leadTimeDays?: number;
+        isPreferred?: boolean;
+      }
+    ) =>
+      request<SupplierProductDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}/products/${encodeURIComponent(productId)}`,
+        'PUT',
+        body
+      ),
+    removeSuppliedProduct: (tenantId: string, supplierId: string, productId: string) =>
+      request<{ deleted: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/suppliers/${encodeURIComponent(supplierId)}/products/${encodeURIComponent(productId)}`,
+        'DELETE'
+      ),
+
+    listPriceBooks: (
+      tenantId: string,
+      query?: { bookType?: PriceBookType; activeOnly?: boolean; includeArchived?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.bookType) qs.set('bookType', query.bookType);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      if (query?.includeArchived) qs.set('includeArchived', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PriceBookDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books${suffix}`
+      );
+    },
+    createPriceBook: (
+      tenantId: string,
+      body: {
+        code: string;
+        name: string;
+        bookType?: PriceBookType;
+        description?: string;
+        currency?: string;
+        organizationId?: string | null;
+        branchId?: string | null;
+        effectiveFrom?: string | null;
+        effectiveTo?: string | null;
+        priority?: number;
+        isDefault?: boolean;
+        recordTypeId?: string | null;
+        customData?: Record<string, unknown>;
+      }
+    ) =>
+      request<PriceBookDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books`,
+        'POST',
+        body
+      ),
+    updatePriceBook: (
+      tenantId: string,
+      pbId: string,
+      body: {
+        version: number;
+        name?: string;
+        description?: string;
+        effectiveFrom?: string | null;
+        effectiveTo?: string | null;
+        priority?: number;
+        isDefault?: boolean;
+        active?: boolean;
+      }
+    ) =>
+      request<PriceBookDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}`,
+        'PATCH',
+        body
+      ),
+    clonePriceBook: (
+      tenantId: string,
+      pbId: string,
+      body: { code: string; name: string }
+    ) =>
+      request<PriceBookDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/clone`,
+        'POST',
+        body
+      ),
+    archivePriceBook: (tenantId: string, pbId: string) =>
+      request<PriceBookDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/archive`,
+        'POST',
+        {}
+      ),
+    listPriceEntries: (
+      tenantId: string,
+      pbId: string,
+      query?: { productId?: string; activeOnly?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.activeOnly) qs.set('activeOnly', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PriceBookEntryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/entries${suffix}`
+      );
+    },
+    createPriceEntry: (
+      tenantId: string,
+      pbId: string,
+      body: {
+        productId: string;
+        uomId?: string | null;
+        purchasePrice?: string;
+        sellingPrice: string;
+        mrp?: string;
+        minSellingPrice?: string | null;
+        wholesalePrice?: string | null;
+        maxDiscountPercent?: string;
+        taxInclusive?: boolean;
+        effectiveFrom: string;
+        effectiveTo?: string | null;
+        reason?: string;
+        tiers?: Array<{
+          minQty: string;
+          maxQty?: string | null;
+          unitPrice: string;
+          discountPercent?: string | null;
+        }>;
+      }
+    ) =>
+      request<PriceBookEntryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/entries`,
+        'POST',
+        body
+      ),
+    updatePriceEntry: (
+      tenantId: string,
+      pbId: string,
+      entryId: string,
+      body: {
+        version: number;
+        purchasePrice?: string;
+        sellingPrice?: string;
+        mrp?: string;
+        minSellingPrice?: string | null;
+        wholesalePrice?: string | null;
+        maxDiscountPercent?: string;
+        taxInclusive?: boolean;
+        effectiveFrom?: string;
+        effectiveTo?: string | null;
+        active?: boolean;
+        reason?: string;
+      }
+    ) =>
+      request<PriceBookEntryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/entries/${encodeURIComponent(entryId)}`,
+        'PATCH',
+        body
+      ),
+    replaceEntryTiers: (
+      tenantId: string,
+      pbId: string,
+      entryId: string,
+      tiers: Array<{
+        minQty: string;
+        maxQty?: string | null;
+        unitPrice: string;
+        discountPercent?: string | null;
+      }>
+    ) =>
+      request<PriceBookEntryDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/entries/${encodeURIComponent(entryId)}/tiers`,
+        'PUT',
+        { tiers }
+      ),
+    listPriceRevisions: (
+      tenantId: string,
+      query?: { productId?: string; priceBookId?: string; limit?: number }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.productId) qs.set('productId', query.productId);
+      if (query?.priceBookId) qs.set('priceBookId', query.priceBookId);
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PriceRevisionHistoryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/pricing/revisions${suffix}`
+      );
+    },
+    resolvePrice: (
+      tenantId: string,
+      body: {
+        productId: string;
+        customerId?: string | null;
+        uomId?: string | null;
+        quantity?: string;
+        asOfDate?: string;
+        organizationId?: string | null;
+        branchId?: string | null;
+        supplyType?: SupplyType;
+        includeTaxBreakdown?: boolean;
+      }
+    ) =>
+      request<ResolvedPriceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/master-data/pricing/resolve`,
+        'POST',
+        body
       )
   };
 }

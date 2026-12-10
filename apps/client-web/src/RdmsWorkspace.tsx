@@ -17,6 +17,10 @@ import type {
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
 import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
+import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
+import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
+import { PriceBookPanel } from './master-data/PriceBookPanel.js';
+import { ProductMasterPanel } from './master-data/ProductMasterPanel.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
@@ -56,6 +60,16 @@ type StandardRoute =
   | 'approvals'
   | 'administration'
   | 'reports';
+
+const STANDARD_MASTER_OBJECT_ROUTE: Partial<Record<string, StandardRoute>> = {
+  product: 'products',
+  product_category: 'categories',
+  brand: 'brands',
+  tax_rate: 'tax',
+  customer: 'customers',
+  supplier: 'suppliers',
+  price_book: 'price-lists'
+};
 
 type Route = StandardRoute | `custom:${string}`;
 
@@ -596,6 +610,18 @@ export function RdmsWorkspace({
   }
 
   function openRecordTab(objectApiName: string, recordId: string, title: string) {
+    const mappedRoute = STANDARD_MASTER_OBJECT_ROUTE[objectApiName];
+    if (mappedRoute) {
+      openWorkspaceTab({
+        id: `rec:${objectApiName}:${recordId}`,
+        kind: 'MODULE',
+        route: mappedRoute,
+        title: title || objectApiName,
+        objectApiName,
+        recordId
+      });
+      return;
+    }
     const tab: WorkspaceTabDescriptorDto = {
       id: `rec:${objectApiName}:${recordId}`,
       kind: 'RECORD',
@@ -1241,11 +1267,16 @@ export function RdmsWorkspace({
                 <h1>{meta.title}</h1>
                 <p>{meta.description}</p>
               </div>
-              {route !== 'administration' && !route.startsWith('custom:') && (
-                <button type="button" disabled className="primary">
-                  Create {meta.title.replace(/s$/, '')}
-                </button>
-              )}
+              {route !== 'administration' &&
+                route !== 'approvals' &&
+                !route.startsWith('custom:') &&
+                !['products', 'categories', 'brands', 'units', 'customers', 'suppliers', 'price-lists', 'tax'].includes(
+                  route
+                ) && (
+                  <button type="button" disabled className="primary">
+                    Create {meta.title.replace(/s$/, '')}
+                  </button>
+                )}
             </div>
           )}
 
@@ -1334,6 +1365,75 @@ export function RdmsWorkspace({
                       <p>Your current role does not have access to tenant administration.</p>
                     </section>
                   )
+                ) : tab.route === 'products' ? (
+                  <ProductMasterPanel
+                    api={api}
+                    tenantId={tenantId}
+                    orgs={orgs}
+                    branches={branches}
+                    selectedOrgId={selectedOrgId}
+                    selectedBranchId={selectedBranchId}
+                    initialSelectedId={tab.recordId ?? undefined}
+                    onDirtyChange={(dirty) =>
+                      setDirtyTabs((prev) =>
+                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                      )
+                    }
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'categories' ||
+                  tab.route === 'brands' ||
+                  tab.route === 'units' ||
+                  tab.route === 'tax' ? (
+                  <CatalogMastersPanel
+                    mode={tab.route}
+                    api={api}
+                    tenantId={tenantId}
+                    orgs={orgs}
+                    branches={branches}
+                    selectedOrgId={selectedOrgId}
+                    selectedBranchId={selectedBranchId}
+                    initialSelectedId={tab.recordId ?? undefined}
+                    onDirtyChange={(dirty) =>
+                      setDirtyTabs((prev) =>
+                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                      )
+                    }
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'customers' || tab.route === 'suppliers' ? (
+                  <PartyMasterPanel
+                    mode={tab.route}
+                    api={api}
+                    tenantId={tenantId}
+                    orgs={orgs}
+                    branches={branches}
+                    selectedOrgId={selectedOrgId}
+                    selectedBranchId={selectedBranchId}
+                    initialSelectedId={tab.recordId ?? undefined}
+                    onDirtyChange={(dirty) =>
+                      setDirtyTabs((prev) =>
+                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                      )
+                    }
+                    onMessage={onMessage}
+                  />
+                ) : tab.route === 'price-lists' ? (
+                  <PriceBookPanel
+                    api={api}
+                    tenantId={tenantId}
+                    orgs={orgs}
+                    branches={branches}
+                    selectedOrgId={selectedOrgId}
+                    selectedBranchId={selectedBranchId}
+                    initialSelectedId={tab.recordId ?? undefined}
+                    onDirtyChange={(dirty) =>
+                      setDirtyTabs((prev) =>
+                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                      )
+                    }
+                    onMessage={onMessage}
+                  />
                 ) : (
                   <EmptyPrototype
                     route={tab.route as Route}
@@ -1367,7 +1467,8 @@ export function RdmsWorkspace({
             } else if (target.kind === 'ROUTE') {
               visit(target.route as Route);
             } else if (target.kind === 'OBJECT') {
-              visit(`custom:${target.objectApiName}`);
+              const stdRoute = STANDARD_MASTER_OBJECT_ROUTE[target.objectApiName];
+              visit(stdRoute ?? (`custom:${target.objectApiName}` as Route));
             } else if (target.kind === 'RECORD') {
               openRecordTab(target.objectApiName, target.recordId, target.title);
             } else if (target.kind === 'APPROVALS') {

@@ -7,7 +7,7 @@ import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 import { BetterAuthIdentityProvider } from '../apps/api/dist/auth/better-auth-identity.provider.js';
 import { canPlatformAdmin, canTenantAdmin } from '../packages/authorization/dist/index.js';
 
-test('listOrderedMigrations returns 000..024 in strict order with no duplicates', () => {
+test('listOrderedMigrations returns 000..025 in strict order with no duplicates', () => {
   const migrations = listOrderedMigrations();
   const prefixes = migrations.map((m) => m.prefix);
   assert.deepEqual(prefixes, [
@@ -35,7 +35,8 @@ test('listOrderedMigrations returns 000..024 in strict order with no duplicates'
     '021',
     '022',
     '023',
-    '024'
+    '024',
+    '025'
   ]);
 });
 

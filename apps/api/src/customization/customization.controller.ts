@@ -48,7 +48,14 @@ const RESERVED_OBJECT_NAMES = new Set([
   'permission_set',
   'organization',
   'branch',
-  'warehouse'
+  'warehouse',
+  'product',
+  'customer',
+  'supplier',
+  'product_category',
+  'brand',
+  'tax_rate',
+  'price_book'
 ]);
 
 const FIELD_TYPES = [

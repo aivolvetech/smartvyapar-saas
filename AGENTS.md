@@ -31,3 +31,5 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 - Avoid client-specific code forks. Use feature entitlements and metadata configuration.
 - Financial modules (future milestones) must use atomic transactions, idempotency keys, and exact numeric/decimal representations.
 - Keep `docs/ENGINEERING-MEMORY.md` updated after each milestone, clearly separating **Implemented** from **Planned**.
+- Standard business master entities (`product`, `customer`, `supplier`, `product_category`, `brand`, `tax_rate`, `price_book`) live in relational `sv_data` tables and bridge to M07/M08 via `StandardObjectAdapterService` without duplicating rows into `sv_data.dynamic_record`.
+- Never fabricate inventory stock balances (M10.2), AR/AP ledger balances (M10.4), or claim statutory GST return/e-invoicing compliance prior to their dedicated milestones.

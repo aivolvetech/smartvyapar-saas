@@ -150,8 +150,13 @@ const STANDARD_SEARCH_ROUTES = [
   { route: 'dashboard', label: 'Executive Dashboard', category: 'Workspace' },
   { route: 'approvals', label: 'My Approvals & Tasks', category: 'Workspace' },
   { route: 'products', label: 'Products', category: 'Master Data' },
+  { route: 'categories', label: 'Product Categories', category: 'Master Data' },
+  { route: 'brands', label: 'Brands', category: 'Master Data' },
+  { route: 'units', label: 'Units of Measure', category: 'Master Data' },
   { route: 'customers', label: 'Customers', category: 'Master Data' },
   { route: 'suppliers', label: 'Suppliers', category: 'Master Data' },
+  { route: 'price-lists', label: 'Price Lists', category: 'Master Data' },
+  { route: 'tax', label: 'Tax Configuration', category: 'Master Data' },
   { route: 'sales-orders', label: 'Sales Orders', category: 'Sales Management' },
   { route: 'sales-invoices', label: 'Sales Invoices', category: 'Sales Management' },
   { route: 'purchase-orders', label: 'Purchase Orders', category: 'Purchase Management' },
@@ -1086,6 +1091,66 @@ export class WorkspaceService {
       }
     }
 
+    // Standard M10.1 Master Data entities (gated by enabled commercial entitlement + module license + permission + scope)
+    const enabledFeatRows = (
+      await client.query<{ feature_code: string }>(
+        `SELECT feature_code FROM sv_control.entitlement
+         WHERE tenant_id = $1 AND enabled = true AND (expires_at IS NULL OR expires_at > now())`,
+        [tenantId]
+      )
+    ).rows.map((r) => r.feature_code);
+    const enabledFeats = new Set(enabledFeatRows);
+    const hasModAccess = (feat: string, perm: string) =>
+      enabledFeats.has(feat) &&
+      ctx.allowedModules.includes(feat) &&
+      ctx.effectivePermissions.includes(perm);
+
+    const searchStandardTable = async (
+      tableName: 'product' | 'customer' | 'supplier' | 'price_book',
+      codeCol: string,
+      objApiName: string,
+      objLabel: string
+    ) => {
+      if (records.length >= safeLimit) return;
+      const sParams: unknown[] = [tenantId, likePattern];
+      const sClauses = this.buildScopeSqlPredicates(ctx, sParams);
+      sParams.push(safeLimit - records.length);
+      const rows = (
+        await client.query<{ id: string; name: string; code: string }>(
+          `SELECT r.id, r.name, r.${codeCol} AS code
+           FROM sv_data.${tableName} r
+           WHERE r.tenant_id = $1 AND r.archived = false
+             ${sClauses.length > 0 ? `AND ${sClauses.join(' AND ')}` : ''}
+             AND (r.name ILIKE $2 OR r.${codeCol} ILIKE $2)
+           ORDER BY r.updated_at DESC
+           LIMIT $${sParams.length}`,
+          sParams
+        )
+      ).rows;
+      for (const r of rows) {
+        records.push({
+          objectApiName: objApiName,
+          objectLabel: objLabel,
+          recordId: r.id,
+          title: r.name,
+          subtitle: `${objLabel} · ${r.code}`
+        });
+      }
+    };
+
+    if (hasModAccess('product_catalog', 'products.read')) {
+      await searchStandardTable('product', 'product_code', 'product', 'Product');
+    }
+    if (hasModAccess('customer_management', 'customers.read')) {
+      await searchStandardTable('customer', 'customer_code', 'customer', 'Customer');
+    }
+    if (hasModAccess('supplier_management', 'suppliers.read')) {
+      await searchStandardTable('supplier', 'supplier_code', 'supplier', 'Supplier');
+    }
+    if (hasModAccess('pricing_management', 'pricing.read')) {
+      await searchStandardTable('price_book', 'code', 'price_book', 'Price Book');
+    }
+
     const tasks = (
       await client.query<{ id: string; title: string; status: string; priority: string; object_api_name: string | null; record_id: string | null }>(
         `SELECT t.id, t.title, t.status, t.priority, co.api_name AS object_api_name, t.record_id
@@ -1436,9 +1501,36 @@ export class WorkspaceService {
       records: Array<{ id: string; name: string; record_number: string | null; updated_at: string }>;
     }> = [];
 
+    const isAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+
     for (const rel of childLookupFields) {
       const rt = await this.recordsService.resolveRuntime(client, tenantId, rel.object_api_name, ctx).catch(() => null);
       if (!rt || !rt.permissions.canRead) continue;
+
+      // Phase 0 M09 FLS Closure: NEVER expose child records linked via an inaccessible lookup field
+      const lookupFieldPerm = rt.readableFieldMap.get(rel.field_api_name);
+      if (!lookupFieldPerm || !lookupFieldPerm.effectiveRead) {
+        continue;
+      }
+
+      let canReadName = true;
+      let canReadNumber = true;
+      if (rt.profileId && !isAdmin) {
+        const sysFls = (
+          await client.query<{ field_name: string; can_read: boolean }>(
+            `SELECT field_name, can_read
+             FROM sv_data.field_permission
+             WHERE tenant_id = $1 AND profile_id = $2 AND object_name = $3
+               AND field_name IN ('name', 'record_number')`,
+            [tenantId, rt.profileId, rel.object_api_name]
+          )
+        ).rows;
+        for (const sf of sysFls) {
+          if (sf.field_name === 'name' && !sf.can_read) canReadName = false;
+          if (sf.field_name === 'record_number' && !sf.can_read) canReadNumber = false;
+        }
+      }
+
       const scopeParams: unknown[] = [tenantId, rel.object_id, rel.field_api_name, recordId];
       const scopeClauses = this.buildScopeSqlPredicates(ctx, scopeParams);
       const rows = (
@@ -1452,7 +1544,12 @@ export class WorkspaceService {
            LIMIT 25`,
           scopeParams
         )
-      ).rows;
+      ).rows.map((r) => ({
+        id: r.id,
+        name: canReadName ? r.name : r.id,
+        record_number: canReadNumber ? r.record_number : null,
+        updated_at: r.updated_at
+      }));
       relatedLists.push({
         objectApiName: rel.object_api_name,
         objectLabel: rel.object_label,
@@ -1467,30 +1564,46 @@ export class WorkspaceService {
         `SELECT ar.id, ap.name AS process_name, ar.status, ar.summary, ar.current_step_order, ar.created_at, ar.resolved_at
          FROM sv_data.approval_request ar
          JOIN sv_data.approval_process_definition ap ON ap.tenant_id = ar.tenant_id AND ap.id = ar.process_id
-         WHERE ar.tenant_id = $1 AND ar.record_id = $2
+         WHERE ar.tenant_id = $1
+           AND ar.record_id = $2
+           AND (
+             $3::boolean
+             OR ar.submitted_by = $4
+             OR EXISTS (
+               SELECT 1 FROM sv_data.approval_step_instance si
+               WHERE si.tenant_id = ar.tenant_id
+                 AND si.approval_request_id = ar.id
+                 AND si.assigned_user_id = $4
+             )
+           )
          ORDER BY ar.created_at DESC LIMIT 20`,
-        [tenantId, recordId]
+        [tenantId, recordId, isAdmin, ctx.userId]
       )
     ).rows;
 
-    const executions = (
-      await client.query(
-        `SELECT we.id, wd.name AS workflow_name, we.workflow_id, we.trigger_type, we.status, we.started_at, we.completed_at, we.created_at
-         FROM sv_data.workflow_execution we
-         JOIN sv_data.workflow_definition wd ON wd.tenant_id = we.tenant_id AND wd.id = we.workflow_id
-         WHERE we.tenant_id = $1 AND we.record_id = $2
-         ORDER BY we.created_at DESC LIMIT 20`,
-        [tenantId, recordId]
-      )
-    ).rows;
+    const canViewWorkflowHistory = isAdmin && ctx.effectivePermissions.includes('admin.automation');
+    const executions = canViewWorkflowHistory
+      ? (
+          await client.query(
+            `SELECT we.id, wd.name AS workflow_name, we.workflow_id, we.trigger_type, we.status, we.started_at, we.completed_at, we.created_at
+             FROM sv_data.workflow_execution we
+             JOIN sv_data.workflow_definition wd ON wd.tenant_id = we.tenant_id AND wd.id = we.workflow_id
+             WHERE we.tenant_id = $1 AND we.record_id = $2
+             ORDER BY we.created_at DESC LIMIT 20`,
+            [tenantId, recordId]
+          )
+        ).rows
+      : [];
 
     const tasks = (
       await client.query(
         `SELECT id, title, priority, status, due_date::text, created_at
          FROM sv_data.workflow_task
-         WHERE tenant_id = $1 AND record_id = $2
+         WHERE tenant_id = $1
+           AND record_id = $2
+           AND ($3::boolean OR assigned_to_user_id = $4 OR created_by_user_id = $4)
          ORDER BY created_at DESC LIMIT 20`,
-        [tenantId, recordId]
+        [tenantId, recordId, isAdmin, ctx.userId]
       )
     ).rows;
 

@@ -21,6 +21,11 @@ import { DynamicRecordsController } from './customization/dynamic-records.contro
 import { DynamicRecordsService } from './customization/dynamic-records.service.js';
 import { SecurityController } from './security/security.controller.js';
 import { TenancyController } from './tenancy/tenancy.controller.js';
+import { MasterDataController } from './master-data/master-data.controller.js';
+import { MasterDataCatalogService } from './master-data/master-data-catalog.service.js';
+import { MasterDataPartyService } from './master-data/master-data-party.service.js';
+import { PricingService } from './master-data/pricing.service.js';
+import { StandardObjectAdapterService } from './master-data/standard-object-adapter.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 
@@ -49,6 +54,7 @@ export const APP_ENV = 'APP_ENV';
     CustomizationController,
     DynamicRecordsController,
     AutomationController,
+    MasterDataController,
     WorkspaceController
   ],
   providers: [
@@ -74,6 +80,10 @@ export const APP_ENV = 'APP_ENV';
     ApprovalService,
     AutomationEngineService,
     AutomationWorkerService,
+    StandardObjectAdapterService,
+    MasterDataCatalogService,
+    MasterDataPartyService,
+    PricingService,
     WorkspaceService
   ]
 })

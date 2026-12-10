@@ -19,8 +19,8 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 | Desktop capability | Desktop workflow/reference | SaaS RDMS web destination | Current web behaviour |
 | --- | --- | --- | --- |
 | Dashboard | Sales, purchases, inventory, receivables, payables, cash/bank, low stock | Dashboard workspace | Authorized summary KPIs, live organizational directory (`RecordList`/`RecordDetail`), and M06+ financial placeholders |
-| Product & pricing | Products, barcode, HSN, UOM, categories, brands, tax, price books | Master Data | Navigation and prototype screens; posting/import disabled |
-| Customers & suppliers | Directories, balances, ledgers, credit/payment records | Master Data + Accounting | Navigation and prototype screens; posting/import disabled |
+| Product & pricing | Products, barcode, HSN, UOM, categories, brands, tax, price books | Master Data | Implemented in M10.1 (relational + M07 standard object adapter; stock balances pending M10.2; statutory GST filing disabled) |
+| Customers & suppliers | Directories, multi-address, distributor hierarchy, bank masking, credit terms | Master Data + Accounting | Directory & credit caps implemented in M10.1 (AR/AP ledger balances & payments pending M10.4) |
 | Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Navigation, entitlement probe (`GET /sales/access`), and prototype screens; posting disabled |
 | Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Navigation and prototype screens; posting disabled |
 | Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Navigation and prototype screens; transaction operations disabled |
@@ -39,7 +39,7 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 
 ## Backend Work Required Before Enabling UI Actions
 
-- Tenant-scoped product/catalog, customer/supplier, price/tax and import APIs.
+- Tenant-scoped product/catalog, customer/supplier, price/tax APIs (**Implemented M10.1**) and bulk import APIs (planned).
 - Approval-aware sales/purchase order and invoice lifecycle APIs.
 - Atomic inventory movement, adjustment, transfer and stock ledger APIs.
 - Accounting posting, receipt/payment allocation, aging and banking reconciliation APIs.
