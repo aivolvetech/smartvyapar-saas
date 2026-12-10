@@ -213,7 +213,7 @@ test('live API + Neon: M06 advanced client administration, escalation guards, ef
   const adminPool = createDatabasePool({ connectionString: process.env.ADMIN_DATABASE_URL, connectionTimeoutMillis: 45000 });
   const port = 3114;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: String(port), BETTER_AUTH_URL: baseUrl }
   });

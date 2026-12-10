@@ -78,7 +78,7 @@ function startApiChild(port, extraEnv = {}) {
     [
       '--import',
       './tests/helpers/neon-dns-preload.mjs',
-      '--env-file=apps/api/.env',
+      '--env-file-if-exists=apps/api/.env',
       'apps/api/dist/main.js'
     ],
     {

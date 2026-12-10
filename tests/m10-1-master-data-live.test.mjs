@@ -114,7 +114,7 @@ function startApiChild(port) {
     [
       '--import',
       './tests/helpers/neon-dns-preload.mjs',
-      '--env-file=apps/api/.env',
+      '--env-file-if-exists=apps/api/.env',
       'apps/api/dist/main.js'
     ],
     {
@@ -667,7 +667,11 @@ test(
         body: {}
       });
       assert.equal(seedStd.status, 201);
-      assert.equal(seedStd.json.length, 7);
+      assert.deepEqual(seedStd.json.map((object) => object.api_name).sort(), [
+        'brand', 'customer', 'goods_receipt', 'inventory_transaction', 'physical_stock_count', 'price_book',
+        'product', 'product_category', 'purchase_invoice', 'purchase_order', 'purchase_return', 'stock_transfer',
+        'supplier', 'supplier_debit_note', 'tax_rate', 'warehouse_location'
+      ]);
       const stdObjs = Object.fromEntries(seedStd.json.map((o) => [o.api_name, o]));
 
       await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/fields`, {

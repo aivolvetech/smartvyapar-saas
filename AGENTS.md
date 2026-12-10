@@ -7,7 +7,7 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 - Never force push, push directly to `main`, merge unrelated desktop history, or commit `.env` files, credentials, or service-role keys.
 - Run `npm run security:secrets`, `npm audit --omit=dev --audit-level=high`, `npm run lint`, `npm run build`, `npm run typecheck`, `npx prisma validate`, and `npm test` (or `npm run test:unit` + credentialed `npm run test:live`) before every commit.
 - Never run `db:bootstrap`, `db:migrate`, or `seed:dev` against a production database.
-- Never modify checksums of previously applied SQL migrations (`000`..`026`); all future schema changes must be additive migrations.
+- Never modify checksums of previously applied SQL migrations (`000`..`031`); all future schema changes must be additive migrations.
 
 ## 2. Security & Zero Trust (P0)
 - **Deny-by-default**: Every API route, background job, report, export, and storage access must fail closed.
@@ -29,7 +29,8 @@ All future engineering agents working on `smartvyapar-saas` MUST follow these ru
 ## 3. Architecture & Code Quality
 - Follow the metadata-driven modular monolith in `apps/api` and shared workspace packages in `packages/`.
 - Avoid client-specific code forks. Use feature entitlements and metadata configuration.
-- Financial modules (future milestones) must use atomic transactions, idempotency keys, and exact numeric/decimal representations.
+- Purchase posting must apply inventory movements through `InventoryTransactionService` in the same PostgreSQL transaction as purchase documents and matches. Invoice matching against posted receipts must never receive stock again. Keep purchase history and financial handoff events append-only. Financial modules must use transactional idempotency and exact decimal arithmetic.
+- For isolated local PostgreSQL 18 validation, use `node scripts/setup-local-qa.mjs` and its generated external configuration. Run purchase live checks only against the disposable local database documented in the M10.3 implementation report.
 - Keep `docs/ENGINEERING-MEMORY.md` updated after each milestone, clearly separating **Implemented** from **Planned**.
 - Standard business master and inventory entities (`product`, `customer`, `supplier`, `product_category`, `brand`, `tax_rate`, `price_book`, `warehouse_location`, `inventory_transaction`, `stock_transfer`, `physical_stock_count`) live in relational `sv_data` tables and bridge to M07/M08 via `StandardObjectAdapterService` without duplicating rows into `sv_data.dynamic_record`.
 - Never fabricate AR/AP ledger balances (M10.4), GL postings (M10.5), or claim statutory GST return/e-invoicing compliance prior to their dedicated milestones.

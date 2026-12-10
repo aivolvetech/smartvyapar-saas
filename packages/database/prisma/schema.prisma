@@ -89,6 +89,7 @@ model Tenant {
   stockTransferLines         StockTransferLine[]
   physicalStockCounts        PhysicalStockCount[]
   physicalStockCountLines    PhysicalStockCountLine[]
+  purchaseDocuments PurchaseDocument[]
 
   @@map("tenant")
   @@schema("sv_control")
@@ -554,6 +555,7 @@ model Organization {
   stockReservations     StockReservation[]
   stockTransfers        StockTransfer[]
   physicalStockCounts   PhysicalStockCount[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -587,6 +589,7 @@ model Branch {
   sourceStockTransfers  StockTransfer[]        @relation("TransferSourceBranch")
   destStockTransfers    StockTransfer[]        @relation("TransferDestBranch")
   physicalStockCounts   PhysicalStockCount[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -637,6 +640,7 @@ model Warehouse {
   sourceStockTransfers       StockTransfer[]             @relation("TransferSourceWarehouse")
   destStockTransfers         StockTransfer[]             @relation("TransferDestWarehouse")
   physicalStockCounts        PhysicalStockCount[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -655,6 +659,7 @@ model FinancialYear {
   createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   organization          Organization           @relation(fields: [tenantId, organizationId], references: [tenantId, id])
   inventoryTransactions InventoryTransaction[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, organizationId, code])
@@ -671,6 +676,7 @@ model OrganizationSettings {
   defaultOwdAccess String       @default("PRIVATE") @map("default_owd_access")
   updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
   organization     Organization @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  purchaseInvoiceMatching String @default("THREE_WAY") @map("purchase_invoice_matching")
 
   @@id([tenantId, organizationId])
   @@map("organization_settings")
@@ -1072,6 +1078,7 @@ model RecordTypeDefinition {
   object                   CustomObjectDefinition @relation(fields: [tenantId, objectId], references: [tenantId, id])
   layout                   PageLayoutDefinition?  @relation(fields: [tenantId, layoutId], references: [tenantId, id])
   records                  DynamicRecord[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, objectId, developerName])
@@ -1457,6 +1464,8 @@ model ApprovalRequest {
   executionId      String?                   @map("execution_id") @db.Uuid
   objectId         String                    @map("object_id") @db.Uuid
   recordId         String                    @map("record_id") @db.Uuid
+  purchaseOrderId  String?                   @map("purchase_order_id") @db.Uuid
+  dynamicRecordId  String?                   @default(dbgenerated()) @map("dynamic_record_id") @db.Uuid
   submittedBy      String                    @map("submitted_by") @db.Uuid
   currentStepOrder Int                       @default(1) @map("current_step_order")
   status           String                    @default("PENDING")
@@ -1467,7 +1476,8 @@ model ApprovalRequest {
   updatedAt        DateTime                  @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant           Tenant                    @relation(fields: [tenantId], references: [id])
   process          ApprovalProcessDefinition @relation(fields: [tenantId, processId], references: [tenantId, id])
-  record           DynamicRecord             @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Cascade)
+  record           DynamicRecord?            @relation(fields: [tenantId, objectId, dynamicRecordId], references: [tenantId, objectId, id], onDelete: Cascade, map: "approval_request_dynamic_record")
+  purchaseOrder    PurchaseDocument?         @relation(fields: [tenantId, purchaseOrderId], references: [tenantId, id], map: "approval_request_purchase_order")
   steps            ApprovalStepInstance[]
 
   @@unique([tenantId, id])
@@ -1712,6 +1722,7 @@ model UnitOfMeasure {
   priceBookEntries           PriceBookEntry[]
   inventoryTransactionLines  InventoryTransactionLine[]
   stockTransferLines         StockTransferLine[]
+  purchaseDocumentLines PurchaseDocumentLine[]
 
   @@unique([tenantId, id])
   @@map("unit_of_measure")
@@ -1857,6 +1868,7 @@ model Product {
   stockReservations         StockReservation[]
   stockTransferLines        StockTransferLine[]
   physicalStockCountLines   PhysicalStockCountLine[]
+  purchaseDocumentLines PurchaseDocumentLine[]
 
   @@unique([tenantId, id])
   @@map("product")
@@ -2003,6 +2015,7 @@ model Supplier {
   updatedAt           DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant              Tenant            @relation(fields: [tenantId], references: [id])
   suppliedProducts    SupplierProduct[]
+  purchaseDocuments PurchaseDocument[]
 
   @@unique([tenantId, id])
   @@map("supplier")
@@ -2152,6 +2165,7 @@ model WarehouseLocation {
   destTransferLines         StockTransferLine[]        @relation("TransferLineDestLoc")
   physicalStockCounts       PhysicalStockCount[]
   physicalStockCountLines   PhysicalStockCountLine[]
+  purchaseDocumentLines PurchaseDocumentLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, warehouseId, normalizedCode])
@@ -2182,6 +2196,7 @@ model StockBatch {
   stockReservations         StockReservation[]
   stockTransferLines        StockTransferLine[]
   physicalStockCountLines   PhysicalStockCountLine[]
+  purchaseDocumentLines PurchaseDocumentLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, productId, normalizedBatchNumber])
@@ -2293,6 +2308,7 @@ model InventoryTransaction {
   valuationHistories    InventoryValuationHistory[]
   dispatchedTransfers   StockTransfer[]
   adjustmentCounts      PhysicalStockCount[]
+  purchaseDocument PurchaseDocument?
 
   @@unique([tenantId, id])
   @@unique([tenantId, transactionNumber])
@@ -2665,5 +2681,142 @@ model PhysicalStockCountLine {
 
   @@unique([tenantId, id])
   @@map("physical_stock_count_line")
+  @@schema("sv_data")
+}
+
+model PurchaseDocument {
+  id                     String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String                @map("tenant_id") @db.Uuid
+  kind                   String
+  number                 String
+  status                 String
+  organizationId         String                @map("organization_id") @db.Uuid
+  branchId               String                @map("branch_id") @db.Uuid
+  warehouseId            String                @map("warehouse_id") @db.Uuid
+  supplierId             String                @map("supplier_id") @db.Uuid
+  financialYearId        String                @map("financial_year_id") @db.Uuid
+  documentDate           DateTime              @map("document_date") @db.Date
+  expectedDeliveryDate   DateTime?             @map("expected_delivery_date") @db.Date
+  paymentTerms           String                @default("") @map("payment_terms")
+  reference              String?
+  orderId                String?               @map("order_id") @db.Uuid
+  sourceDocumentId       String?               @map("source_document_id") @db.Uuid
+  inventoryTransactionId String?               @map("inventory_transaction_id") @db.Uuid
+  currency               String                @db.Char(3)
+  freight                Decimal               @default(0) @db.Decimal(20, 4)
+  additionalCharges      Decimal               @default(0) @map("additional_charges") @db.Decimal(20, 4)
+  rounding               Decimal               @default(0) @db.Decimal(20, 4)
+  total                  Decimal               @db.Decimal(20, 4)
+  remarks                String                @default("")
+  ownerUserId            String                @map("owner_user_id") @db.Uuid
+  recordTypeId           String?               @map("record_type_id") @db.Uuid
+  customDataJson         Json                  @default("{}") @map("custom_data_json")
+  version                Int                   @default(1)
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant                 Tenant                @relation(fields: [tenantId], references: [id])
+  organization           Organization          @relation(fields: [tenantId, organizationId], references: [tenantId, id])
+  branch                 Branch                @relation(fields: [tenantId, branchId], references: [tenantId, id])
+  warehouse              Warehouse             @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  supplier               Supplier              @relation(fields: [tenantId, supplierId], references: [tenantId, id])
+  financialYear          FinancialYear         @relation(fields: [tenantId, financialYearId], references: [tenantId, id])
+  inventoryTransaction   InventoryTransaction? @relation(fields: [tenantId, inventoryTransactionId], references: [tenantId, id])
+  recordType             RecordTypeDefinition? @relation(fields: [tenantId, recordTypeId], references: [tenantId, id])
+  order                  PurchaseDocument?     @relation("PurchaseOrderDocuments", fields: [tenantId, orderId], references: [tenantId, id])
+  orderDocuments         PurchaseDocument[]    @relation("PurchaseOrderDocuments")
+  source                 PurchaseDocument?     @relation("PurchaseSourceDocuments", fields: [tenantId, sourceDocumentId], references: [tenantId, id])
+  derived                PurchaseDocument[]    @relation("PurchaseSourceDocuments")
+  lines                  PurchaseDocumentLine[]
+  history                PurchaseDocumentHistory[]
+  payableEvents          SupplierPayableEvent[]
+  approvalRequests       ApprovalRequest[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind, organizationId, branchId, number])
+  @@unique([tenantId, inventoryTransactionId])
+  @@index([tenantId, kind, warehouseId, documentDate(sort: Desc), id], map: "purchase_document_list")
+  @@index([tenantId, orderId], map: "purchase_order_documents")
+  @@index([tenantId, sourceDocumentId], map: "purchase_source_documents")
+  @@map("purchase_document")
+  @@schema("sv_data")
+}
+
+model PurchaseDocumentLine {
+  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                  @map("tenant_id") @db.Uuid
+  documentId           String                  @map("document_id") @db.Uuid
+  lineNumber           Int                     @map("line_number")
+  productId            String                  @map("product_id") @db.Uuid
+  uomId                String                  @map("uom_id") @db.Uuid
+  quantity             Decimal                 @db.Decimal(18, 6)
+  baseQuantity         Decimal                 @map("base_quantity") @db.Decimal(18, 6)
+  rejectedBaseQuantity Decimal                 @default(0) @map("rejected_base_quantity") @db.Decimal(18, 6)
+  unitPrice            Decimal                 @map("unit_price") @db.Decimal(14, 4)
+  unitDiscount         Decimal                 @map("unit_discount") @db.Decimal(14, 4)
+  grossAmount          Decimal                 @map("gross_amount") @db.Decimal(20, 4)
+  taxSnapshot          Json                    @map("tax_snapshot")
+  locationId           String?                 @map("location_id") @db.Uuid
+  batchId              String?                 @map("batch_id") @db.Uuid
+  serialNumbers        String[]                @default([]) @map("serial_numbers")
+  document             PurchaseDocument        @relation(fields: [tenantId, documentId], references: [tenantId, id])
+  product              Product                 @relation(fields: [tenantId, productId], references: [tenantId, id])
+  uom                  UnitOfMeasure           @relation(fields: [tenantId, uomId], references: [tenantId, id])
+  location             WarehouseLocation?      @relation(fields: [tenantId, locationId], references: [tenantId, id])
+  batch                StockBatch?             @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  matches              PurchaseDocumentMatch[] @relation("PurchaseLineMatch")
+  matchedBy            PurchaseDocumentMatch[] @relation("PurchaseSourceLine")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, lineNumber])
+  @@map("purchase_document_line")
+  @@schema("sv_data")
+}
+
+model PurchaseDocumentMatch {
+  tenantId      String               @map("tenant_id") @db.Uuid
+  lineId        String               @map("line_id") @db.Uuid
+  matchedLineId String               @map("matched_line_id") @db.Uuid
+  baseQuantity  Decimal              @map("base_quantity") @db.Decimal(18, 6)
+  line          PurchaseDocumentLine @relation("PurchaseLineMatch", fields: [tenantId, lineId], references: [tenantId, id])
+  matchedLine   PurchaseDocumentLine @relation("PurchaseSourceLine", fields: [tenantId, matchedLineId], references: [tenantId, id])
+
+  @@id([tenantId, lineId, matchedLineId])
+  @@index([tenantId, matchedLineId], map: "purchase_reverse_match")
+  @@map("purchase_document_match")
+  @@schema("sv_data")
+}
+
+model PurchaseDocumentHistory {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  documentId  String           @map("document_id") @db.Uuid
+  version     Int
+  action      String
+  status      String
+  reason      String?
+  actorUserId String           @map("actor_user_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  document    PurchaseDocument @relation(fields: [tenantId, documentId], references: [tenantId, id])
+
+  @@unique([tenantId, documentId, version])
+  @@map("purchase_document_history")
+  @@schema("sv_data")
+}
+
+model SupplierPayableEvent {
+  id                     String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String           @map("tenant_id") @db.Uuid
+  documentId             String           @map("document_id") @db.Uuid
+  eventType              String           @map("event_type")
+  currency               String           @db.Char(3)
+  payableDelta           Decimal          @map("payable_delta") @db.Decimal(20, 4)
+  inputTaxDelta          Decimal          @map("input_tax_delta") @db.Decimal(20, 4)
+  freightDelta           Decimal          @map("freight_delta") @db.Decimal(20, 4)
+  additionalChargesDelta Decimal          @map("additional_charges_delta") @db.Decimal(20, 4)
+  inventoryValueDelta    Decimal          @map("inventory_value_delta") @db.Decimal(20, 4)
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  document               PurchaseDocument @relation(fields: [tenantId, documentId], references: [tenantId, id])
+
+  @@unique([tenantId, documentId, eventType])
+  @@map("supplier_payable_event")
   @@schema("sv_data")
 }

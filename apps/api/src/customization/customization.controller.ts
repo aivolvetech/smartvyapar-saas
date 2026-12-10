@@ -59,7 +59,12 @@ const RESERVED_OBJECT_NAMES = new Set([
   'warehouse_location',
   'inventory_transaction',
   'stock_transfer',
-  'physical_stock_count'
+  'physical_stock_count',
+  'purchase_order',
+  'goods_receipt',
+  'purchase_invoice',
+  'purchase_return',
+  'supplier_debit_note'
 ]);
 
 const FIELD_TYPES = [

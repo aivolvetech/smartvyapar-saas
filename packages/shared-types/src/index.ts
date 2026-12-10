@@ -1301,3 +1301,4 @@ export interface UniversalSearchGroupResultDto {
 
 export * from './master-data.js';
 export * from './inventory.js';
+export * from './purchase.js';

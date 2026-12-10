@@ -24,6 +24,9 @@ import {
 } from '@sv/shared-types';
 import type { PoolClient } from 'pg';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
+import { StandardObjectAdapterService } from '../master-data/standard-object-adapter.service.js';
+import { purchaseCatalog, purchaseKindForObject } from '../purchase/purchase-catalog.js';
+import { purchaseKinds, type PurchaseKind } from '../purchase/purchase.schemas.js';
 import { DynamicRecordsService } from '../customization/dynamic-records.service.js';
 
 const STARTER_APPS: Array<{
@@ -99,6 +102,22 @@ const STARTER_APPS: Array<{
     ]
   },
   {
+    apiName: 'purchase_management',
+    name: 'Purchase Management',
+    description: 'Purchase orders, goods receipts, matching and supplier returns.',
+    iconKey: 'briefcase',
+    defaultRoute: 'purchase-dashboard',
+    sortOrder: 45,
+    navItems: [
+      { id: 'n_pd', kind: 'STANDARD', route: 'purchase-dashboard', label: 'Purchase Dashboard' },
+      { id: 'n_po', kind: 'STANDARD', route: 'purchase-orders', label: 'Purchase Orders' },
+      { id: 'n_grn', kind: 'STANDARD', route: 'purchase-receipts', label: 'Goods Receipts' },
+      { id: 'n_pi', kind: 'STANDARD', route: 'purchase-invoices', label: 'Purchase Invoices' },
+      { id: 'n_pr', kind: 'STANDARD', route: 'purchase-returns', label: 'Purchase Returns' },
+      { id: 'n_pdn', kind: 'STANDARD', route: 'debit-notes', label: 'Supplier Debit Notes' }
+    ]
+  },
+  {
     apiName: 'accounting_management',
     name: 'Accounting',
     description: 'Ledgers, banking, receipts, payments & outstanding balances.',
@@ -159,6 +178,11 @@ const STANDARD_SEARCH_ROUTES = [
   { route: 'tax', label: 'Tax Configuration', category: 'Master Data' },
   { route: 'sales-orders', label: 'Sales Orders', category: 'Sales Management' },
   { route: 'sales-invoices', label: 'Sales Invoices', category: 'Sales Management' },
+  { route: 'purchase-dashboard', label: 'Purchase Dashboard', category: 'Purchase Management' },
+  { route: 'purchase-receipts', label: 'Goods Receipts', category: 'Purchase Management' },
+  { route: 'purchase-invoices', label: 'Purchase Invoices', category: 'Purchase Management' },
+  { route: 'purchase-returns', label: 'Purchase Returns', category: 'Purchase Management' },
+  { route: 'debit-notes', label: 'Supplier Debit Notes', category: 'Purchase Management' },
   { route: 'purchase-orders', label: 'Purchase Orders', category: 'Purchase Management' },
   { route: 'stock-overview', label: 'Stock Overview', category: 'Inventory' },
   { route: 'stock-ledger', label: 'Stock Ledger', category: 'Inventory' },
@@ -200,7 +224,10 @@ export function validateTenantLogoValue(logoUrl: string | null | undefined): str
 
 @Injectable()
 export class WorkspaceService {
-  constructor(@Inject(DynamicRecordsService) private readonly recordsService: DynamicRecordsService) {}
+  constructor(
+    @Inject(DynamicRecordsService) private readonly recordsService: DynamicRecordsService,
+    @Inject(StandardObjectAdapterService) private readonly standardObjects: StandardObjectAdapterService
+  ) {}
 
   private async getUserProfileId(client: PoolClient, tenantId: string, userId: string): Promise<string | null> {
     const row = (
@@ -824,6 +851,12 @@ export class WorkspaceService {
         continue;
       }
 
+      const purchaseKind = purchaseKindForObject(w.objectApiName);
+      if (purchaseKind) {
+        results.push(await this.purchaseWidget(client, tenantId, ctx, purchaseKind, w));
+        continue;
+      }
+
       let runtime;
       try {
         runtime = await this.recordsService.resolveRuntime(client, tenantId, w.objectApiName, ctx);
@@ -982,6 +1015,56 @@ export class WorkspaceService {
   }
 
   // ---------------- Universal Permission-Aware Search ----------------
+
+  private async purchaseReadMetadata(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, kind: PurchaseKind) {
+    const entry = purchaseCatalog[kind];
+    if (!ctx.effectivePermissions.includes('purchase.read') || !ctx.allowedModules.includes(entry.feature)) return null;
+    const enabled = await client.query(
+      `SELECT 1 FROM sv_control.entitlement e JOIN sv_control.feature_catalog c ON c.code=e.feature_code
+       WHERE e.tenant_id=$1 AND e.feature_code=$2 AND e.enabled AND c.implementation_available
+         AND (e.expires_at IS NULL OR e.expires_at > now())`, [tenantId, entry.feature]
+    );
+    if (!enabled.rowCount) return null;
+    const meta = await this.standardObjects.resolveStandardMetadata(client, tenantId, entry.object, ctx);
+    return meta.objectOverride && !meta.objectOverride.canRead ? null : meta;
+  }
+
+  private async purchaseWidget(
+    client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, kind: PurchaseKind, widget: DashboardWidgetDto
+  ): Promise<DashboardWidgetResultDto> {
+    const common = { widgetId: widget.id, type: widget.type, title: widget.title };
+    const meta = await this.purchaseReadMetadata(client, tenantId, ctx, kind);
+    if (!meta) return { ...common, allowed: false, denialReason: 'Purchase document access denied' };
+    const readable = (field: string) => this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, field);
+    if ((widget.metric && widget.metric !== 'COUNT') || widget.valueField || widget.filters?.length ||
+        (widget.groupByField && widget.groupByField !== 'status')) {
+      return { ...common, allowed: false, denialReason: 'Purchase widgets support counts grouped by status and recent documents' };
+    }
+    const params = [tenantId, kind, ctx.allowedBranches, ctx.allowedWarehouses];
+    const where = 'tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])';
+    if (widget.type === 'KPI') {
+      const result = await client.query<{ value: number }>(
+        `SELECT count(*)::int AS value FROM sv_data.purchase_document WHERE ${where}`, params
+      );
+      return { ...common, allowed: true, kpiValue: result.rows[0]!.value };
+    }
+    if (widget.type === 'BAR' || widget.type === 'LINE' || widget.type === 'PIE') {
+      if (!readable('status')) return { ...common, allowed: false, denialReason: 'Purchase status field access denied' };
+      const result = await client.query<{ label: string; value: number }>(
+        `SELECT status AS label, count(*)::int AS value FROM sv_data.purchase_document WHERE ${where} GROUP BY status ORDER BY status`, params
+      );
+      return { ...common, allowed: true, series: result.rows };
+    }
+    const result = await client.query<{ id: string; number: string; status: string; document_date: string }>(
+      `SELECT id, number, status, document_date::text FROM sv_data.purchase_document WHERE ${where}
+       ORDER BY document_date DESC,id DESC LIMIT $5`, [...params, Math.min(Math.max(widget.limit ?? 8, 1), 25)]
+    );
+    return { ...common, allowed: true, rows: result.rows.map((row) => ({
+      id: row.id, name: readable('number') ? row.number : 'Restricted',
+      ...(readable('status') ? { status: row.status } : {}),
+      ...(readable('document_date') ? { document_date: row.document_date } : {})
+    })) };
+  }
 
   async universalSearch(
     client: PoolClient,
@@ -1152,6 +1235,26 @@ export class WorkspaceService {
     }
     if (hasModAccess('pricing_management', 'pricing.read')) {
       await searchStandardTable('price_book', 'code', 'price_book', 'Price Book');
+    }
+
+    for (const kind of purchaseKinds) {
+      if (records.length >= safeLimit) break;
+      const meta = await this.purchaseReadMetadata(client, tenantId, ctx, kind);
+      if (!meta || !this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, 'number')) continue;
+      const reference = this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, 'reference');
+      const matches = (await client.query<{ id: string; number: string }>(
+        `SELECT id, number FROM sv_data.purchase_document
+         WHERE tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])
+           AND (strpos(lower(number),lower($5)) > 0 OR ($6 AND strpos(lower(coalesce(reference,'')), lower($5)) > 0))
+         ORDER BY document_date DESC,id DESC LIMIT $7`,
+        [tenantId, kind, ctx.allowedBranches, ctx.allowedWarehouses, q, reference, safeLimit - records.length]
+      )).rows;
+      for (const match of matches) {
+        records.push({
+          objectApiName: purchaseCatalog[kind].object, objectLabel: purchaseCatalog[kind].label,
+          recordId: match.id, title: match.number, subtitle: purchaseCatalog[kind].label
+        });
+      }
     }
 
     const tasks = (

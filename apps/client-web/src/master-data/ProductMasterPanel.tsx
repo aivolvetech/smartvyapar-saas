@@ -33,6 +33,7 @@ export function ProductMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  inventoryEntitled,
   onDirtyChange,
   onMessage
 }: {
@@ -43,6 +44,7 @@ export function ProductMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  inventoryEntitled: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
@@ -191,7 +193,7 @@ export function ProductMasterPanel({
     try {
       const [detail, stock] = await Promise.all([
         api.getProduct(tenantId, selectedId),
-        api.getProductStockSummary(tenantId, selectedId).catch(() => null)
+        inventoryEntitled ? api.getProductStockSummary(tenantId, selectedId).catch(() => null) : Promise.resolve(null)
       ]);
       setSelectedDetail(detail);
       setStockSummary(stock);
@@ -199,7 +201,7 @@ export function ProductMasterPanel({
       setSelectedDetail(null);
       setStockSummary(null);
     }
-  }, [api, tenantId, selectedId]);
+  }, [api, tenantId, selectedId, inventoryEntitled]);
 
   useEffect(() => {
     void loadReferenceData();
@@ -531,7 +533,7 @@ export function ProductMasterPanel({
       .join(', ') || 'None';
     detailFields['Min / Reorder / Max Levels'] = `${selectedDetail.min_stock_level} / ${selectedDetail.reorder_level} / ${
       selectedDetail.max_stock_level ?? '∞'
-    } (Stock balance tracking opens in M10.2)`;
+    } `;
     detailFields['Description'] = selectedDetail.description || '—';
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedDetail.custom_data_json);
   }
@@ -569,7 +571,7 @@ export function ProductMasterPanel({
           <div className="rdms-kpi">
             <span>Selected Product Available Stock</span>
             <strong>
-              {stockSummary ? `${stockSummary.total_available_qty} (${stockSummary.stock_status})` : '0 (Live)'}
+              {stockSummary ? `${stockSummary.total_available_qty} (${stockSummary.stock_status})` : 'Unavailable'}
             </strong>
           </div>
         </div>
@@ -983,7 +985,7 @@ export function ProductMasterPanel({
                   label: 'Live Stock',
                   value: stockSummary
                     ? `${stockSummary.total_available_qty} Avail / ${stockSummary.total_on_hand_qty} On-Hand (${stockSummary.stock_status})`
-                    : '0 (Live)'
+                    : 'Unavailable'
                 }
               ]}
               fields={detailFields}

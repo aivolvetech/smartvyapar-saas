@@ -21,6 +21,7 @@ import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
 import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
 import { PriceBookPanel } from './master-data/PriceBookPanel.js';
 import { ProductMasterPanel } from './master-data/ProductMasterPanel.js';
+import { PurchaseWorkspace } from './purchase/PurchaseWorkspace.js';
 import { InventoryOverviewPanel } from './inventory/InventoryOverviewPanel.js';
 import { InventoryOperationsPanel } from './inventory/InventoryOperationsPanel.js';
 import { StockTransfersPanel } from './inventory/StockTransfersPanel.js';
@@ -46,6 +47,8 @@ type StandardRoute =
   | 'sales-invoices'
   | 'sales-returns'
   | 'credit-notes'
+  | 'purchase-dashboard'
+  | 'purchase-receipts'
   | 'purchase-orders'
   | 'purchase-invoices'
   | 'purchase-returns'
@@ -76,7 +79,12 @@ const STANDARD_MASTER_OBJECT_ROUTE: Partial<Record<string, StandardRoute>> = {
   warehouse_location: 'warehouse-management',
   inventory_transaction: 'stock-ledger',
   stock_transfer: 'stock-transfers',
-  physical_stock_count: 'stock-adjustments'
+  physical_stock_count: 'stock-adjustments',
+  purchase_order: 'purchase-orders',
+  goods_receipt: 'purchase-receipts',
+  purchase_invoice: 'purchase-invoices',
+  purchase_return: 'purchase-returns',
+  supplier_debit_note: 'debit-notes'
 };
 
 type Route = StandardRoute | `custom:${string}`;
@@ -119,7 +127,9 @@ const NAVIGATION: NavGroup[] = [
   {
     label: 'Purchase Management',
     items: [
+      { route: 'purchase-dashboard', label: 'Purchase Dashboard' },
       { route: 'purchase-orders', label: 'Purchase Orders' },
+      { route: 'purchase-receipts', label: 'Goods Receipts' },
       { route: 'purchase-invoices', label: 'Purchase Invoices' },
       { route: 'purchase-returns', label: 'Purchase Returns' },
       { route: 'debit-notes', label: 'Debit Notes' }
@@ -167,6 +177,8 @@ const DETAIL: Record<StandardRoute, { title: string; description: string }> = {
   'sales-invoices': { title: 'Sales Invoices', description: 'Invoice lifecycle, collections and printable invoice records.' },
   'sales-returns': { title: 'Sales Returns', description: 'Customer return review and stock reversal workflow.' },
   'credit-notes': { title: 'Credit Notes', description: 'Customer adjustments with approval and audit history.' },
+  'purchase-dashboard': { title: 'Purchase Dashboard', description: 'Purchase approvals, receipts and invoice matching.' },
+  'purchase-receipts': { title: 'Goods Receipts', description: 'Receipt posting and stock traceability.' },
   'purchase-orders': { title: 'Purchase Orders', description: 'Supplier purchase planning and approval workflow.' },
   'purchase-invoices': { title: 'Purchase Invoices', description: 'Procurement bills, tax validation and stock receipt lifecycle.' },
   'purchase-returns': { title: 'Purchase Returns', description: 'Supplier return workflow and debit-side adjustments.' },
@@ -1287,6 +1299,12 @@ export function RdmsWorkspace({
                   'suppliers',
                   'price-lists',
                   'tax',
+                  'purchase-dashboard',
+                  'purchase-orders',
+                  'purchase-receipts',
+                  'purchase-invoices',
+                  'purchase-returns',
+                  'debit-notes',
                   'stock-overview',
                   'stock-ledger',
                   'stock-adjustments',
@@ -1390,6 +1408,7 @@ export function RdmsWorkspace({
                 ) : tab.route === 'products' ? (
                   <ProductMasterPanel
                     api={api}
+                    inventoryEntitled={ctx.features.includes('inventory')}
                     tenantId={tenantId}
                     orgs={orgs}
                     branches={branches}
@@ -1456,6 +1475,15 @@ export function RdmsWorkspace({
                     }
                     onMessage={onMessage}
                   />
+                ) : tab.route === 'purchase-dashboard' || tab.route === 'purchase-orders' ||
+                  tab.route === 'purchase-receipts' || tab.route === 'purchase-invoices' ||
+                  tab.route === 'purchase-returns' || tab.route === 'debit-notes' ? (
+                  <PurchaseWorkspace key={tab.id} api={api} tenantId={tenantId} warehouses={visibleWarehouses}
+                    onMessage={onMessage} initialDocumentId={tab.recordId} dashboard={tab.route === 'purchase-dashboard'}
+                    initialKind={tab.route === 'purchase-receipts' ? 'RECEIPT' :
+                      tab.route === 'purchase-invoices' ? 'INVOICE' :
+                        tab.route === 'purchase-returns' ? 'RETURN' :
+                          tab.route === 'debit-notes' ? 'DEBIT_NOTE' : 'ORDER'} />
                 ) : tab.route === 'stock-overview' ? (
                   <InventoryOverviewPanel
                     api={api}

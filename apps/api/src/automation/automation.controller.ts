@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { validateRuleExpressionAst, validateWorkflowGraph } from '@sv/authorization';
 import type {
+  AuthenticatedIdentity,
   ApprovalProcessDto,
   ApprovalRequestDto,
   ApprovalStepInstanceDto,
@@ -28,6 +29,7 @@ import type {
   WorkflowVersionDto
 } from '@sv/shared-types';
 import type { Request } from 'express';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
@@ -1097,6 +1099,34 @@ export class AutomationController {
     });
   }
 
+  private async verifyPurchaseApproval(
+    client: PoolClient, identity: AuthenticatedIdentity, tenantId: string, req: Request,
+    subject: { stepId: string } | { requestId: string }, change: 'approve' | 'recall' | 'reassign'
+  ) {
+    const byStep = 'stepId' in subject;
+    const scope = (await client.query<{ organization_id: string; branch_id: string; warehouse_id: string }>(
+      `SELECT d.organization_id, d.branch_id, d.warehouse_id
+       FROM sv_data.approval_request a
+       JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(a.tenant_id,a.purchase_order_id)
+       WHERE a.tenant_id=$1 AND ${byStep ? `EXISTS (
+         SELECT 1 FROM sv_data.approval_step_instance s WHERE s.tenant_id=a.tenant_id
+           AND s.approval_request_id=a.id AND s.id=$2)` : 'a.id=$2'}`,
+      [tenantId, byStep ? subject.stepId : subject.requestId]
+    )).rows[0];
+    if (!scope) return;
+    const ctx = await verifyTenantContext(client, identity, tenantId, {
+      category: 'COMMERCIAL_MODULE', featureCode: 'purchase_orders', moduleCode: 'purchase_orders',
+      requireModuleImplemented: true, write: true, admin: change !== 'recall',
+      requiredPermission: change === 'recall' ? 'purchase.order.edit' : 'purchase.order.approve',
+      targetOrganizationId: scope.organization_id, targetBranchId: scope.branch_id, targetWarehouseId: scope.warehouse_id,
+      declaredChannel: extractDeclaredChannel(req)
+    });
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' &&
+        (!ctx.allowedBranches.includes(scope.branch_id) || !ctx.allowedWarehouses.includes(scope.warehouse_id))) {
+      throw new ForbiddenException('Purchase approval is outside assigned warehouse scope');
+    }
+  }
+
   // My Approvals & Tasks Workspace Endpoints
   @Get('approval-requests')
   @ApiOperation({ summary: 'List approval requests filtered for current user inbox/submitted/history' })
@@ -1116,19 +1146,38 @@ export class AutomationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       const isAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+      let purchaseWarehouses: string[] = [];
+      try {
+        const purchase = await verifyTenantContext(client, identity, tenantId, {
+          category: 'COMMERCIAL_MODULE', featureCode: 'purchase_orders', moduleCode: 'purchase_orders',
+          requireModuleImplemented: true, write: false, admin: false, requiredPermission: 'purchase.read',
+          declaredChannel: extractDeclaredChannel(req)
+        });
+        const rows = await client.query<{ id: string }>(
+          `SELECT id FROM sv_data.warehouse WHERE tenant_id=$1 AND active
+           AND id=ANY($2::uuid[]) AND branch_id=ANY($3::uuid[])`,
+          [tenantId, purchase.allowedWarehouses, purchase.allowedBranches]
+        );
+        purchaseWarehouses = rows.rows.map((row) => row.id);
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+      }
+
       const requests = (
         await client.query<ApprovalRequestDto>(
           `SELECT ar.id, ar.tenant_id, ar.process_id, ap.name AS process_name, ar.execution_id,
-                  ar.object_id, co.api_name AS object_api_name, ar.record_id, dr.name AS record_name,
-                  dr.record_number, ar.submitted_by, u.email AS submitted_by_email,
+                  ar.object_id, co.api_name AS object_api_name, ar.record_id, coalesce(dr.name,d.number) AS record_name,
+                  coalesce(dr.record_number,d.number) AS record_number, ar.submitted_by, u.email AS submitted_by_email,
                   ar.current_step_order, ar.status, ar.summary, ar.lock_released_at, ar.resolved_at,
                   ar.created_at, ar.updated_at
            FROM sv_data.approval_request ar
            JOIN sv_data.approval_process_definition ap ON ap.tenant_id = ar.tenant_id AND ap.id = ar.process_id
            JOIN sv_data.custom_object_definition co ON co.tenant_id = ar.tenant_id AND co.id = ar.object_id
-           JOIN sv_data.dynamic_record dr ON dr.tenant_id = ar.tenant_id AND dr.id = ar.record_id
+           LEFT JOIN sv_data.dynamic_record dr ON (dr.tenant_id,dr.object_id,dr.id)=(ar.tenant_id,ar.object_id,ar.dynamic_record_id)
+           LEFT JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(ar.tenant_id,ar.purchase_order_id)
            LEFT JOIN sv_auth.user u ON u.id = ar.submitted_by
            WHERE ar.tenant_id = $1
+             AND (dr.id IS NOT NULL OR (d.kind='ORDER' AND d.warehouse_id=ANY($5::uuid[])))
              AND (
                $2::text = 'all' AND ($3::boolean OR ar.submitted_by = $4 OR EXISTS (
                  SELECT 1 FROM sv_data.approval_step_instance si
@@ -1150,7 +1199,7 @@ export class AutomationController {
                ))
              )
            ORDER BY ar.created_at DESC LIMIT 100`,
-          [tenantId, scope, isAdmin, identity.id]
+          [tenantId, scope, isAdmin, identity.id, purchaseWarehouses]
         )
       ).rows;
 
@@ -1217,6 +1266,7 @@ export class AutomationController {
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
+      await this.verifyPurchaseApproval(client, identity, tenantId, req, { stepId }, 'approve');
       return this.approvalService.decideStep(
         client,
         tenantId,
@@ -1252,6 +1302,7 @@ export class AutomationController {
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
+      await this.verifyPurchaseApproval(client, identity, tenantId, req, { requestId }, 'recall');
       return this.approvalService.recallRequest(client, tenantId, ctx, requestId, comment);
     });
   }
@@ -1276,6 +1327,7 @@ export class AutomationController {
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
+      await this.verifyPurchaseApproval(client, identity, tenantId, req, { stepId }, 'reassign');
       return this.approvalService.reassignStep(
         client,
         tenantId,

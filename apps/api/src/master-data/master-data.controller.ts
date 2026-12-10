@@ -57,7 +57,12 @@ const standardObjectEnum = z.enum([
   'warehouse_location',
   'inventory_transaction',
   'stock_transfer',
-  'physical_stock_count'
+  'physical_stock_count',
+  'purchase_order',
+  'goods_receipt',
+  'purchase_invoice',
+  'purchase_return',
+  'supplier_debit_note'
 ]);
 
 const categoryCreateSchema = z
@@ -583,7 +588,12 @@ export class MasterDataController {
       warehouse_location: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
       inventory_transaction: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' },
       stock_transfer: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
-      physical_stock_count: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' }
+      physical_stock_count: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' },
+      purchase_order: { feat: 'purchase_orders', readPerm: 'purchase.read', prefix: 'purchase' },
+      goods_receipt: { feat: 'purchase_orders', readPerm: 'purchase.read', prefix: 'purchase' },
+      purchase_invoice: { feat: 'purchase_invoices', readPerm: 'purchase.read', prefix: 'purchase' },
+      purchase_return: { feat: 'purchase_returns', readPerm: 'purchase.read', prefix: 'purchase' },
+      supplier_debit_note: { feat: 'purchase_returns', readPerm: 'purchase.read', prefix: 'purchase' }
     };
     const cfg = featureByObj[objectApiName];
 

@@ -30,6 +30,10 @@ import { InventoryController } from './inventory/inventory.controller.js';
 import { InventoryLocationService } from './inventory/inventory-location.service.js';
 import { InventoryTransactionService } from './inventory/inventory-transaction.service.js';
 import { InventoryOperationsService } from './inventory/inventory-operations.service.js';
+import { PurchaseController } from './purchase/purchase.controller.js';
+import { PurchaseOrderService } from './purchase/purchase-order.service.js';
+import { PurchasePostingService } from './purchase/purchase-posting.service.js';
+import { PurchaseReceiptService } from './purchase/purchase-receipt.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 
@@ -60,6 +64,7 @@ export const APP_ENV = 'APP_ENV';
     AutomationController,
     MasterDataController,
     InventoryController,
+    PurchaseController,
     WorkspaceController
   ],
   providers: [
@@ -92,6 +97,9 @@ export const APP_ENV = 'APP_ENV';
     InventoryLocationService,
     InventoryTransactionService,
     InventoryOperationsService,
+    PurchaseOrderService,
+    PurchaseReceiptService,
+    PurchasePostingService,
     WorkspaceService
   ]
 })

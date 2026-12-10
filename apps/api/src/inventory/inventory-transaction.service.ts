@@ -571,6 +571,9 @@ export class InventoryTransactionService {
     input: CreateInventoryTxInput
   ): Promise<InventoryTransactionDto> {
     if (!input.internalDomainCall) {
+      if (input.referenceType === 'PURCHASE_DOCUMENT') {
+        throw new ForbiddenException('Purchase document references require the purchase workflow');
+      }
       if (RESTRICTED_DOMAIN_TX_TYPES.has(input.transactionType) || !MANUAL_INVENTORY_TX_TYPES.has(input.transactionType)) {
         throw new ForbiddenException(
           `Transaction type ${input.transactionType} can only be posted via its dedicated workflow or authorized domain service`
@@ -2049,11 +2052,12 @@ export class InventoryTransactionService {
         financial_year_id: string | null;
         effective_date: string;
         reversal_transaction_id: string | null;
+        reference_type: string | null;
         owner_user_id: string;
         version: number;
       }>(
         `SELECT id, transaction_number, transaction_type, sub_type, status, organization_id, branch_id,
-                warehouse_id, financial_year_id, effective_date::text, reversal_transaction_id, owner_user_id, version
+                warehouse_id, financial_year_id, effective_date::text, reversal_transaction_id, reference_type, owner_user_id, version
          FROM sv_data.inventory_transaction
          WHERE tenant_id = $1 AND id = $2
          FOR UPDATE`,
@@ -2064,6 +2068,9 @@ export class InventoryTransactionService {
       throw new NotFoundException('Inventory transaction not found');
     }
     await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, orig.warehouse_id);
+    if (orig.reference_type === 'PURCHASE_DOCUMENT' && !opts?.internalDomainCall) {
+      throw new ForbiddenException('Reverse purchase stock through its purchase document');
+    }
 
     if (!opts?.internalDomainCall && ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
       const perms = new Set(ctx.effectivePermissions);
