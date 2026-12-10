@@ -185,7 +185,7 @@ test('live API + Neon: M05.2 zero permission fabrication, RBAC profile + permiss
   const adminPool = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
   const port = 3113;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: String(port), BETTER_AUTH_URL: baseUrl }
   });
@@ -531,7 +531,7 @@ test('live API + Neon: M05.2 zero permission fabrication, RBAC profile + permiss
       200
     );
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
     await adminPool.query(`DELETE FROM sv_data.permission_set_assignment WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_data.permission_set_permission WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_data.permission_set WHERE tenant_id = $1`, [TEST_TENANT]);
@@ -567,7 +567,7 @@ test('live PostgreSQL + API: M05.3 invitation email binding, single-use seat quo
   const tenantPool = new pg.Pool({ connectionString: process.env.TENANT_DATABASE_URL });
   const port = 3114;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: String(port), BETTER_AUTH_URL: baseUrl }
   });
@@ -801,7 +801,7 @@ test('live PostgreSQL + API: M05.3 invitation email binding, single-use seat quo
     assert.ok(laRow.license_type_id);
     assert.ok(laRow.expires_at);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
     await adminPool.query(`DELETE FROM sv_auth.user_invitation WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_control.license_assignment WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_control.membership WHERE tenant_id = $1`, [TEST_TENANT]);

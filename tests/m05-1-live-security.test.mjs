@@ -271,7 +271,7 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
   const adminPool = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
   const port = 3111;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: String(port), BETTER_AUTH_URL: baseUrl }
   });
@@ -858,7 +858,7 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
     });
     assert.equal(afterSessRevoke.status, 401);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
     await adminPool.query(`DELETE FROM sv_data.user_preference WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_data.warehouse WHERE tenant_id = $1`, [TEST_TENANT]);
     await adminPool.query(`DELETE FROM sv_data.branch WHERE tenant_id = $1`, [TEST_TENANT]);

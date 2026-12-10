@@ -44,6 +44,7 @@ function generateTotp(secretBase32) {
 }
 
 function findChromeExecutable() {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
   const localChrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   if (fs.existsSync(localChrome)) return localChrome;
   return undefined;

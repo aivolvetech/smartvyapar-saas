@@ -1,10 +1,15 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 10.2 — Enterprise Inventory Management & M10.1 Phase 0 Closure (`v0.1.0`)
+- **Milestone**: 10.3 — Purchase Management (`v0.1.0`)
 - **Date**: 2026-12-10
 
-## Implemented Functionality (M01 – M10.2)
+## Implemented Functionality (M01 – M10.3)
+- **M10.3 Purchase Management (`027`–`031`)**:
+  - Relational purchase orders, goods receipts, invoices, purchase returns and buyer debit notes. Composite tenant references and forced RLS protect financial snapshots, matches and immutable events.
+  - M08 approval for purchase orders, atomic goods receipt and direct purchase stock posting, configurable two-way and three-way matching, invoice drafts, bounded returns and controlled reversal.
+  - Client Portal purchase workspaces, exact calculations, typed API methods, and M09 purchase application navigation, search and basic dashboard widgets.
+  - A disposable PostgreSQL 18 test setup provisions restricted runtime credentials, temporary Better Auth configuration, and the existing migration and fixture scripts. See [M10.3 implementation report](M10.3-IMPLEMENTATION-REPORT.md).
 - **M10.2 Enterprise Inventory Management & M10.1 Phase 0 Closure (`026`)**:
   - **Phase 0 M10.1 Closure**: Hardened `PricingService.resolvePrice()` for org/branch parent-child validation, `organization_settings.base_currency` compatibility, customer/default price-book scope filtering, FLS masking on sensitive pricing fields (`purchase_price`, `min_selling_price`, `wholesale_price`), full scale-12 UOM precision preservation, and rejection of incompatible UOM decimal precision (`convertUomQuantityExact` / `assertQuantityMatchesUomPrecision`). Hardened `verifyTenantContext` so `OWNER`/`ADMIN` resolve active tenant branches and warehouses while non-admin roles remain strictly bound to `user_branch_assignment` and `user_warehouse_assignment`.
   - **Database Schema & Security (`026_m10_2_inventory_management.sql`)**: Enabled `inventory` and `warehouse_management` in `sv_control.feature_catalog` (keeping Sales/Purchase/Accounting/GST Filing disabled); seeded 19 granular `inventory.*` RBAC permissions; created 17 `FORCE ROW LEVEL SECURITY` tables (`inventory_settings`, `warehouse_location`, `stock_batch`, `stock_serial`, `stock_serial_history`, `inventory_transaction`, `inventory_transaction_line`, `stock_ledger`, `inventory_balance`, `inventory_cost_layer`, `inventory_cost_consumption`, `inventory_valuation_history`, `stock_reservation`, `stock_transfer`, `stock_transfer_line`, `physical_stock_count`, `physical_stock_count_line`) with append-only triggers on `stock_ledger`, `stock_serial_history`, `inventory_valuation_history`, and posted `inventory_transaction`.
@@ -50,5 +55,5 @@
 4. **Fail-Closed External Messaging**: Email, SMS, and WhatsApp nodes remain disabled until real configured provider adapters are integrated; unconfigured stubs cannot be published or falsely report delivery.
 
 ## Planned (Next: Milestone 10+)
-- **M10.2+ ERP/RDMS Business Modules**: Inventory/Warehouse stock balances & movements (M10.2), Sales/Purchase transactions (M10.3), Financial AR/AP Accounting & GST return compliance (M10.4+), formula/roll-up summary/master-detail fields, billing automation & real payment gateway integration, real Email/SMS/WhatsApp notification providers, and runtime metering for remaining reserved quotas (`api_requests`, `file_storage_mb`).
+- **Upcoming ERP/RDMS business modules**: Sales transactions, Financial AR/AP Accounting & GST return compliance (M10.4+), formula/roll-up summary/master-detail fields, billing automation & real payment gateway integration, real Email/SMS/WhatsApp notification providers, and runtime metering for remaining reserved quotas (`api_requests`, `file_storage_mb`).
 - Full external OWASP ASVS Level 2 penetration test and production deployment approval.

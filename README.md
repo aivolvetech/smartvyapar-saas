@@ -2,8 +2,7 @@
 
 **Retail & Distribution Management System** — A Product of **AIVOLVE Tech**.
 
-> **Status**: Milestone 05.3 — Manual Acceptance Hardening & Invitation Quota Closure (`v0.1.0`).
-> Not yet a production application. Commercial business modules (Sales Orders, Inventory, POS, GST Accounting) ship in future milestones after governance and security controls.
+> **Status** — Milestone 10.3 introduces Purchase Management alongside M10.2 Inventory. Sales, POS, statutory GST and accounting posting are outside this milestone.
 
 ## Repository Structure
 
@@ -17,7 +16,7 @@
 | `packages/api-client` | `@sv/api-client` — Typed fetch client for frontends | Implemented |
 | `packages/auth-client` | `@sv/auth-client` — Vendor-neutral auth abstraction (Better Auth / OIDC / Supabase) | Implemented |
 | `packages/ui` | `@sv/ui` — Shared React UI components and styles | Implemented |
-| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`014` | Implemented (M05.3 Verified) |
+| `packages/database` | `@sv/database` — PostgreSQL 18 RLS pool/tx helpers, Prisma schema, SQL migrations `000`–`031` | Implemented (M05.3 Verified) |
 | `infrastructure/` | Dockerfiles and `docker-compose.db.yml` | Implemented |
 | `tests/` | Unit (`test:unit`) and credential-gated live Neon / E2E tests (`test:live`) | Implemented (M05.1 Verified) |
 | `docs/` | Architecture, security, threat model, database, entitlement matrix, and roadmap docs | Implemented |
@@ -33,7 +32,7 @@
    - Copy `apps/api/.env.example` → `apps/api/.env`
    - Copy `apps/client-web/.env.example` → `apps/client-web/.env`
    - Copy `apps/platform-admin/.env.example` → `apps/platform-admin/.env`
-   - Provision restricted PostgreSQL roles (`000_roles_and_privileges.sql`), apply migrations `001`–`014` (`npm run db:migrate`), bootstrap your first `SUPER_ADMIN` (`npm run admin:bootstrap` — interactive masked password prompt), and optionally load development seed data (`ALLOW_DEV_SEED=true npm run seed:dev`).
+   - Provision restricted PostgreSQL roles (`000_roles_and_privileges.sql`), apply the current ordered migrations (`npm run db:migrate`), bootstrap your first `SUPER_ADMIN` (`npm run admin:bootstrap` — interactive masked password prompt), and optionally load development seed data (`ALLOW_DEV_SEED=true npm run seed:dev`).
 4. **Verify & Build**:
    ```bash
    npm run security:secrets
@@ -53,7 +52,14 @@
      - Client Web: `http://127.0.0.1:5173`
      - Platform Admin: `http://127.0.0.1:5174`
 
+## Local QA
+
+`node scripts/setup-local-qa.mjs` starts a disposable PostgreSQL 18 database, provisions restricted roles and generates local Better Auth configuration. It reuses the repository bootstrap, migration runner and seed scripts. See the [M10.3 implementation report](docs/M10.3-IMPLEMENTATION-REPORT.md) for test commands and Chromium configuration.
+
 ## Documentation Index
+
+- [M10.3 purchase architecture](docs/M10.3-PURCHASE-ARCHITECTURE.md)
+- [M10.3 purchase user guide](docs/M10.3-USER-GUIDE.md)
 
 - [AGENTS.md](./AGENTS.md) — Permanent engineering & security rules
 - [docs/ENGINEERING-MEMORY.md](./docs/ENGINEERING-MEMORY.md) — Milestone progress & architecture decisions

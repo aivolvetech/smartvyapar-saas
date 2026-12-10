@@ -108,6 +108,41 @@ const STANDARD_OBJECT_SPECS: StandardObjectSeedSpec[] = [
     pluralLabel: 'Physical Stock Counts',
     description: 'Cycle counting and physical stock reconciliation sheets.',
     recordNameLabel: 'Count Number'
+  },
+  {
+    apiName: 'purchase_order',
+    singularLabel: 'Purchase Order',
+    pluralLabel: 'Purchase Orders',
+    description: 'Relational purchase document managed by the purchase domain.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'goods_receipt',
+    singularLabel: 'Goods Receipt',
+    pluralLabel: 'Goods Receipts',
+    description: 'Relational purchase document managed by the purchase domain.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'purchase_invoice',
+    singularLabel: 'Purchase Invoice',
+    pluralLabel: 'Purchase Invoices',
+    description: 'Relational purchase document managed by the purchase domain.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'purchase_return',
+    singularLabel: 'Purchase Return',
+    pluralLabel: 'Purchase Returns',
+    description: 'Relational purchase document managed by the purchase domain.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'supplier_debit_note',
+    singularLabel: 'Supplier Debit Note',
+    pluralLabel: 'Supplier Debit Notes',
+    description: 'Relational purchase document managed by the purchase domain.',
+    recordNameLabel: 'Document Number'
   }
 ];
 

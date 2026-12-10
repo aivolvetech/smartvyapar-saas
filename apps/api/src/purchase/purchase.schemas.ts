@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import { uuidSchema } from '../common/validation.js';
+
+const quantity = z.string().regex(/^\d{1,12}(\.\d{1,6})?$/);
+const money = z.string().regex(/^\d{1,10}(\.\d{1,4})?$/);
+const date = z.iso.date();
+export const purchaseKinds = ['ORDER', 'RECEIPT', 'INVOICE', 'RETURN', 'DEBIT_NOTE'] as const;
+export const purchaseKind = z.enum(purchaseKinds);
+export type PurchaseKind = z.infer<typeof purchaseKind>;
+export const purchaseActions = z.enum(['SUBMIT', 'APPROVE', 'CONFIRM', 'CLOSE', 'CANCEL']);
+export type PurchaseAction = z.infer<typeof purchaseActions>;
+
+export const orderInput = z.strictObject({
+  organizationId: uuidSchema,
+  branchId: uuidSchema,
+  warehouseId: uuidSchema,
+  supplierId: uuidSchema,
+  documentDate: date,
+  financialYearId: uuidSchema.optional(),
+  expectedDeliveryDate: date.optional(),
+  paymentTerms: z.string().trim().max(200).optional(),
+  freight: money.optional(),
+  additionalCharges: money.optional(),
+  remarks: z.string().trim().max(1000).optional(),
+  customData: z.record(z.string(), z.unknown()).optional(),
+  recordTypeId: uuidSchema.optional(),
+  lines: z
+    .array(
+      z.strictObject({
+        productId: uuidSchema,
+        uomId: uuidSchema,
+        quantity,
+        unitPrice: money,
+        unitDiscount: money.optional()
+      })
+    )
+    .min(1)
+    .max(100)
+});
+export type OrderInput = z.infer<typeof orderInput>;
+
+export const createOrder = orderInput.extend({
+  idempotencyKey: z.string().trim().min(8).max(96)
+});
+export const editOrder = orderInput.extend({ version: z.number().int().positive() });
+export const orderTransition = z.strictObject({
+  version: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(300).optional()
+});
+export const purchaseList = z.object({
+  kind: purchaseKind.default('ORDER'),
+  warehouseId: uuidSchema,
+  search: z.string().trim().max(80).optional(),
+  orderId: uuidSchema.optional(),
+  needsInvoiceMatching: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  status: z
+    .string()
+    .regex(/^[A-Z_]{1,24}$/)
+    .optional(),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(25)
+});
+
+const postingInput = z.strictObject({
+  idempotencyKey: z.string().trim().min(8).max(96),
+  documentDate: date,
+  reference: z.string().trim().min(1).max(120),
+  remarks: z.string().trim().max(1000).optional()
+});
+export const receiptInput = postingInput.extend({
+  lines: z
+    .array(
+      z.strictObject({
+        orderLineId: uuidSchema,
+        quantity,
+        rejectedQuantity: quantity.optional(),
+        locationId: uuidSchema.optional(),
+        batchNumber: z.string().trim().min(1).max(80).optional(),
+        manufacturingDate: date.optional(),
+        expiryDate: date.optional(),
+        serialNumbers: z.array(z.string().trim().min(1).max(120)).max(500).optional(),
+        damaged: z.boolean().optional()
+      })
+    )
+    .min(1)
+    .max(100)
+});
+export type ReceiptInput = z.infer<typeof receiptInput>;
+
+export const invoiceInput = postingInput.extend({
+  matching: z.enum(['TWO_WAY', 'THREE_WAY']).default('THREE_WAY'),
+  freight: money.optional(),
+  additionalCharges: money.optional(),
+  rounding: z
+    .string()
+    .regex(/^-?\d{1,2}(\.\d{1,4})?$/)
+    .optional(),
+  lines: z
+    .array(
+      z.strictObject({
+        sourceLineId: uuidSchema,
+        quantity,
+        unitPrice: money.optional()
+      })
+    )
+    .min(1)
+    .max(100)
+});
+export type InvoiceInput = z.infer<typeof invoiceInput>;
+
+export const returnInput = postingInput.extend({
+  invoiceId: uuidSchema.optional(),
+  reason: z.string().trim().min(3).max(300),
+  lines: z
+    .array(
+      z.strictObject({
+        receiptLineId: uuidSchema,
+        quantity,
+        serialNumbers: z.array(z.string().trim().min(1).max(120)).max(500).optional()
+      })
+    )
+    .min(1)
+    .max(100)
+});
+export type ReturnInput = z.infer<typeof returnInput>;
+export const debitNoteInput = postingInput;
+export type DebitNoteInput = z.infer<typeof debitNoteInput>;
+
+export const purchaseReversal = z.strictObject({
+  version: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(300)
+});
+
+const directLine = orderInput.shape.lines.element.extend({
+  locationId: uuidSchema.optional(),
+  batchNumber: z.string().trim().min(1).max(80).optional(),
+  manufacturingDate: date.optional(),
+  expiryDate: date.optional(),
+  serialNumbers: z.array(z.string().trim().min(1).max(120)).max(500).optional()
+});
+export const directPurchase = createOrder
+  .omit({
+    expectedDeliveryDate: true,
+    recordTypeId: true,
+    customData: true
+  })
+  .extend({
+    reference: z.string().trim().min(1).max(120),
+    lines: z.array(directLine).min(1).max(100)
+  });
+export type DirectPurchaseInput = z.infer<typeof directPurchase>;

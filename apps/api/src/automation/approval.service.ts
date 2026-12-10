@@ -92,7 +92,7 @@ export class ApprovalService {
     fallbackNotifyUserId: string
   ): Promise<void> {
     for (const act of actions ?? []) {
-      if (act.actionKind === 'UPDATE_RECORD' && act.fieldValuesJson) {
+      if (act.actionKind === 'UPDATE_RECORD' && act.fieldValuesJson && objectApiName !== 'purchase_order') {
         const rec = (
           await client.query<{ version: number }>(
             `SELECT version FROM sv_data.dynamic_record WHERE tenant_id = $1 AND id = $2`,
@@ -154,6 +154,7 @@ export class ApprovalService {
       recordId: string;
       summary?: string;
       executionId?: string | null;
+      purchaseOrder?: boolean;
     }
   ): Promise<ApprovalRequestDto> {
     const proc = (
@@ -175,6 +176,16 @@ export class ApprovalService {
       throw new BadRequestException('Approval process defines no approval steps');
     }
 
+    const recordQuery = params.purchaseOrder
+      ? `SELECT d.id, d.number AS name, d.number AS record_number,
+                d.custom_data_json || jsonb_build_object('status', d.status, 'supplier_id', d.supplier_id,
+                  'document_date', d.document_date) AS data_json,
+                false AS archived, d.organization_id, d.branch_id, d.warehouse_id
+         FROM sv_data.purchase_document d
+         JOIN sv_data.custom_object_definition o ON o.tenant_id=d.tenant_id AND o.id=$2 AND o.api_name='purchase_order'
+         WHERE d.tenant_id=$1 AND d.id=$3 AND d.kind='ORDER' AND d.status='DRAFT' FOR UPDATE OF d`
+      : `SELECT id, name, record_number, data_json, archived, organization_id, branch_id, warehouse_id
+         FROM sv_data.dynamic_record WHERE tenant_id=$1 AND object_id=$2 AND id=$3 FOR UPDATE`;
     const record = (
       await client.query<{
         id: string;
@@ -186,11 +197,7 @@ export class ApprovalService {
         branch_id: string | null;
         warehouse_id: string | null;
       }>(
-        `SELECT id, name, record_number, data_json, archived, organization_id, branch_id, warehouse_id
-         FROM sv_data.dynamic_record
-         WHERE tenant_id = $1 AND object_id = $2 AND id = $3
-         FOR UPDATE`,
-        [tenantId, params.objectId, params.recordId]
+        recordQuery, [tenantId, params.objectId, params.recordId]
       )
     ).rows[0];
     if (!record || record.archived) {
@@ -222,7 +229,7 @@ export class ApprovalService {
 
     const firstStep = sortedSteps[0]!;
     const assignedUserId = await this.resolveApproverUserId(client, tenantId, ctx.userId, firstStep);
-    if (!proc.allow_self_approval && assignedUserId === ctx.userId) {
+    if ((!proc.allow_self_approval || params.purchaseOrder) && assignedUserId === ctx.userId) {
       throw new ForbiddenException('Self-approval is prohibited by approval process configuration');
     }
 
@@ -230,8 +237,8 @@ export class ApprovalService {
       await client.query<ApprovalRequestDto>(
         `INSERT INTO sv_data.approval_request (
            tenant_id, process_id, execution_id, object_id, record_id, submitted_by,
-           current_step_order, status, summary
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING',$8)
+           current_step_order, status, summary, purchase_order_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING',$8,$9)
          RETURNING id, tenant_id, process_id, execution_id, object_id, record_id, submitted_by,
                    current_step_order, status, summary, lock_released_at, resolved_at, created_at, updated_at`,
         [
@@ -242,7 +249,8 @@ export class ApprovalService {
           params.recordId,
           ctx.userId,
           firstStep.stepOrder,
-          params.summary?.trim() || `${proc.name}: ${record.record_number ?? record.name}`
+          params.summary?.trim() || `${proc.name}: ${record.record_number ?? record.name}`,
+          params.purchaseOrder ? record.id : null
         ]
       )
     ).rows[0]!;
@@ -269,7 +277,7 @@ export class ApprovalService {
       )
     ).rows[0]!;
 
-    await client.query(
+    if (!params.purchaseOrder) await client.query(
       `UPDATE sv_data.dynamic_record
        SET approval_locked = $4, approval_status = 'PENDING', updated_at = now()
        WHERE tenant_id = $1 AND object_id = $2 AND id = $3`,
@@ -311,6 +319,24 @@ export class ApprovalService {
     return { ...reqRow, steps: [stepRow] };
   }
 
+  private async resolvePurchaseApproval(
+    client: PoolClient, ctx: VerifiedTenantContext, orderId: string,
+    result: 'APPROVED' | 'REJECTED' | 'RECALLED', comment?: string
+  ) {
+    const status = result === 'APPROVED' ? 'APPROVED' : 'DRAFT';
+    const { rows } = await client.query<{ version: number }>(
+      `UPDATE sv_data.purchase_document SET status=$3, version=version+1
+       WHERE tenant_id=$1 AND id=$2 AND kind='ORDER' AND status='PENDING_APPROVAL' RETURNING version`,
+      [ctx.tenantId, orderId, status]
+    );
+    if (!rows[0]) throw new ConflictException('Purchase order is no longer pending approval');
+    await client.query(
+      `INSERT INTO sv_data.purchase_document_history
+         (tenant_id,document_id,action,status,version,reason,actor_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [ctx.tenantId, orderId, `APPROVAL_${result}`, status, rows[0].version, comment?.trim() || null, ctx.userId]
+    );
+  }
+
   async decideStep(
     client: PoolClient,
     tenantId: string,
@@ -344,8 +370,8 @@ export class ApprovalService {
     }
 
     const reqRow = (
-      await client.query<ApprovalRequestDto>(
-        `SELECT id, tenant_id, process_id, execution_id, object_id, record_id, submitted_by,
+      await client.query<ApprovalRequestDto & { purchase_order_id: string | null }>(
+        `SELECT id, tenant_id, process_id, execution_id, object_id, record_id, submitted_by, purchase_order_id,
                 current_step_order, status, summary, lock_released_at, resolved_at, created_at, updated_at
          FROM sv_data.approval_request
          WHERE tenant_id = $1 AND id = $2
@@ -382,7 +408,7 @@ export class ApprovalService {
     if (!authorizedApprover) {
       throw new ForbiddenException('You are not an authorized approver for this approval step');
     }
-    if (!proc.allow_self_approval && reqRow.submitted_by === ctx.userId) {
+    if ((!proc.allow_self_approval || reqRow.purchase_order_id) && reqRow.submitted_by === ctx.userId) {
       throw new ForbiddenException('Self-approval is prohibited by approval process policy');
     }
 
@@ -412,7 +438,9 @@ export class ApprovalService {
         )
       ).rows[0]!;
 
-      await client.query(
+      if (reqRow.purchase_order_id) {
+        await this.resolvePurchaseApproval(client, ctx, reqRow.purchase_order_id, 'REJECTED', comment);
+      } else await client.query(
         `UPDATE sv_data.dynamic_record
          SET approval_locked = false, approval_status = 'REJECTED', updated_at = now()
          WHERE tenant_id = $1 AND object_id = $2 AND id = $3`,
@@ -471,7 +499,7 @@ export class ApprovalService {
 
     if (nextStepCfg) {
       const nextAssignee = await this.resolveApproverUserId(client, tenantId, reqRow.submitted_by, nextStepCfg);
-      if (!proc.allow_self_approval && nextAssignee === reqRow.submitted_by) {
+      if ((!proc.allow_self_approval || reqRow.purchase_order_id) && nextAssignee === reqRow.submitted_by) {
         throw new ForbiddenException('Next approval step resolves to submitter, which is blocked');
       }
       await client.query(
@@ -536,7 +564,9 @@ export class ApprovalService {
       )
     ).rows[0]!;
 
-    await client.query(
+    if (reqRow.purchase_order_id) {
+      await this.resolvePurchaseApproval(client, ctx, reqRow.purchase_order_id, 'APPROVED', comment);
+    } else await client.query(
       `UPDATE sv_data.dynamic_record
        SET approval_locked = false, approval_status = 'APPROVED', updated_at = now()
        WHERE tenant_id = $1 AND object_id = $2 AND id = $3`,
@@ -596,8 +626,8 @@ export class ApprovalService {
     comment?: string
   ): Promise<ApprovalRequestDto> {
     const reqRow = (
-      await client.query<ApprovalRequestDto>(
-        `SELECT id, tenant_id, process_id, execution_id, object_id, record_id, submitted_by,
+      await client.query<ApprovalRequestDto & { purchase_order_id: string | null }>(
+        `SELECT id, tenant_id, process_id, execution_id, object_id, record_id, submitted_by, purchase_order_id,
                 current_step_order, status, summary, lock_released_at, resolved_at, created_at, updated_at
          FROM sv_data.approval_request
          WHERE tenant_id = $1 AND id = $2
@@ -631,7 +661,9 @@ export class ApprovalService {
       [tenantId, reqRow.id, ctx.userId, comment?.trim() ?? 'Recalled']
     );
 
-    await client.query(
+    if (reqRow.purchase_order_id) {
+      await this.resolvePurchaseApproval(client, ctx, reqRow.purchase_order_id, 'RECALLED', comment);
+    } else await client.query(
       `UPDATE sv_data.dynamic_record
        SET approval_locked = false, approval_status = 'NONE', updated_at = now()
        WHERE tenant_id = $1 AND object_id = $2 AND id = $3`,

@@ -33,6 +33,15 @@ import type {
   ProductDto,
   ProductType,
   ProductUomDto,
+  PurchaseDocumentKind,
+  PurchaseDocumentDetail,
+  PurchaseDocumentSummary,
+  PurchaseInvoiceRequest,
+  PurchaseOrderData,
+  PurchasePostingRequest,
+  PurchaseReceiptRequest,
+  PurchaseReturnRequest,
+  PurchaseStockTracking,
   ResolvedPriceDto,
   StandardMasterObjectApiName,
   StockAlertStatus,
@@ -2488,6 +2497,63 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         body
       ),
+    listPurchaseDocuments: (tenantId: string, query: {
+      kind: PurchaseDocumentKind;
+      warehouseId: string;
+      search?: string;
+      status?: string;
+      orderId?: string;
+      needsInvoiceMatching?: boolean;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const params = new URLSearchParams({ kind: query.kind, warehouseId: query.warehouseId });
+      if (query.search) params.set('search', query.search);
+      if (query.status) params.set('status', query.status);
+      if (query.needsInvoiceMatching) params.set('needsInvoiceMatching', 'true');
+      if (query.orderId) params.set('orderId', query.orderId);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      return request<{ items: PurchaseDocumentSummary[]; hasMore: boolean }>(
+        `/tenants/${tenantId}/purchase/documents?${params}`
+      );
+    },
+    getPurchaseDocument: (tenantId: string, kind: PurchaseDocumentKind, id: string) =>
+      request<PurchaseDocumentDetail>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}`),
+    quotePurchase: (tenantId: string, kind: 'ORDER' | 'INVOICE', input: PurchaseOrderData) =>
+      request<{ currency: string; total: string; tax: string }>(
+        `/tenants/${tenantId}/purchase/quotes/${kind}`, 'POST', input
+      ),
+    createPurchaseOrder: (tenantId: string, input: PurchaseOrderData & { idempotencyKey: string }) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders`, 'POST', input),
+    editPurchaseOrder: (tenantId: string, id: string, input: PurchaseOrderData & { version: number }) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}`, 'PATCH', input),
+    transitionPurchaseOrder: (tenantId: string, id: string, action: string, input: { version: number; reason?: string }) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/actions/${action}`, 'POST', input),
+    postPurchaseReceipt: (tenantId: string, id: string, input: PurchaseReceiptRequest) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/receipts`, 'POST', input),
+    postPurchaseInvoice: (tenantId: string, id: string, input: PurchaseInvoiceRequest) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/invoices`, 'POST', input),
+    savePurchaseInvoiceDraft: (tenantId: string, id: string, input: PurchaseInvoiceRequest) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/invoice-drafts`, 'POST', input),
+    postPurchaseInvoiceDraft: (tenantId: string, id: string, version: number) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/post`, 'POST', { version }),
+    cancelPurchaseInvoiceDraft: (tenantId: string, id: string, version: number, reason: string) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/cancel`, 'POST', { version, reason }),
+    postDirectPurchase: (tenantId: string, input: Omit<PurchaseOrderData, 'expectedDeliveryDate' | 'lines'> &
+      PurchasePostingRequest & { lines: Array<PurchaseOrderData['lines'][number] & PurchaseStockTracking> }) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/direct`, 'POST', input),
+    postPurchaseReturn: (tenantId: string, id: string, input: PurchaseReturnRequest) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/receipts/${id}/returns`, 'POST', input),
+    issueSupplierDebitNote: (tenantId: string, id: string, input: PurchasePostingRequest) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/returns/${id}/debit-notes`, 'POST', input),
+    reversePurchaseDocument: (tenantId: string, kind: Exclude<PurchaseDocumentKind, 'ORDER'>, id: string,
+      input: { version: number; reason: string }) =>
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}/reversal`, 'POST', input),
+    getPurchaseMatchPolicy: (tenantId: string, organizationId: string) =>
+      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(`/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`),
+    setPurchaseMatchPolicy: (tenantId: string, organizationId: string, matching: 'TWO_WAY' | 'THREE_WAY') =>
+      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(`/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`, 'PUT', { matching }),
     listInventoryBalances: (
       tenantId: string,
       query?: {

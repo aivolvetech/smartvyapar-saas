@@ -19,7 +19,12 @@ export type StandardMasterObjectApiName =
   | 'warehouse_location'
   | 'inventory_transaction'
   | 'stock_transfer'
-  | 'physical_stock_count';
+  | 'physical_stock_count'
+  | 'purchase_order'
+  | 'goods_receipt'
+  | 'purchase_invoice'
+  | 'purchase_return'
+  | 'supplier_debit_note';
 
 export interface ProductCategoryDto {
   id: string;

@@ -22,7 +22,7 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 | Product & pricing | Products, barcode, HSN, UOM, categories, brands, tax, price books | Master Data | Implemented in M10.1 (relational + M07 standard object adapter; stock balances pending M10.2; statutory GST filing disabled) |
 | Customers & suppliers | Directories, multi-address, distributor hierarchy, bank masking, credit terms | Master Data + Accounting | Directory & credit caps implemented in M10.1 (AR/AP ledger balances & payments pending M10.4) |
 | Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Navigation, entitlement probe (`GET /sales/access`), and prototype screens; posting disabled |
-| Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Navigation and prototype screens; posting disabled |
+| Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Orders, receipts, invoice matching, direct purchase, returns, and buyer debit notes through M10.3 |
 | Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Navigation and prototype screens; transaction operations disabled |
 | Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | Navigation and prototype screens; posting disabled |
 | Import/export | Master and transaction CSV/Excel imports, import history/templates | Module-level import affordance | Disabled until validation/audit API is approved |
@@ -40,7 +40,7 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 ## Backend Work Required Before Enabling UI Actions
 
 - Tenant-scoped product/catalog, customer/supplier, price/tax APIs (**Implemented M10.1**) and bulk import APIs (planned).
-- Approval-aware sales/purchase order and invoice lifecycle APIs.
+- Approval-aware sales order and invoice lifecycle APIs.
 - Atomic inventory movement, adjustment, transfer and stock ledger APIs.
 - Accounting posting, receipt/payment allocation, aging and banking reconciliation APIs.
 - Report/query APIs with permission, branch, warehouse and field-level scope enforcement.

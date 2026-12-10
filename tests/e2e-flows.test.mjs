@@ -50,7 +50,7 @@ test('E2E Better Auth: login, pre-MFA denial on admin route, and session revocat
     password: hashedPassword
   });
 
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: '3105', BETTER_AUTH_URL: 'http://127.0.0.1:3105' }
   });
@@ -104,7 +104,7 @@ test('E2E Better Auth: login, pre-MFA denial on admin route, and session revocat
     });
     assert.equal(afterRevoke.status, 401);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
     const authPool = new pg.Pool({ connectionString: env.AUTH_DATABASE_URL });
     await authPool.query('DELETE FROM sv_auth.ba_user WHERE id = $1', [created.id]);
     await authPool.end();
@@ -113,7 +113,7 @@ test('E2E Better Auth: login, pre-MFA denial on admin route, and session revocat
 });
 
 test('E2E Platform Admin: protected routes fail closed without MFA operator session', { skip: skipReason }, async () => {
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: '3106' }
   });
@@ -123,12 +123,12 @@ test('E2E Platform Admin: protected routes fail closed without MFA operator sess
     const unauth = await fetch('http://127.0.0.1:3106/v1/platform/tenants');
     assert.equal(unauth.status, 401);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
   }
 });
 
 test('E2E Client Portal: protected tenant routes fail closed without session', { skip: skipReason }, async () => {
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: '3107' }
   });
@@ -138,7 +138,7 @@ test('E2E Client Portal: protected tenant routes fail closed without session', {
     const unauth = await fetch('http://127.0.0.1:3107/v1/tenants/20000000-0000-4000-8000-000000000001/organizations');
     assert.equal(unauth.status, 401);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
   }
 });
 
@@ -186,7 +186,7 @@ test('E2E Better Auth MFA: pre-MFA operator denied 403, verified TOTP session gr
     [created.id, opEmail]
   );
 
-  const api = spawn('node', ['--env-file=apps/api/.env', 'apps/api/dist/main.js'], {
+  const api = spawn(process.execPath, ['--env-file-if-exists=apps/api/.env', 'apps/api/dist/main.js'], {
     stdio: 'ignore',
     env: { ...process.env, PORT: '3108', BETTER_AUTH_URL: 'http://127.0.0.1:3108' }
   });
@@ -240,7 +240,7 @@ test('E2E Better Auth MFA: pre-MFA operator denied 403, verified TOTP session gr
     assert.equal(dash.authHealth, 'healthy');
     assert.ok(dash.totalTenants >= 2);
   } finally {
-    if (api.pid) spawn('taskkill', ['/pid', String(api.pid), '/f', '/t']);
+    api.kill();
     await adminPool.query('DELETE FROM sv_control.operator WHERE user_id = $1', [created.id]);
     await adminPool.query('DELETE FROM sv_auth.ba_user WHERE id = $1', [created.id]);
     await adminPool.end();
