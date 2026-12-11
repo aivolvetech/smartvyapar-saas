@@ -24,7 +24,7 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 | Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Navigation, entitlement probe (`GET /sales/access`), and prototype screens; posting disabled |
 | Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Orders, receipts, invoice matching, direct purchase, returns, and buyer debit notes through M10.3 |
 | Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Navigation and prototype screens; transaction operations disabled |
-| Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | Navigation and prototype screens; posting disabled |
+| Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | M10.5 book/chart, immutable journals, event bridge and trial balance foundation; bank-provider import, ageing and settlement allocation remain gated |
 | Import/export | Master and transaction CSV/Excel imports, import history/templates | Module-level import affordance | Disabled until validation/audit API is approved |
 | Reports | Sales, purchase, stock, GST, returns, outstanding, collection, notes | Reports | Report workspace prototype; data API pending |
 | Settings/users | Company, DMS users, invoice preferences, number series, backup | Administration | Existing SaaS tenant APIs retained for organization, users, RBAC and licensing |

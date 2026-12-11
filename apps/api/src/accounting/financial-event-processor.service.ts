@@ -42,8 +42,8 @@ export class FinancialEventProcessorService {
        WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='SALES' AND p.source_event_id=e.id)
        UNION ALL
        SELECT 'PURCHASE'::text,e.id,e.document_id,d.organization_id,d.branch_id,d.financial_year_id,
-              d.document_date::text,e.event_type,e.currency,NULL,NULL,NULL,NULL,NULL,
-              e.payable_delta::text,e.input_tax_delta::text,e.freight_delta::text,e.additional_charges_delta::text,e.inventory_value_delta::text
+              d.document_date::text,e.event_type,e.currency,NULL,NULL,NULL,e.inventory_value_delta::text,NULL,
+              e.payable_delta::text,e.input_tax_delta::text,e.freight_delta::text,e.additional_charges_delta::text
        FROM sv_data.supplier_payable_event e JOIN sv_data.purchase_document d ON d.tenant_id=e.tenant_id AND d.id=e.document_id
        WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id)
        ORDER BY event_date,id LIMIT $2`,

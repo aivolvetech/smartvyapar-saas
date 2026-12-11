@@ -48,8 +48,8 @@ export class AccountingController {
     return this.db.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'COMMERCIAL_MODULE',
-        featureCode: 'accounting_management',
-        moduleCode: 'accounting_management',
+        featureCode: 'accounting',
+        moduleCode: 'accounting',
         requireModuleImplemented: true,
         requiredPermission: permission,
         write,
