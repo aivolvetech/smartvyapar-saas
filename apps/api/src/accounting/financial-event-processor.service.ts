@@ -40,33 +40,37 @@ export class FinancialEventProcessorService {
       `SELECT 'SALES'::text AS source,e.id,e.document_id AS "documentId",d.organization_id AS "organizationId",d.branch_id AS "branchId",d.financial_year_id AS "financialYearId",d.customer_id AS "partyId",
               d.document_date::text AS "eventDate",e.event_type AS "eventType",e.currency,e.receivable_delta::text AS receivable,
               e.revenue_delta::text AS revenue,e.output_tax_delta::text AS tax,e.inventory_value_delta::text AS inventory,
-              e.payment_delta::text AS payment,NULL::text AS payable,NULL::text AS input_tax,NULL::text AS freight,NULL::text AS charges,e.payload
+              e.payment_delta::text AS payment,NULL::text AS payable,NULL::text AS "inputTax",NULL::text AS freight,NULL::text AS charges,e.payload
        FROM sv_data.customer_receivable_event e JOIN sv_data.sales_document d ON d.tenant_id=e.tenant_id AND d.id=e.document_id
-       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='SALES' AND p.source_event_id=e.id)
+       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='SALES' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
        UNION ALL
        SELECT 'PURCHASE'::text,e.id,e.document_id AS "documentId",d.organization_id AS "organizationId",d.branch_id AS "branchId",d.financial_year_id AS "financialYearId",d.supplier_id AS "partyId",
               d.document_date::text AS "eventDate",e.event_type AS "eventType",e.currency,NULL,NULL,NULL,e.inventory_value_delta::text,NULL,
-              e.payable_delta::text,e.input_tax_delta::text,e.freight_delta::text,e.additional_charges_delta::text,NULL::jsonb
+              e.payable_delta::text,e.input_tax_delta::text AS "inputTax",e.freight_delta::text AS freight,e.additional_charges_delta::text AS charges,NULL::jsonb AS payload
        FROM sv_data.supplier_payable_event e JOIN sv_data.purchase_document d ON d.tenant_id=e.tenant_id AND d.id=e.document_id
-       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id)
+       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
        ORDER BY "eventDate",id LIMIT $2`,
       [ctx.tenantId, Math.min(Math.max(limit, 1), 500)]
     );
     const results: Array<{ sourceEventId: string; status: string; journalId?: string }> = [];
     for (const event of events.rows) {
+      await client.query('SAVEPOINT accounting_event_attempt');
       try {
         const journalId = await this.processOne(client, ctx, event);
+        await client.query('RELEASE SAVEPOINT accounting_event_attempt');
         results.push({ sourceEventId: event.id, status: journalId ? 'PROCESSED' : 'SKIPPED', ...(journalId ? { journalId } : {}) });
       } catch (error) {
+        await client.query('ROLLBACK TO SAVEPOINT accounting_event_attempt');
         await client.query(
           `INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,failure_reason,attempts,last_attempt_at)
            VALUES($1,$2,$3,$4,'FAILED',$5,1,now()) ON CONFLICT(tenant_id,event_source,source_event_id) DO UPDATE SET status='FAILED',failure_reason=excluded.failure_reason,attempts=accounting_event_processing.attempts+1,last_attempt_at=now()`,
           [ctx.tenantId, event.source, event.id, event.organizationId, error instanceof Error ? error.message.slice(0, 500) : 'Unknown accounting processing error']
         );
-        throw error;
+        await client.query('RELEASE SAVEPOINT accounting_event_attempt');
+        results.push({ sourceEventId: event.id, status: 'FAILED' });
       }
     }
-    return { processed: results.length, results };
+    return { processed: results.filter((result) => result.status === 'PROCESSED').length, results };
   }
 
   private async processOne(client: PoolClient, ctx: VerifiedTenantContext, event: SourceEvent): Promise<string | null> {
@@ -91,27 +95,36 @@ export class FinancialEventProcessorService {
         if (revenueValue) amounts.push({ accountId: revenue, value: -revenueValue, description: 'Sales revenue' });
         if (tax) amounts.push({ accountId: outputTax, value: -tax, description: 'Output GST' });
       } else if (event.eventType === 'ISSUE_INVENTORY' || event.eventType === 'RETURN_INVENTORY') {
-        if (stock) { amounts.push({ accountId: inventory, value: -stock, description: 'Inventory movement' }); amounts.push({ accountId: cogs, value: stock, description: 'Cost of goods sold' }); }
+        if (stock) { amounts.push({ accountId: inventory, value: stock, description: 'Inventory movement' }); amounts.push({ accountId: cogs, value: -stock, description: 'Cost of goods sold' }); }
       } else if (event.eventType === 'PAYMENT_CAPTURE' && event.payload?.verification === 'CASH_DECLARED') {
         const payment = scaled(event.payment);
         if (payment) { amounts.push({ accountId: byControl('CASH')!, value: payment, description: 'Declared cash receipt' }); amounts.push({ accountId: ar, value: receivable, description: 'Customer receivable settlement', partyType: 'CUSTOMER', partyId: event.partyId ?? undefined }); }
       }
     } else {
-      const payable = scaled(event.payable); const tax = scaled(event.inputTax); const stock = scaled(event.inventory); const extra = scaled(event.freight) + scaled(event.charges);
+      const payable = scaled(event.payable); const tax = scaled(event.inputTax); const stock = scaled(event.inventory);
       if (event.eventType === 'RECEIPT_POSTED') {
         if (stock) { amounts.push({ accountId: inventory, value: stock, description: 'Inventory received' }); amounts.push({ accountId: grni, value: -stock, description: 'Goods received not invoiced', partyType: 'SUPPLIER', partyId: event.partyId ?? undefined }); }
-      } else if (['INVOICE_POSTED', 'RETURN_POSTED', 'DOCUMENT_REVERSED'].includes(event.eventType)) {
+      } else if (event.eventType === 'INVOICE_POSTED') {
         if (payable) amounts.push({ accountId: ap, value: -payable, description: 'Supplier payable', partyType: 'SUPPLIER', partyId: event.partyId ?? undefined });
         if (tax) amounts.push({ accountId: inputTax, value: tax, description: 'Input GST' });
-        const netInventory = event.eventType === 'INVOICE_POSTED' ? payable - tax : stock + extra;
-        if (netInventory) amounts.push({ accountId: inventory, value: netInventory, description: 'Inventory and landed cost' });
+        const matchedCost = payable - tax;
+        if (matchedCost) amounts.push({ accountId: grni, value: matchedCost, description: 'Clear received goods accrual' });
+      } else if (event.eventType === 'RETURN_POSTED' || event.eventType === 'DOCUMENT_REVERSED') {
+        if (payable) amounts.push({ accountId: ap, value: -payable, description: 'Supplier payable reversal', partyType: 'SUPPLIER', partyId: event.partyId ?? undefined });
+        if (tax) amounts.push({ accountId: inputTax, value: tax, description: 'Input GST reversal' });
+        if (stock) amounts.push({ accountId: inventory, value: stock, description: 'Returned inventory' });
+        const accrual = payable - tax - stock;
+        if (accrual) amounts.push({ accountId: grni, value: accrual, description: 'Goods accrual adjustment' });
       }
     }
     const total = amounts.reduce((sum, line) => sum + line.value, 0n);
     if (total !== 0n) throw new ConflictException(`Financial event ${event.id} is not balanced by an authoritative mapping`);
     const nonZero = amounts.filter((line) => line.value !== 0n);
     if (!nonZero.length) {
-      await client.query(`INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,attempts,last_attempt_at) VALUES($1,$2,$3,$4,'SKIPPED',1,now())`, [ctx.tenantId, event.source, event.id, event.organizationId]);
+      if ([event.receivable,event.revenue,event.tax,event.inventory,event.payment,event.payable,event.inputTax,event.freight,event.charges].some((value) => scaled(value) !== 0n)) {
+        throw new ConflictException(`Unsupported nonzero financial event ${event.eventType}`);
+      }
+      await client.query(`INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,attempts,last_attempt_at) VALUES($1,$2,$3,$4,'SKIPPED',1,now()) ON CONFLICT(tenant_id,event_source,source_event_id) DO UPDATE SET status='SKIPPED',failure_reason=NULL,attempts=accounting_event_processing.attempts+1,last_attempt_at=now()`, [ctx.tenantId, event.source, event.id, event.organizationId]);
       return null;
     }
     const journal = await this.accounting.createJournal(client, ctx, {
@@ -127,7 +140,7 @@ export class FinancialEventProcessorService {
       const line = (await client.query<{ id: string; debit: string; credit: string }>('SELECT id,debit::text,credit::text FROM sv_data.journal_entry_line WHERE tenant_id=$1 AND journal_id=$2 AND account_id=$3', [ctx.tenantId, journal.id, control])).rows[0];
       if (line) await client.query(`INSERT INTO sv_data.accounting_open_item(tenant_id,book_id,organization_id,party_type,party_id,journal_line_id,document_type,document_id,original_amount,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.tenantId, bookId, event.organizationId, partyType, event.partyId, line.id, event.eventType, event.documentId, text(absolute(scaled(event.source === 'SALES' ? event.receivable : event.payable))), event.currency]);
     }
-    await client.query(`INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,journal_id,attempts,last_attempt_at) VALUES($1,$2,$3,$4,'PROCESSED',$5,1,now())`, [ctx.tenantId, event.source, event.id, event.organizationId, journal.id]);
+    await client.query(`INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,journal_id,attempts,last_attempt_at) VALUES($1,$2,$3,$4,'PROCESSED',$5,1,now()) ON CONFLICT(tenant_id,event_source,source_event_id) DO UPDATE SET status='PROCESSED',journal_id=excluded.journal_id,failure_reason=NULL,attempts=accounting_event_processing.attempts+1,last_attempt_at=now()`, [ctx.tenantId, event.source, event.id, event.organizationId, journal.id]);
     return journal.id;
   }
 }

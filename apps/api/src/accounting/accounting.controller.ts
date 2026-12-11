@@ -25,9 +25,6 @@ const journalInput = z.strictObject({
   periodId: uuidSchema,
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   narration: z.string().max(1000).optional(),
-  sourceType: z.string().max(64).optional(),
-  sourceId: uuidSchema.optional(),
-  sourceEventId: uuidSchema.optional(),
   lines: z.array(journalLine).min(2).max(200)
 });
 const voucherInput = z.strictObject({
@@ -76,7 +73,7 @@ export class AccountingController {
   @Get('accounts')
   accounts(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
     const bookId = validateInput(uuidSchema, rawBookId);
-    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.accounts(c, x.tenantId, bookId));
+    return this.run(req, tenantId, 'accounting.read', false, async (c, x) => { await this.accounting.assertBookScope(c, x, bookId); return this.accounting.accounts(c, x.tenantId, bookId); });
   }
 
   @Post('accounts')
@@ -89,12 +86,12 @@ export class AccountingController {
   journals(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; limit?: string }) {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const limit = Number(query.limit ?? 100);
-    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.listJournals(c, x.tenantId, bookId, Number.isFinite(limit) ? limit : 100));
+    return this.run(req, tenantId, 'accounting.read', false, async (c, x) => { await this.accounting.assertBookScope(c, x, bookId); return this.accounting.listJournals(c, x.tenantId, bookId, Number.isFinite(limit) ? limit : 100); });
   }
 
   @Get('journals/:id')
   journal(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') id: string) {
-    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.journal(c, x.tenantId, validateInput(uuidSchema, id)));
+    return this.run(req, tenantId, 'accounting.read', false, async (c, x) => { const journalId = validateInput(uuidSchema, id); await this.accounting.assertJournalScope(c, x, journalId); return this.accounting.journal(c, x.tenantId, journalId); });
   }
 
   @Post('journals')
@@ -118,31 +115,31 @@ export class AccountingController {
   trialBalance(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; periodId?: string }) {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
-    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.trialBalance(c, x.tenantId, bookId, periodId));
+    return this.run(req, tenantId, 'accounting.reports.read', false, async (c, x) => { await this.accounting.assertBookScope(c, x, bookId); return this.accounting.trialBalance(c, x.tenantId, bookId, periodId); });
   }
 
   @Get('reports/profit-and-loss')
   profitAndLoss(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; periodId?: string }) {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
-    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.profitAndLoss(c, x.tenantId, bookId, periodId));
+    return this.run(req, tenantId, 'accounting.reports.read', false, async (c, x) => { await this.accounting.assertBookScope(c, x, bookId); return this.accounting.profitAndLoss(c, x.tenantId, bookId, periodId); });
   }
 
   @Get('reports/balance-sheet')
   balanceSheet(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; periodId?: string }) {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
-    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.balanceSheet(c, x.tenantId, bookId, periodId));
+    return this.run(req, tenantId, 'accounting.reports.read', false, async (c, x) => { await this.accounting.assertBookScope(c, x, bookId); return this.accounting.balanceSheet(c, x.tenantId, bookId, periodId); });
   }
 
   @Get('ledgers/customer')
   customerLedger(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; partyId?: string }) {
-    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.ledger(c, x.tenantId, validateInput(uuidSchema, query.bookId ?? ''), 'CUSTOMER', validateInput(uuidSchema, query.partyId ?? '')));
+    return this.run(req, tenantId, 'accounting.ledger.read', false, async (c, x) => { const bookId = validateInput(uuidSchema, query.bookId ?? ''); await this.accounting.assertBookScope(c, x, bookId); return this.accounting.ledger(c, x.tenantId, bookId, 'CUSTOMER', validateInput(uuidSchema, query.partyId ?? '')); });
   }
 
   @Get('ledgers/supplier')
   supplierLedger(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; partyId?: string }) {
-    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.ledger(c, x.tenantId, validateInput(uuidSchema, query.bookId ?? ''), 'SUPPLIER', validateInput(uuidSchema, query.partyId ?? '')));
+    return this.run(req, tenantId, 'accounting.ledger.read', false, async (c, x) => { const bookId = validateInput(uuidSchema, query.bookId ?? ''); await this.accounting.assertBookScope(c, x, bookId); return this.accounting.ledger(c, x.tenantId, bookId, 'SUPPLIER', validateInput(uuidSchema, query.partyId ?? '')); });
   }
 
   @Post('allocations')
@@ -165,7 +162,7 @@ export class AccountingController {
 
   @Get('banks')
   banks(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
-    return this.run(req, tenantId, 'accounting.bank.read', false, (c, x) => this.accounting.bankAccounts(c, x.tenantId, validateInput(uuidSchema, rawBookId)));
+    return this.run(req, tenantId, 'accounting.bank.read', false, async (c, x) => { const bookId = validateInput(uuidSchema, rawBookId); await this.accounting.assertBookScope(c, x, bookId); return this.accounting.bankAccounts(c, x.tenantId, bookId); });
   }
 
   @Post('banks')

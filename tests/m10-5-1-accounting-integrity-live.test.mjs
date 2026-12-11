@@ -46,6 +46,11 @@ test('M10.5.1 purchase-to-sale financial reconciliation has no synthetic balanci
     assert.equal(synthetic, 0);
     const pnl = await request(`/v1/tenants/${f.tenant}/accounting`, `/reports/profit-and-loss?bookId=${init.book.id}`);
     assert.ok(pnl.some((row) => row.code === '4000'));
+    const tb = await request(`/v1/tenants/${f.tenant}/accounting`, `/reports/trial-balance?bookId=${init.book.id}`);
+    assert.equal(tb.find((row) => row.code === '2010').balance, '0.0000', 'fully invoiced goods must clear GRNI');
+    assert.equal(tb.find((row) => row.code === '1200').balance, '35.0000', 'purchase and sale must reconcile inventory GL to 7 units at cost 5');
+    const sheet = await request(`/v1/tenants/${f.tenant}/accounting`, `/reports/balance-sheet?bookId=${init.book.id}`);
+    assert.ok(sheet.some((row) => row.code === 'CURRENT_PROFIT'));
   } finally {
     await stopApi(api);
     await admin.end();
