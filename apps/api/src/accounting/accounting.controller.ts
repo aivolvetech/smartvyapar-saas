@@ -8,6 +8,7 @@ import { extractDeclaredChannel, verifyTenantContext, type VerifiedTenantContext
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { AccountingService } from './accounting.service.js';
+import { FinancialEventProcessorService } from './financial-event-processor.service.js';
 
 const journalLine = z.strictObject({
   accountId: uuidSchema,
@@ -37,7 +38,8 @@ export class AccountingController {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(DatabaseService) private readonly db: DatabaseService,
-    @Inject(AccountingService) private readonly accounting: AccountingService
+    @Inject(AccountingService) private readonly accounting: AccountingService,
+    @Inject(FinancialEventProcessorService) private readonly events: FinancialEventProcessorService
   ) {}
 
   private async run<T>(request: Request, rawTenantId: string, permission: string, write: boolean, work: (client: PoolClient, ctx: VerifiedTenantContext) => Promise<T>): Promise<T> {
@@ -110,5 +112,11 @@ export class AccountingController {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
     return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.trialBalance(c, x.tenantId, bookId, periodId));
+  }
+
+  @Post('events/process')
+  processEvents(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ limit: z.number().int().min(1).max(500).optional() }), raw ?? {});
+    return this.run(req, tenantId, 'accounting.journal.post', true, (c, x) => this.events.processPending(c, x, input.limit ?? 100));
   }
 }

@@ -42,6 +42,7 @@ import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 import { AccountingController } from './accounting/accounting.controller.js';
 import { AccountingService } from './accounting/accounting.service.js';
+import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -112,6 +113,7 @@ export const APP_ENV = 'APP_ENV';
     PurchaseReceiptService,
     PurchasePostingService,
     AccountingService,
+    FinancialEventProcessorService,
     WorkspaceService
   ]
 })
