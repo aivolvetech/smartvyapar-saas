@@ -34,7 +34,8 @@ const features = [
   'inventory',
   'warehouse_management',
   'product_catalog',
-  'supplier_management'
+  'supplier_management',
+  'accounting'
 ];
 const grants = [
   'sales.read',
@@ -80,7 +81,13 @@ const grants = [
   'inventory.transaction.create',
   'inventory.post',
   'inventory.reverse',
-  'inventory.cost.read'
+  'inventory.cost.read',
+  'accounting.read',
+  'accounting.accounts.manage',
+  'accounting.journal.create',
+  'accounting.journal.post',
+  'accounting.journal.reverse',
+  'accounting.reports.read'
 ];
 
 async function startApi() {

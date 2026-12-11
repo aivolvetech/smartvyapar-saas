@@ -1,0 +1,14 @@
+.accounting-workspace { display: grid; gap: 16px; }
+.accounting-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.accounting-heading h2 { margin: 0 0 4px; }
+.accounting-heading p { margin: 0; color: var(--rdms-muted, #64748b); }
+.accounting-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.accounting-actions select, .accounting-actions button { min-height: 36px; }
+.accounting-empty { border: 1px dashed #cbd5e1; border-radius: 10px; padding: 32px; display: grid; gap: 8px; color: #475569; }
+.accounting-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.accounting-summary article { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: grid; gap: 4px; }
+.accounting-summary span, .accounting-summary small { color: #64748b; }
+.accounting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.accounting-grid table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.accounting-grid th, .accounting-grid td { padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+@media (max-width: 850px) { .accounting-heading, .accounting-grid { grid-template-columns: 1fr; display: grid; } .accounting-summary { grid-template-columns: 1fr; } }

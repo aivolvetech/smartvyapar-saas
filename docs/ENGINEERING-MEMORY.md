@@ -1,10 +1,11 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 10.4 — Sales, GST Billing & POS (`v0.1.0`)
+- **Milestone**: 10.5 — Accounting & Banking Engine (`v0.1.0`)
 - **Date**: 2026-12-11
 
-## Implemented Functionality (M01 – M10.4)
+## Implemented Functionality (M01 – M10.5 checkpoint)
+- **M10.5 Accounting & Banking (`035`–`038`)**: Tenant-scoped accounting books, starter chart of accounts, open financial periods, exact balanced journals, immutable posted entries and reversals, source-event processing for purchase/sales deltas, trial balance APIs, forced RLS and responsive Accounting workspace. See the M10.5 implementation, architecture, security and test reports. This is not a statutory GST or bank-provider certification.
 - **M10.4 Sales, GST Billing & POS (`032`–`034`)**: Relational orders, quotations, delivery, invoices, returns and credit notes; shared pricing/GST snapshots; M08 approvals; reservation/partial fulfilment and single stock deduction; original-cost returns; partial credit allocation/reversal; register/session cash declarations; responsive sales/POS portal and browser print/PDF. M07 extensions/FLS and M09 dashboard/search/navigation are integrated.
   - Added current scope checks on purchase replay and preserved fractional session-revocation timestamps discovered in regression. Generic standard-object shadow writes are blocked.
   - Verification: 90 unit and 25 live tests passed on disposable local PostgreSQL 18 (no Neon claim). Browser purchase→POS→return/PDF evidence and final gate details are in `M10.4-IMPLEMENTATION-REPORT.md`. Prisma WASM schema validation passed; normal CLI download was blocked by network HTTP 403.

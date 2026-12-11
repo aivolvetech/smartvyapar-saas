@@ -3274,6 +3274,26 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}/post`,
         'POST',
         {}
+      ),
+    initializeAccounting: (tenantId: string, organizationId: string) =>
+      request<{ book: { id: string; name: string; base_currency: string; organization_id: string }; accounts: Array<Record<string, unknown>>; periods: Array<Record<string, unknown>> }>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/initialize`, 'POST', { organizationId }
+      ),
+    listAccountingAccounts: (tenantId: string, bookId: string) =>
+      request<Array<{ id: string; code: string; name: string; classification: string; normal_balance: string; control_type: string | null }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/accounts?bookId=${encodeURIComponent(bookId)}`
+      ),
+    listAccountingJournals: (tenantId: string, bookId: string) =>
+      request<Array<{ id: string; journal_number: string; entry_date: string; status: string; narration: string; total_debit: string; total_credit: string }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/journals?bookId=${encodeURIComponent(bookId)}`
+      ),
+    accountingTrialBalance: (tenantId: string, bookId: string, periodId?: string) =>
+      request<Array<{ id: string; code: string; name: string; classification: string; debit: string; credit: string; balance: string }>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/trial-balance?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`
+      ),
+    processAccountingEvents: (tenantId: string, limit = 100) =>
+      request<{ processed: number; results: Array<{ sourceEventId: string; status: string; journalId?: string }> }>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/events/process`, 'POST', { limit }
       )
   };
 }
