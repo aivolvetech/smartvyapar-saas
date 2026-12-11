@@ -3,9 +3,17 @@
   display: grid;
   gap: 18px;
   max-width: 1500px;
+  min-width: 0;
+  width: 100%;
   margin: auto;
 }
 .sales-heading {
+  min-width: 0;
+  background: var(--rdms-surface, #fff);
+  color: var(--rdms-ink, #1f3349);
+  border: 1px solid var(--rdms-border, #d4dbe4);
+  border-radius: 10px;
+  padding: 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -55,6 +63,7 @@
 .sales-entry,
 .sales-detail,
 .sales-session {
+  min-width: 0;
   border: 1px solid var(--border, #d4dbe4);
   padding: 18px;
   border-radius: 10px;
@@ -82,7 +91,10 @@
   margin: 12px 0;
 }
 .sales-table {
-  overflow: auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
 }
 .sales-table table {
   width: 100%;

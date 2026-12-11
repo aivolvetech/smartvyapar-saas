@@ -104,6 +104,20 @@ export async function verifySalesBrowser({ baseUrl, f, stock }) {
     const response = await checked;
     assert.equal(response.status(), 201, await response.text());
     assert.equal((await stock()).physical, 66);
+    await workspace.getByRole('button', { name: 'Print preview / PDF' }).click();
+    await page.locator('.sales-print-sheet').waitFor();
+    for (const paper of ['A4', '80mm', '58mm']) {
+      await page.getByLabel('Paper').selectOption(paper);
+      const filename = paper === 'A4' ? 'm10-4-invoice-a4.pdf' : `m10-4-receipt-${paper}.pdf`;
+      await page.pdf({
+        path: path.join(screenshots, filename),
+        preferCSSPageSize: true,
+        printBackground: true
+      });
+      assert.match(await page.locator('.sales-print-sheet').innerText(), /Tax invoice/);
+      assert.match(await page.locator('.sales-print-sheet').innerText(), /INR 10\.0000/);
+    }
+    await page.getByRole('button', { name: 'Close preview' }).click();
     await workspace.getByRole('button', { name: 'Create return', exact: true }).click();
     await workspace.getByLabel('Action reason').fill('Browser acceptance return');
     await workspace.getByLabel('QA product quantity').fill('1');
@@ -131,6 +145,52 @@ export async function verifySalesBrowser({ baseUrl, f, stock }) {
       printBackground: true
     });
     await approver.getByRole('button', { name: 'Close preview' }).click();
+    const apiCall = async (endpoint, body) => {
+      const response = await fetch(`${baseUrl}/v1/tenants/${f.tenant}${endpoint}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          Cookie: f.owner.cookie,
+          Origin: 'http://127.0.0.1:5173',
+          'Content-Type': 'application/json'
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const payload = await response.json();
+      assert.ok(response.ok, `${endpoint}: ${response.status} ${JSON.stringify(payload)}`);
+      return payload;
+    };
+    const long = await apiCall('/sales/documents/INVOICE', {
+      idempotencyKey: `browser-long-${crypto.randomUUID()}`,
+      organizationId: f.organization,
+      branchId: f.branch,
+      warehouseId: f.warehouse,
+      customerId: f.customer,
+      documentDate: new Date().toISOString().slice(0, 10),
+      placeOfSupply: '27',
+      lines: Array.from({ length: 42 }, () => ({
+        productId: f.product,
+        uomId: f.uom,
+        quantity: '1'
+      }))
+    });
+    const draftLong = await apiCall(`/sales/documents/INVOICE/${long.id}`);
+    await apiCall(`/sales/documents/INVOICE/${long.id}/post`, {
+      version: draftLong.version,
+      payments: [{ method: 'CASH', amount: '420' }]
+    });
+    const postedLong = await apiCall(`/sales/documents/INVOICE/${long.id}`);
+    await nav(page, 'Sales Invoices');
+    const invoices = page.locator('.sales-workspace').filter({ visible: true });
+    await invoices.getByLabel('Sales warehouse').selectOption({ label: 'QA warehouse' });
+    await invoices.getByRole('button', { name: postedLong.number, exact: true }).click();
+    await invoices.getByRole('button', { name: 'Print preview / PDF' }).click();
+    await page.locator('.sales-print-sheet tr').nth(42).waitFor();
+    await page.pdf({
+      path: path.join(screenshots, 'm10-4-long-invoice.pdf'),
+      preferCSSPageSize: true,
+      printBackground: true
+    });
+    await page.getByRole('button', { name: 'Close preview' }).click();
     await approver.screenshot({
       path: path.join(screenshots, 'm10-4-sales-desktop.png'),
       fullPage: true
@@ -139,6 +199,17 @@ export async function verifySalesBrowser({ baseUrl, f, stock }) {
     await approver.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
     await approver.screenshot({
       path: path.join(screenshots, 'm10-4-sales-mobile.png'),
+      fullPage: true
+    });
+    await approver.getByRole('button', { name: 'Use modern workspace' }).click();
+    await approver.getByRole('button', { name: 'Dark theme' }).click();
+    await approver.screenshot({
+      path: path.join(screenshots, 'm10-4-sales-mobile-modern-dark.png'),
+      fullPage: true
+    });
+    await approver.setViewportSize({ width: 1440, height: 1000 });
+    await approver.screenshot({
+      path: path.join(screenshots, 'm10-4-sales-desktop-modern-dark.png'),
       fullPage: true
     });
     assert.deepEqual(errors, []);

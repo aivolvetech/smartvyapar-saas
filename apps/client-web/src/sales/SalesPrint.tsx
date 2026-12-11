@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SalesDocumentDetail, PosSession } from '@sv/shared-types';
-import { parseDecimalScaled } from '@sv/shared-types';
+import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 function words(n: bigint): string {
   const small = [
     'zero',
@@ -52,6 +52,26 @@ export function SalesPrint({
   const org = d.organization_snapshot,
     party = d.party_snapshot;
   const amount = parseDecimalScaled(d.total ?? '0', 2);
+  const taxFields = [
+    'taxable_amount',
+    'cgst_amount',
+    'sgst_amount',
+    'igst_amount',
+    'cess_amount'
+  ] as const;
+  const taxTotals = Object.fromEntries(
+    taxFields.map((field) => [
+      field,
+      formatScaledDecimal(
+        d.lines.reduce(
+          (sum, line) => sum + parseDecimalScaled(line.tax_snapshot?.[field] ?? '0', 4),
+          0n
+        ),
+        4,
+        2
+      )
+    ])
+  );
   const address = (a: unknown) =>
     a && typeof a === 'object'
       ? Object.values(a)
@@ -80,7 +100,7 @@ export function SalesPrint({
           unverified.
         </p>
       </div>
-      <style>{`@media print { @page { size:${size === 'A4' ? 'A4' : size + ' 200mm'}; margin:${size === 'A4' ? '8mm' : '2mm'}; } body {background:white!important;margin:0!important;} body > :not(.sales-print-overlay) {display:none!important;} .sales-print-overlay {position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:white!important;} .sales-print-sheet {position:static!important;width:100%!important;max-width:100%!important;box-sizing:border-box;padding:0!important;margin:0!important;color:#111;background:white;font-size:${size === 'A4' ? '12pt' : '8pt'};} .sales-print-sheet table {width:100%;table-layout:fixed;overflow-wrap:anywhere;} .sales-print-sheet td,.sales-print-sheet th {padding:3px;} .sales-print-toolbar {display:none;} }`}</style>
+      <style>{`@media print { @page { size:${size === 'A4' ? 'A4' : size + ' 200mm'}; margin:${size === 'A4' ? '8mm' : '2mm'}; } body {background:white!important;margin:0!important;} body > :not(.sales-print-overlay) {display:none!important;} .sales-print-overlay {position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:white!important;} .sales-print-sheet {position:static!important;width:100%!important;max-width:100%!important;box-sizing:border-box;padding:0!important;margin:0!important;color:#111;background:white;font-size:${size === 'A4' ? '12pt' : '8pt'};} .sales-print-sheet table {width:100%;table-layout:fixed;overflow-wrap:anywhere;} .sales-print-sheet td,.sales-print-sheet th {padding:3px;} .sales-print-toolbar {display:none;} .sales-print-sheet tr,.sales-thermal-item {break-inside:avoid;page-break-inside:avoid;} .sales-thermal-item {border-bottom:1px solid #bbb;padding:3px 0;display:grid;gap:2px;} }`}</style>
       <article
         className="sales-print-sheet"
         style={{
@@ -106,44 +126,53 @@ export function SalesPrint({
         <p>{address(party.billing)}</p>
         <p>Ship to: {address(party.shipping)}</p>
         <p>Place of supply: {String(d.terms_snapshot.placeOfSupply ?? '')}</p>
-        <table
-          style={{ width: '100%', fontSize: size === 'A4' ? 12 : 9, borderCollapse: 'collapse' }}
-        >
-          <thead>
-            <tr>
-              <th>Item / HSN</th>
-              <th>Qty / UOM</th>
-              <th>Rate</th>
-              <th>Discount</th>
-              <th>Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.lines.map((l) => (
-              <tr key={l.id}>
-                <td>
-                  {String(l.product_snapshot.name ?? '')}
-                  <br />
-                  {String(l.product_snapshot.hsn ?? '')}
-                </td>
-                <td>
-                  {l.quantity} {String(l.product_snapshot.uom ?? '')}
-                </td>
-                <td>{l.unit_price}</td>
-                <td>{l.unit_discount}</td>
-                <td>{l.gross_amount}</td>
+        {size === 'A4' ? (
+          <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th>Item / HSN</th>
+                <th>Qty / UOM</th>
+                <th>Rate</th>
+                <th>Discount</th>
+                <th>Total</th>
               </tr>
+            </thead>
+            <tbody>
+              {d.lines.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    {String(l.product_snapshot.name ?? '')}
+                    <br />
+                    {String(l.product_snapshot.hsn ?? '')}
+                  </td>
+                  <td>
+                    {l.quantity} {String(l.product_snapshot.uom ?? '')}
+                  </td>
+                  <td>{l.unit_price}</td>
+                  <td>{l.unit_discount}</td>
+                  <td>{l.gross_amount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="sales-thermal-items">
+            {d.lines.map((l) => (
+              <div className="sales-thermal-item" key={l.id}>
+                <strong>{String(l.product_snapshot.name ?? '')}</strong>
+                <span>HSN {String(l.product_snapshot.hsn ?? '—')}</span>
+                <span>
+                  {l.quantity} {String(l.product_snapshot.uom ?? '')} × {l.unit_price} · Discount{' '}
+                  {l.unit_discount}
+                </span>
+                <strong>{l.gross_amount}</strong>
+              </div>
             ))}
-          </tbody>
-        </table>
-        <p>
-          {d.lines
-            .map((l) =>
-              l.tax_snapshot
-                ? `Taxable ${l.tax_snapshot.taxable_amount}; CGST ${l.tax_snapshot.cgst_amount}; SGST ${l.tax_snapshot.sgst_amount}; IGST ${l.tax_snapshot.igst_amount}; Cess ${l.tax_snapshot.cess_amount}`
-                : ''
-            )
-            .join(' | ')}
+          </div>
+        )}
+        <p className="sales-tax-summary">
+          Taxable {taxTotals.taxable_amount}; CGST {taxTotals.cgst_amount}; SGST{' '}
+          {taxTotals.sgst_amount}; IGST {taxTotals.igst_amount}; Cess {taxTotals.cess_amount}
         </p>
         <h3>
           {d.currency} {d.total}
@@ -186,7 +215,7 @@ export function PosSessionPrint({
           Close preview
         </button>
       </div>
-      <style>{`@media print { @page {size:A4;margin:12mm;} body > :not(.sales-print-overlay) {display:none!important;} .sales-print-overlay {position:static!important;padding:0!important;background:white!important;overflow:visible!important;} .sales-print-toolbar {display:none;} }`}</style>
+      <style>{`@media print { @page {size:A4;margin:12mm;} body > :not(.sales-print-overlay) {display:none!important;} .sales-print-overlay {position:static!important;padding:0!important;background:white!important;overflow:visible!important;} .sales-print-toolbar {display:none;} .sales-print-sheet tr,.sales-thermal-item {break-inside:avoid;page-break-inside:avoid;} .sales-thermal-item {border-bottom:1px solid #bbb;padding:3px 0;display:grid;gap:2px;} }`}</style>
       <article
         className="sales-print-sheet"
         style={{ background: 'white', color: '#111', padding: 24, maxWidth: 760, margin: 'auto' }}
