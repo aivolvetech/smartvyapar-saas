@@ -36,8 +36,7 @@ export class FinancialEventProcessorService {
   constructor(private readonly accounting: AccountingService) {}
 
   async processPending(client: PoolClient, ctx: VerifiedTenantContext, limit = 100) {
-    let events: QueryResult<SourceEvent>;
-    try { events = await client.query<SourceEvent>(
+    const events: QueryResult<SourceEvent> = await client.query<SourceEvent>(
       `SELECT 'SALES'::text AS source,e.id,e.document_id AS "documentId",d.organization_id AS "organizationId",d.branch_id AS "branchId",d.financial_year_id AS "financialYearId",d.customer_id AS "partyId",
               d.document_date::text AS "eventDate",e.event_type AS "eventType",e.currency,e.receivable_delta::text AS receivable,
               e.revenue_delta::text AS revenue,e.output_tax_delta::text AS tax,e.inventory_value_delta::text AS inventory,
@@ -52,7 +51,7 @@ export class FinancialEventProcessorService {
        WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id)
        ORDER BY "eventDate",id LIMIT $2`,
       [ctx.tenantId, Math.min(Math.max(limit, 1), 500)]
-    ); } catch (error) { throw error; }
+    );
     const results: Array<{ sourceEventId: string; status: string; journalId?: string }> = [];
     for (const event of events.rows) {
       try {
