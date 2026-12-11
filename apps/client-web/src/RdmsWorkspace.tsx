@@ -34,6 +34,7 @@ import {
   UniversalSearchModal,
   type UniversalSearchTarget
 } from './workspace/UniversalSearchModal.js';
+import { AccountingWorkspace } from './accounting/AccountingWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -1712,6 +1713,13 @@ export function RdmsWorkspace({
                               ? 'DEBIT_NOTE'
                               : 'ORDER'
                     }
+                  />
+                ) : ['customer-ledger', 'supplier-ledger', 'banking', 'payments', 'receipts', 'outstanding'].includes(tab.route) ? (
+                  <AccountingWorkspace
+                    api={api}
+                    tenantId={tenantId}
+                    organizations={orgs}
+                    onMessage={onMessage}
                   />
                 ) : tab.route === 'stock-overview' ? (
                   <InventoryOverviewPanel
