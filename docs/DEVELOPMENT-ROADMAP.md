@@ -7,7 +7,8 @@ M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse
 - M01–M10.2: existing foundation, security, customization, automation, workspace, masters and inventory preserved.
 - M10.3: Purchase Management merged at `9da45e16f28559203fc74696af178ad29e5faf15`.
 - M10.4: Sales/POS implementation and local verification; see the implementation report for supported operations, delivery status and limitations.
-- M10.5: accounting foundation checkpoint delivered on `feature/m10-5-accounting-banking`; source-event posting and trial balance are implemented, while provider banking, ageing, settlement allocation and statutory compliance remain gated follow-up work.
+- M10.5: accounting foundation merged into the foundation branch.
+- M10.5.1: accounting integrity completion on `feature/m10-5-1-accounting-completion`; source-event rules, ledgers, vouchers, allocations, banking controls, reports and period actions are implemented, with browser/PDF/provider/statutory verification still gated.
 - Later: authorized payment integrations and independently verified statutory GST/e-invoice/e-way workflows.
 
 ## Original milestone plan (historical, superseded by engineering memory)

@@ -3294,6 +3294,16 @@ export function createApiClient(config: ApiClientConfig) {
     processAccountingEvents: (tenantId: string, limit = 100) =>
       request<{ processed: number; results: Array<{ sourceEventId: string; status: string; journalId?: string }> }>(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/events/process`, 'POST', { limit }
-      )
+      ),
+    accountingProfitAndLoss: (tenantId: string, bookId: string, periodId?: string) =>
+      request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/reports/profit-and-loss?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`),
+    accountingBalanceSheet: (tenantId: string, bookId: string, periodId?: string) =>
+      request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/reports/balance-sheet?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`),
+    accountingCustomerLedger: (tenantId: string, bookId: string, partyId: string) =>
+      request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/ledgers/customer?bookId=${encodeURIComponent(bookId)}&partyId=${encodeURIComponent(partyId)}`),
+    accountingSupplierLedger: (tenantId: string, bookId: string, partyId: string) =>
+      request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/ledgers/supplier?bookId=${encodeURIComponent(bookId)}&partyId=${encodeURIComponent(partyId)}`),
+    accountingBankAccounts: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/banks?bookId=${encodeURIComponent(bookId)}`)
   };
 }

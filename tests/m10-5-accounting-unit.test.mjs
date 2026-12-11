@@ -7,7 +7,7 @@ import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 test('M10.5 accounting migration is additive and ordered after M10.4', () => {
   const migrations = listOrderedMigrations();
   const names = migrations.map((migration) => migration.file);
-  assert.equal(names.at(-1), '038_m10_5_accounting_rls.sql');
+  assert.equal(names.at(-1), '039_m10_5_1_integrity_foundations.sql');
   assert.equal(names.filter((name) => name.startsWith('035_')).length, 1);
   assert.equal(names.filter((name) => name.startsWith('036_')).length, 1);
   assert.match(fs.readFileSync('packages/database/migrations/035_m10_5_accounting_core.sql', 'utf8'), /FORCE ROW LEVEL SECURITY/);
