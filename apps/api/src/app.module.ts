@@ -40,6 +40,8 @@ import { PurchasePostingService } from './purchase/purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase/purchase-receipt.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
+import { AccountingController } from './accounting/accounting.controller.js';
+import { AccountingService } from './accounting/accounting.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -70,6 +72,7 @@ export const APP_ENV = 'APP_ENV';
     InventoryController,
     PurchaseController,
     SalesController,
+    AccountingController,
     WorkspaceController
   ],
   providers: [
@@ -108,6 +111,7 @@ export const APP_ENV = 'APP_ENV';
     SalesSettlementService,
     PurchaseReceiptService,
     PurchasePostingService,
+    AccountingService,
     WorkspaceService
   ]
 })
