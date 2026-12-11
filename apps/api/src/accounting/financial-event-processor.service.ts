@@ -1,6 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { parseDecimalScaled } from '@sv/shared-types';
+import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
 import { AccountingService } from './accounting.service.js';
 
@@ -26,7 +26,7 @@ type SourceEvent = {
 };
 
 const scaled = (value: string | undefined): bigint => parseDecimalScaled(value ?? '0', 4);
-const text = (value: bigint): string => (Number(value) / 10_000).toFixed(4);
+const text = (value: bigint): string => formatScaledDecimal(value, 4, 4);
 
 @Injectable()
 export class FinancialEventProcessorService {
