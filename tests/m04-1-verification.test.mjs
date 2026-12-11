@@ -7,7 +7,7 @@ import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 import { BetterAuthIdentityProvider } from '../apps/api/dist/auth/better-auth-identity.provider.js';
 import { canPlatformAdmin, canTenantAdmin } from '../packages/authorization/dist/index.js';
 
-test('listOrderedMigrations returns 000..031 in strict order with no duplicates', () => {
+test('listOrderedMigrations returns 000..034 in strict order with no duplicates', () => {
   const migrations = listOrderedMigrations();
   const prefixes = migrations.map((m) => m.prefix);
   assert.deepEqual(prefixes, [
@@ -42,7 +42,10 @@ test('listOrderedMigrations returns 000..031 in strict order with no duplicates'
     '028',
     '029',
     '030',
-    '031'
+    '031',
+    '032',
+    '033',
+    '034'
   ]);
 });
 
@@ -154,7 +157,9 @@ test('BetterAuthIdentityProvider does NOT treat user.twoFactorEnabled as session
         { status: 200 }
       );
 
-    const verifiedIdentity = await provider.verifyCookieHeader('better-auth.session_token=verified');
+    const verifiedIdentity = await provider.verifyCookieHeader(
+      'better-auth.session_token=verified'
+    );
     assert.equal(verifiedIdentity.aal, 'aal2');
     assert.equal(canPlatformAdmin(verifiedIdentity, { userId, active: true }), true);
     assert.equal(

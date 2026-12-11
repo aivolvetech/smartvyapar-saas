@@ -1,10 +1,14 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 10.3 — Purchase Management (`v0.1.0`)
-- **Date**: 2026-12-10
+- **Milestone**: 10.4 — Sales, GST Billing & POS (`v0.1.0`)
+- **Date**: 2026-12-11
 
-## Implemented Functionality (M01 – M10.3)
+## Implemented Functionality (M01 – M10.4)
+- **M10.4 Sales, GST Billing & POS (`032`–`034`)**: Relational orders, quotations, delivery, invoices, returns and credit notes; shared pricing/GST snapshots; M08 approvals; reservation/partial fulfilment and single stock deduction; original-cost returns; partial credit allocation/reversal; register/session cash declarations; responsive sales/POS portal and browser print/PDF. M07 extensions/FLS and M09 dashboard/search/navigation are integrated.
+  - Added current scope checks on purchase replay and preserved fractional session-revocation timestamps discovered in regression. Generic standard-object shadow writes are blocked.
+  - Verification: 90 unit and 25 live tests passed on disposable local PostgreSQL 18 (no Neon claim). Browser purchase→POS→return/PDF evidence and final gate details are in `M10.4-IMPLEMENTATION-REPORT.md`. Prisma WASM schema validation passed; normal CLI download was blocked by network HTTP 403.
+  - Limits: domestic INR stock goods; manual unverified payment references; operational receivable events only. No statutory filing, e-invoice/e-way, authoritative ledger or M10.5 implementation. Serial-specific reservation and automatic quotation conversion are not enabled.
 - **M10.3 Purchase Management (`027`–`031`)**:
   - Relational purchase orders, goods receipts, invoices, purchase returns and buyer debit notes. Composite tenant references and forced RLS protect financial snapshots, matches and immutable events.
   - M08 approval for purchase orders, atomic goods receipt and direct purchase stock posting, configurable two-way and three-way matching, invoice drafts, bounded returns and controlled reversal.

@@ -5,10 +5,7 @@ import {
   Injectable,
   NotFoundException
 } from '@nestjs/common';
-import {
-  evaluateRuleExpressionAst,
-  validateAndNormalizeFieldValue
-} from '@sv/authorization';
+import { evaluateRuleExpressionAst, validateAndNormalizeFieldValue } from '@sv/authorization';
 import type {
   CustomFieldDto,
   CustomObjectDto,
@@ -26,7 +23,12 @@ import type { PoolClient } from 'pg';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
 
 const apiNameRegex = /^[a-z][a-z0-9_]{1,48}$/;
-export const STANDARD_SYSTEM_FIELDS = new Set(['name', 'record_number', 'created_at', 'updated_at']);
+export const STANDARD_SYSTEM_FIELDS = new Set([
+  'name',
+  'record_number',
+  'created_at',
+  'updated_at'
+]);
 
 export interface ResolvedObjectRuntime {
   object: CustomObjectDto;
@@ -38,7 +40,10 @@ export interface ResolvedObjectRuntime {
   };
   profileId: string | null;
   allFields: Array<CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
-  readableFieldMap: Map<string, CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
+  readableFieldMap: Map<
+    string,
+    CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }
+  >;
   allFieldMap: Map<string, CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
   recordTypes: RecordTypeDto[];
   layouts: PageLayoutDto[];
@@ -75,7 +80,10 @@ function formatAutoNumber(format: string, seq: number): string {
 
 export function stripForbiddenFields(
   dataJson: Record<string, unknown>,
-  readableFieldMap: ReadonlyMap<string, CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>
+  readableFieldMap: ReadonlyMap<
+    string,
+    CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }
+  >
 ): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(dataJson ?? {})) {
@@ -197,7 +205,9 @@ export class DynamicRecordsService {
     });
 
     const allFieldMap = new Map(allFields.map((f) => [f.api_name, f]));
-    const readableFieldMap = new Map(allFields.filter((f) => f.effectiveRead).map((f) => [f.api_name, f]));
+    const readableFieldMap = new Map(
+      allFields.filter((f) => f.effectiveRead).map((f) => [f.api_name, f])
+    );
 
     const allRecordTypes = (
       await client.query<RecordTypeDto>(
@@ -288,7 +298,9 @@ export class DynamicRecordsService {
       throw new BadRequestException(`Unknown field: ${fieldName}`);
     }
     if (!existing.effectiveRead) {
-      throw new ForbiddenException(`Field-level security denies read/filter access to ${fieldName}`);
+      throw new ForbiddenException(
+        `Field-level security denies read/filter access to ${fieldName}`
+      );
     }
   }
 
@@ -299,14 +311,20 @@ export class DynamicRecordsService {
    */
   assertRecordScope(
     ctx: VerifiedTenantContext,
-    record: { organization_id: string | null; branch_id: string | null; warehouse_id: string | null }
+    record: {
+      organization_id: string | null;
+      branch_id: string | null;
+      warehouse_id: string | null;
+    }
   ): void {
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') {
       return;
     }
     if (ctx.allowedOrganizations.length > 0) {
       if (!record.organization_id || !ctx.allowedOrganizations.includes(record.organization_id)) {
-        throw new ForbiddenException('Record belongs to an unassigned or different organization scope');
+        throw new ForbiddenException(
+          'Record belongs to an unassigned or different organization scope'
+        );
       }
     }
     if (ctx.allowedBranches.length > 0) {
@@ -316,7 +334,9 @@ export class DynamicRecordsService {
     }
     if (ctx.allowedWarehouses.length > 0) {
       if (!record.warehouse_id || !ctx.allowedWarehouses.includes(record.warehouse_id)) {
-        throw new ForbiddenException('Record belongs to an unassigned or different warehouse scope');
+        throw new ForbiddenException(
+          'Record belongs to an unassigned or different warehouse scope'
+        );
       }
     }
   }
@@ -417,7 +437,10 @@ export class DynamicRecordsService {
       if (!field) {
         throw new BadRequestException(`Unknown field in payload: ${key}`);
       }
-      if (!field.effectiveEdit && !(systemBypassFls && field.field_type !== 'AUTO_NUMBER' && !field.read_only)) {
+      if (
+        !field.effectiveEdit &&
+        !(systemBypassFls && field.field_type !== 'AUTO_NUMBER' && !field.read_only)
+      ) {
         throw new ForbiddenException(`Field ${key} is read-only or denied by field-level security`);
       }
     }
@@ -445,7 +468,8 @@ export class DynamicRecordsService {
 
     for (const field of runtime.allFields) {
       const rawVal = merged[field.api_name];
-      const skipEditValidation = !isCreate && !Object.prototype.hasOwnProperty.call(suppliedData, field.api_name);
+      const skipEditValidation =
+        !isCreate && !Object.prototype.hasOwnProperty.call(suppliedData, field.api_name);
 
       if (field.required && field.effectiveRead && !skipEditValidation) {
         const isBlank =
@@ -454,7 +478,9 @@ export class DynamicRecordsService {
           (typeof rawVal === 'string' && rawVal.trim().length === 0) ||
           (Array.isArray(rawVal) && rawVal.length === 0);
         if (isBlank && (field.effectiveEdit || isCreate)) {
-          throw new BadRequestException(`Required field missing: ${field.label} (${field.api_name})`);
+          throw new BadRequestException(
+            `Required field missing: ${field.label} (${field.api_name})`
+          );
         }
       }
 
@@ -481,7 +507,9 @@ export class DynamicRecordsService {
 
         if (field.field_type === 'LOOKUP' && typeof result.normalizedValue === 'string') {
           if (!field.lookup_object_id) {
-            throw new BadRequestException(`Lookup field ${field.api_name} has no target object configured`);
+            throw new BadRequestException(
+              `Lookup field ${field.api_name} has no target object configured`
+            );
           }
           const targetRec = (
             await client.query<{
@@ -504,12 +532,22 @@ export class DynamicRecordsService {
         }
 
         if (field.unique_enforced && result.normalizedUniqueKey) {
-          uniqueKeys.push({ fieldApiName: field.api_name, normalizedValue: result.normalizedUniqueKey });
+          uniqueKeys.push({
+            fieldApiName: field.api_name,
+            normalizedValue: result.normalizedUniqueKey
+          });
         }
       } else if (field.unique_enforced) {
-        const recheck = validateAndNormalizeFieldValue(field, normalizedData[field.api_name], picklistOverride);
+        const recheck = validateAndNormalizeFieldValue(
+          field,
+          normalizedData[field.api_name],
+          picklistOverride
+        );
         if (recheck.valid && recheck.normalizedUniqueKey) {
-          uniqueKeys.push({ fieldApiName: field.api_name, normalizedValue: recheck.normalizedUniqueKey });
+          uniqueKeys.push({
+            fieldApiName: field.api_name,
+            normalizedValue: recheck.normalizedUniqueKey
+          });
         }
       }
     }
@@ -517,7 +555,10 @@ export class DynamicRecordsService {
     return { normalizedData, uniqueKeys };
   }
 
-  private evaluateValidationRulesOrThrow(rules: ValidationRuleDto[], dataContext: Record<string, unknown>): void {
+  private evaluateValidationRulesOrThrow(
+    rules: ValidationRuleDto[],
+    dataContext: Record<string, unknown>
+  ): void {
     for (const rule of rules) {
       if (!rule.active) continue;
       if (evaluateRuleExpressionAst(rule.expression_json, dataContext)) {
@@ -567,11 +608,19 @@ export class DynamicRecordsService {
       case 'GTE':
       case 'LTE': {
         const sqlOp =
-          filter.operator === 'GT' ? '>' : filter.operator === 'LT' ? '<' : filter.operator === 'GTE' ? '>=' : '<=';
+          filter.operator === 'GT'
+            ? '>'
+            : filter.operator === 'LT'
+              ? '<'
+              : filter.operator === 'GTE'
+                ? '>='
+                : '<=';
         if (isNumeric) {
           const num = Number(filter.value);
           if (!Number.isFinite(num)) {
-            throw new BadRequestException(`Numeric filter value required for field ${filter.field}`);
+            throw new BadRequestException(
+              `Numeric filter value required for field ${filter.field}`
+            );
           }
           params.push(num);
           return `(CASE WHEN (${expr}) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (${expr})::numeric ELSE NULL END) ${sqlOp} $${params.length}`;
@@ -661,14 +710,20 @@ export class DynamicRecordsService {
       const viewFilters = Array.isArray(view.filters_json) ? view.filters_json : [];
       if (viewFilters.length > 0) {
         const joiner = view.filter_logic === 'OR' ? ' OR ' : ' AND ';
-        const parts = viewFilters.map((vf) => this.buildSqlFilterCondition(vf, whereParams, runtime));
+        const parts = viewFilters.map((vf) =>
+          this.buildSqlFilterCondition(vf, whereParams, runtime)
+        );
         whereClauses.push(`(${parts.join(joiner)})`);
       }
     }
 
     if (opts.filterField) {
       const cond = this.buildSqlFilterCondition(
-        { field: opts.filterField, operator: opts.filterOp ?? 'EQUALS', value: opts.filterValue ?? '' },
+        {
+          field: opts.filterField,
+          operator: opts.filterOp ?? 'EQUALS',
+          value: opts.filterValue ?? ''
+        },
         whereParams,
         runtime
       );
@@ -678,10 +733,15 @@ export class DynamicRecordsService {
     if (opts.search && opts.search.trim().length > 0) {
       whereParams.push(`%${opts.search.trim()}%`);
       const sIdx = whereParams.length;
-      const readableTextOrParts = ['r.name ILIKE $' + sIdx, `COALESCE(r.record_number, '') ILIKE $${sIdx}`];
+      const readableTextOrParts = [
+        'r.name ILIKE $' + sIdx,
+        `COALESCE(r.record_number, '') ILIKE $${sIdx}`
+      ];
       for (const f of runtime.readableFieldMap.values()) {
         whereParams.push(f.api_name);
-        readableTextOrParts.push(`COALESCE(r.data_json ->> $${whereParams.length}, '') ILIKE $${sIdx}`);
+        readableTextOrParts.push(
+          `COALESCE(r.data_json ->> $${whereParams.length}, '') ILIKE $${sIdx}`
+        );
       }
       whereClauses.push(`(${readableTextOrParts.join(' OR ')})`);
     }
@@ -781,7 +841,12 @@ export class DynamicRecordsService {
     const safeHistory = historyRows.map((h) => {
       const cleanChanges: Record<string, { before?: unknown; after?: unknown }> = {};
       for (const [k, v] of Object.entries(h.changes_json ?? {})) {
-        if (STANDARD_SYSTEM_FIELDS.has(k) || runtime.readableFieldMap.has(k) || k === 'record_type_id' || k === 'owner_user_id') {
+        if (
+          STANDARD_SYSTEM_FIELDS.has(k) ||
+          runtime.readableFieldMap.has(k) ||
+          k === 'record_type_id' ||
+          k === 'owner_user_id'
+        ) {
           cleanChanges[k] = v;
         }
       }
@@ -814,6 +879,8 @@ export class DynamicRecordsService {
     automationContext?: { depth?: number; correlationId?: string }
   ): Promise<DynamicRecordDto> {
     const runtime = await this.resolveRuntime(client, tenantId, objectApiName, ctx);
+    if (runtime.object.is_standard)
+      throw new ForbiddenException('Standard records must use their domain workflow');
     if (!runtime.permissions.canCreate) {
       throw new ForbiddenException(`Create permission denied on ${objectApiName}`);
     }
@@ -833,7 +900,9 @@ export class DynamicRecordsService {
         )
       ).rowCount;
       if (!activeMember) {
-        throw new BadRequestException('Assigned record owner must be an active member of the tenant');
+        throw new BadRequestException(
+          'Assigned record owner must be an active member of the tenant'
+        );
       }
     }
 
@@ -946,7 +1015,9 @@ export class DynamicRecordsService {
         );
       } catch (err: unknown) {
         if ((err as { code?: string })?.code === '23505') {
-          throw new ConflictException(`Duplicate value violates unique constraint on field ${uk.fieldApiName}`);
+          throw new ConflictException(
+            `Duplicate value violates unique constraint on field ${uk.fieldApiName}`
+          );
         }
         throw err;
       }
@@ -968,7 +1039,13 @@ export class DynamicRecordsService {
     await client.query(
       `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
        VALUES ($1,$2,'DYNAMIC_RECORD_CREATED',$3,$4,$5::jsonb)`,
-      [tenantId, ctx.userId, `dynamic:${objectApiName}`, inserted.id, JSON.stringify({ record_number: recordNumber })]
+      [
+        tenantId,
+        ctx.userId,
+        `dynamic:${objectApiName}`,
+        inserted.id,
+        JSON.stringify({ record_number: recordNumber })
+      ]
     );
 
     if (this.mutationHook?.onRecordCommitted) {
@@ -1011,6 +1088,8 @@ export class DynamicRecordsService {
     options?: { bypassApprovalLock?: boolean; depth?: number; correlationId?: string }
   ): Promise<DynamicRecordDto> {
     const runtime = await this.resolveRuntime(client, tenantId, objectApiName, ctx);
+    if (runtime.object.is_standard)
+      throw new ForbiddenException('Standard records must use their domain workflow');
     if (!runtime.permissions.canUpdate) {
       throw new ForbiddenException(`Update permission denied on ${objectApiName}`);
     }
@@ -1029,7 +1108,9 @@ export class DynamicRecordsService {
     if (!existing) throw new NotFoundException('Dynamic record not found');
     this.assertRecordScope(ctx, existing);
     if (existing.archived) {
-      throw new BadRequestException('Archived records cannot be modified; restore the record first');
+      throw new BadRequestException(
+        'Archived records cannot be modified; restore the record first'
+      );
     }
     if (!options?.bypassApprovalLock && existing.approval_locked) {
       throw new ConflictException('Record is locked while an approval request is pending');
@@ -1042,7 +1123,8 @@ export class DynamicRecordsService {
     }
 
     const resolvedScope = await this.validateAndResolveScopeRefs(client, tenantId, ctx, {
-      organizationId: data.organizationId === undefined ? existing.organization_id : data.organizationId,
+      organizationId:
+        data.organizationId === undefined ? existing.organization_id : data.organizationId,
       branchId: data.branchId === undefined ? existing.branch_id : data.branchId,
       warehouseId: data.warehouseId === undefined ? existing.warehouse_id : data.warehouseId
     });
@@ -1061,7 +1143,8 @@ export class DynamicRecordsService {
     }
 
     let chosenRt: RecordTypeDto | null = null;
-    const targetRtId = data.recordTypeId === undefined ? existing.record_type_id : data.recordTypeId;
+    const targetRtId =
+      data.recordTypeId === undefined ? existing.record_type_id : data.recordTypeId;
     if (targetRtId) {
       const rawRt = (
         await client.query<RecordTypeDto>(
@@ -1074,7 +1157,10 @@ export class DynamicRecordsService {
       if (!rawRt || !rawRt.active) {
         throw new BadRequestException('Target record type is invalid or inactive');
       }
-      if (data.recordTypeId !== undefined && !runtime.recordTypes.some((rt) => rt.id === rawRt.id)) {
+      if (
+        data.recordTypeId !== undefined &&
+        !runtime.recordTypes.some((rt) => rt.id === rawRt.id)
+      ) {
         throw new ForbiddenException('Record type is not permitted for your profile');
       }
       chosenRt = rawRt;
@@ -1099,10 +1185,10 @@ export class DynamicRecordsService {
       record_number: existing.record_number
     });
 
-    await client.query(`DELETE FROM sv_data.dynamic_record_unique_index WHERE tenant_id = $1 AND record_id = $2`, [
-      tenantId,
-      existing.id
-    ]);
+    await client.query(
+      `DELETE FROM sv_data.dynamic_record_unique_index WHERE tenant_id = $1 AND record_id = $2`,
+      [tenantId, existing.id]
+    );
     for (const uk of uniqueKeys) {
       try {
         await client.query(
@@ -1113,7 +1199,9 @@ export class DynamicRecordsService {
         );
       } catch (err: unknown) {
         if ((err as { code?: string })?.code === '23505') {
-          throw new ConflictException(`Duplicate value violates unique constraint on field ${uk.fieldApiName}`);
+          throw new ConflictException(
+            `Duplicate value violates unique constraint on field ${uk.fieldApiName}`
+          );
         }
         throw err;
       }
@@ -1181,7 +1269,13 @@ export class DynamicRecordsService {
     await client.query(
       `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
        VALUES ($1,$2,'DYNAMIC_RECORD_UPDATED',$3,$4,$5::jsonb)`,
-      [tenantId, ctx.userId, `dynamic:${objectApiName}`, existing.id, JSON.stringify({ version: updated.version })]
+      [
+        tenantId,
+        ctx.userId,
+        `dynamic:${objectApiName}`,
+        existing.id,
+        JSON.stringify({ version: updated.version })
+      ]
     );
 
     if (this.mutationHook?.onRecordCommitted) {
@@ -1191,7 +1285,11 @@ export class DynamicRecordsService {
         object: runtime.object,
         record: updated,
         actorUserId: ctx.userId,
-        beforeData: { ...(existing.data_json ?? {}), name: existing.name, record_number: existing.record_number },
+        beforeData: {
+          ...(existing.data_json ?? {}),
+          name: existing.name,
+          record_number: existing.record_number
+        },
         afterData: { ...normalizedData, name: nextName, record_number: updated.record_number },
         changedFields: Object.keys(changes),
         depth: options?.depth ?? 0,
@@ -1234,10 +1332,10 @@ export class DynamicRecordsService {
       throw new ConflictException('Record is locked while an approval request is pending');
     }
 
-    await client.query(`DELETE FROM sv_data.dynamic_record_unique_index WHERE tenant_id = $1 AND record_id = $2`, [
-      tenantId,
-      existing.id
-    ]);
+    await client.query(
+      `DELETE FROM sv_data.dynamic_record_unique_index WHERE tenant_id = $1 AND record_id = $2`,
+      [tenantId, existing.id]
+    );
 
     const updated = (
       await client.query<DynamicRecordDto>(
@@ -1253,7 +1351,13 @@ export class DynamicRecordsService {
     await client.query(
       `INSERT INTO sv_data.dynamic_record_history (tenant_id, object_id, record_id, action, actor_user_id, changes_json)
        VALUES ($1,$2,$3,'ARCHIVED',$4,$5::jsonb)`,
-      [tenantId, runtime.object.id, existing.id, ctx.userId, JSON.stringify({ archived: { before: false, after: true } })]
+      [
+        tenantId,
+        runtime.object.id,
+        existing.id,
+        ctx.userId,
+        JSON.stringify({ archived: { before: false, after: true } })
+      ]
     );
 
     if (this.mutationHook?.onRecordCommitted) {
@@ -1319,7 +1423,9 @@ export class DynamicRecordsService {
           );
         } catch (err: unknown) {
           if ((err as { code?: string })?.code === '23505') {
-            throw new ConflictException(`Cannot restore: duplicate unique value on ${field.api_name}`);
+            throw new ConflictException(
+              `Cannot restore: duplicate unique value on ${field.api_name}`
+            );
           }
           throw err;
         }
@@ -1340,7 +1446,13 @@ export class DynamicRecordsService {
     await client.query(
       `INSERT INTO sv_data.dynamic_record_history (tenant_id, object_id, record_id, action, actor_user_id, changes_json)
        VALUES ($1,$2,$3,'RESTORED',$4,$5::jsonb)`,
-      [tenantId, runtime.object.id, existing.id, ctx.userId, JSON.stringify({ archived: { before: true, after: false } })]
+      [
+        tenantId,
+        runtime.object.id,
+        existing.id,
+        ctx.userId,
+        JSON.stringify({ archived: { before: true, after: false } })
+      ]
     );
 
     return {

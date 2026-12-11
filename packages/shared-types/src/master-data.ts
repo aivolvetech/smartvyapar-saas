@@ -20,6 +20,12 @@ export type StandardMasterObjectApiName =
   | 'inventory_transaction'
   | 'stock_transfer'
   | 'physical_stock_count'
+  | 'sales_order'
+  | 'sales_quotation'
+  | 'sales_delivery'
+  | 'sales_invoice'
+  | 'sales_return'
+  | 'sales_credit_note'
   | 'purchase_order'
   | 'goods_receipt'
   | 'purchase_invoice'
@@ -434,7 +440,12 @@ function pow10(n: number): bigint {
 }
 
 export function parseExactDecimalStrict(value: string | number, maxScale = 6): bigint {
-  const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toString() : '') : String(value ?? '').trim();
+  const raw =
+    typeof value === 'number'
+      ? Number.isFinite(value)
+        ? value.toString()
+        : ''
+      : String(value ?? '').trim();
   if (!DECIMAL_INPUT_RE.test(raw)) {
     throw new Error(`Invalid exact decimal value: ${String(value)}`);
   }
@@ -443,7 +454,9 @@ export function parseExactDecimalStrict(value: string | number, maxScale = 6): b
   const [intPart = '0', fracPart = ''] = unsigned.split('.');
   const trimmedFrac = fracPart.replace(/0+$/, '');
   if (trimmedFrac.length > maxScale) {
-    throw new Error(`Decimal precision (${trimmedFrac.length}) exceeds maximum supported scale (${maxScale})`);
+    throw new Error(
+      `Decimal precision (${trimmedFrac.length}) exceeds maximum supported scale (${maxScale})`
+    );
   }
   const paddedFrac = (fracPart + '0'.repeat(maxScale)).slice(0, maxScale);
   const scaled = BigInt(intPart) * pow10(maxScale) + BigInt(paddedFrac || '0');
@@ -456,7 +469,12 @@ export function assertQuantityMatchesUomPrecision(
   decimalPlaces: number,
   uomLabel?: string
 ): void {
-  const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toString() : '') : String(value ?? '').trim();
+  const raw =
+    typeof value === 'number'
+      ? Number.isFinite(value)
+        ? value.toString()
+        : ''
+      : String(value ?? '').trim();
   if (!DECIMAL_INPUT_RE.test(raw)) {
     throw new Error(`Invalid quantity value: ${String(value)}`);
   }
@@ -466,7 +484,9 @@ export function assertQuantityMatchesUomPrecision(
   const allowedDecimals = decimalAllowed ? Math.min(Math.max(Math.trunc(decimalPlaces), 0), 6) : 0;
   const targetDesc = uomLabel ? ` for UOM ${uomLabel}` : '';
   if (!decimalAllowed && nonZeroDecimals > 0) {
-    throw new Error(`Fractional quantity (${raw}) is not permitted${targetDesc} (integer-only UOM)`);
+    throw new Error(
+      `Fractional quantity (${raw}) is not permitted${targetDesc} (integer-only UOM)`
+    );
   }
   if (nonZeroDecimals > allowedDecimals) {
     throw new Error(
@@ -475,7 +495,11 @@ export function assertQuantityMatchesUomPrecision(
   }
 }
 
-export function formatExactScaledMinimum(scaled: bigint, inputScale: number, minOutputScale = 3): string {
+export function formatExactScaledMinimum(
+  scaled: bigint,
+  inputScale: number,
+  minOutputScale = 3
+): string {
   let outScale = inputScale;
   while (outScale > minOutputScale && scaled % pow10(inputScale - outScale + 1) === 0n) {
     outScale -= 1;
@@ -490,7 +514,12 @@ export function formatExactScaledMinimum(scaled: bigint, inputScale: number, min
  * Never uses binary IEEE-754 floating-point arithmetic for calculations.
  */
 export function parseDecimalScaled(value: string | number, scale = 6): bigint {
-  const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toString() : '') : String(value ?? '').trim();
+  const raw =
+    typeof value === 'number'
+      ? Number.isFinite(value)
+        ? value.toString()
+        : ''
+      : String(value ?? '').trim();
   if (!DECIMAL_INPUT_RE.test(raw)) {
     throw new Error(`Invalid exact decimal value: ${String(value)}`);
   }
@@ -696,7 +725,10 @@ export function calculateGstTaxBreakdown(params: {
   const cessRes = calcComp(cessPct4);
 
   let totalTaxScaled4 =
-    cgstRes.roundedScaled4 + sgstRes.roundedScaled4 + igstRes.roundedScaled4 + cessRes.roundedScaled4;
+    cgstRes.roundedScaled4 +
+    sgstRes.roundedScaled4 +
+    igstRes.roundedScaled4 +
+    cessRes.roundedScaled4;
   let grossScaled4 = taxableOut.roundedScaled4 + totalTaxScaled4;
 
   // Reconcile 1-unit rounding penny diff for tax-inclusive billing when gross was fixed beforehand
@@ -716,7 +748,10 @@ export function calculateGstTaxBreakdown(params: {
       };
     }
     totalTaxScaled4 =
-      cgstRes.roundedScaled4 + sgstRes.roundedScaled4 + igstRes.roundedScaled4 + cessRes.roundedScaled4;
+      cgstRes.roundedScaled4 +
+      sgstRes.roundedScaled4 +
+      igstRes.roundedScaled4 +
+      cessRes.roundedScaled4;
     grossScaled4 = taxableOut.roundedScaled4 + totalTaxScaled4;
   }
 
@@ -804,16 +839,56 @@ export function convertUomQuantityExact(params: {
 }
 
 const VALID_GST_STATE_CODES = new Set([
-  '01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18',
-  '19','20','21','22','23','24','25','26','27','28','29','30','31','32','33','34','35','36',
-  '37','38','97','99'
+  '01',
+  '02',
+  '03',
+  '04',
+  '05',
+  '06',
+  '07',
+  '08',
+  '09',
+  '10',
+  '11',
+  '12',
+  '13',
+  '14',
+  '15',
+  '16',
+  '17',
+  '18',
+  '19',
+  '20',
+  '21',
+  '22',
+  '23',
+  '24',
+  '25',
+  '26',
+  '27',
+  '28',
+  '29',
+  '30',
+  '31',
+  '32',
+  '33',
+  '34',
+  '35',
+  '36',
+  '37',
+  '38',
+  '97',
+  '99'
 ]);
 
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
 const HSN_SAC_REGEX = /^[0-9]{4}([0-9]{2}([0-9]{2})?)?$/;
 
-export function validateIndianGstinAndPan(gstin?: string | null, pan?: string | null): {
+export function validateIndianGstinAndPan(
+  gstin?: string | null,
+  pan?: string | null
+): {
   valid: boolean;
   error?: string;
   normalizedGstin: string | null;
@@ -824,14 +899,29 @@ export function validateIndianGstinAndPan(gstin?: string | null, pan?: string | 
 
   if (g) {
     if (!GSTIN_REGEX.test(g) || !VALID_GST_STATE_CODES.has(g.slice(0, 2))) {
-      return { valid: false, error: 'Invalid 15-character Indian GSTIN or state code', normalizedGstin: g, normalizedPan: p };
+      return {
+        valid: false,
+        error: 'Invalid 15-character Indian GSTIN or state code',
+        normalizedGstin: g,
+        normalizedPan: p
+      };
     }
   }
   if (p && !PAN_REGEX.test(p)) {
-    return { valid: false, error: 'Invalid 10-character Indian PAN format', normalizedGstin: g, normalizedPan: p };
+    return {
+      valid: false,
+      error: 'Invalid 10-character Indian PAN format',
+      normalizedGstin: g,
+      normalizedPan: p
+    };
   }
   if (g && p && g.slice(2, 12) !== p) {
-    return { valid: false, error: 'PAN does not match digits 3-12 of supplied GSTIN', normalizedGstin: g, normalizedPan: p };
+    return {
+      valid: false,
+      error: 'PAN does not match digits 3-12 of supplied GSTIN',
+      normalizedGstin: g,
+      normalizedPan: p
+    };
   }
   return { valid: true, normalizedGstin: g, normalizedPan: p };
 }
@@ -868,9 +958,14 @@ export function maskSensitiveBankAccount(accountNumber?: string | null): string 
   return `${'*'.repeat(Math.max(4, trimmed.length - 4))}${trimmed.slice(-4)}`;
 }
 
-const RASTER_DATA_URI_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]{16,350000}$/i;
+const RASTER_DATA_URI_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]{16,350000}$/i;
 
-export function validateSafeImageUrl(value?: string | null): { valid: boolean; sanitized: string | null; error?: string } {
+export function validateSafeImageUrl(value?: string | null): {
+  valid: boolean;
+  sanitized: string | null;
+  error?: string;
+} {
   if (value === undefined || value === null || value.trim() === '') {
     return { valid: true, sanitized: null };
   }
@@ -883,9 +978,15 @@ export function validateSafeImageUrl(value?: string | null): { valid: boolean; s
   }
   try {
     const parsed = new URL(trimmed);
-    const isHttpLocal = parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+    const isHttpLocal =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
     if (parsed.protocol !== 'https:' && !isHttpLocal) {
-      return { valid: false, error: 'Product image URL must use HTTPS or safe raster data URI', sanitized: null };
+      return {
+        valid: false,
+        error: 'Product image URL must use HTTPS or safe raster data URI',
+        sanitized: null
+      };
     }
     return { valid: true, sanitized: parsed.toString() };
   } catch {

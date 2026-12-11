@@ -8,9 +8,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 
 const database = 'smartvyapar_m103_qa';
-const container = 'sv-rdms-local-qa';
+const container = process.env.SMARTVYAPAR_QA_CONTAINER ?? 'sv-rdms-local-qa';
+if (!/^sv-rdms-[a-z0-9-]{1,40}$/.test(container))
+  throw new Error('Invalid local QA container name');
 const ownerLabel = 'com.aivolvetech.smartvyapar.local-qa';
-const port = '55433';
+const port = process.env.SMARTVYAPAR_QA_PORT ?? '55433';
+if (!/^55[0-9]{3}$/.test(port)) throw new Error('Local QA port must be in 55000–55999');
 const directory = resolve(process.env.SMARTVYAPAR_QA_DIR ?? resolve(tmpdir(), container));
 const postgresFile = resolve(directory, 'postgres.env');
 const appFile = resolve(directory, 'app.env');

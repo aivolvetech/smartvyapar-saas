@@ -1,8 +1,16 @@
 # Development Roadmap
 
-M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse management. M10.3 adds Purchase Management and forward-compatible accounting events. Sales, POS, accounting posting, and statutory filing remain future milestones.
+M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse management. M10.3 adds Purchase Management and forward-compatible accounting events. M10.4 adds sales, domestic GST snapshots, POS sessions, returns and credit allocation. M10.5 accounting posting and later statutory filing remain future milestones.
 
-## Original milestone plan
+## Current delivery sequence
+
+- M01–M10.2: existing foundation, security, customization, automation, workspace, masters and inventory preserved.
+- M10.3: Purchase Management merged at `9da45e16f28559203fc74696af178ad29e5faf15`.
+- M10.4: Sales/POS implementation and local verification; see the implementation report for supported operations, delivery status and limitations.
+- M10.5: planned authoritative accounting, receivable/payable ledgers and reconciliation. Not started by M10.4.
+- Later: authorized payment integrations and independently verified statutory GST/e-invoice/e-way workflows.
+
+## Original milestone plan (historical, superseded by engineering memory)
 
 | Milestone | Scope | Status |
 |---|---|---|

@@ -60,6 +60,12 @@ const RESERVED_OBJECT_NAMES = new Set([
   'inventory_transaction',
   'stock_transfer',
   'physical_stock_count',
+  'sales_order',
+  'sales_quotation',
+  'sales_delivery',
+  'sales_invoice',
+  'sales_return',
+  'sales_credit_note',
   'purchase_order',
   'goods_receipt',
   'purchase_invoice',
@@ -213,8 +219,14 @@ const layoutSchema = z
       .max(15)
       .optional(),
     profileAssignments: z.record(z.uuid(), z.boolean()).optional(),
-    highlightsFields: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,48}$/)).max(8).optional(),
-    quickActions: z.array(z.enum(['EDIT', 'CLONE', 'SUBMIT_APPROVAL', 'RUN_WORKFLOW', 'ARCHIVE'])).max(6).optional()
+    highlightsFields: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{1,48}$/))
+      .max(8)
+      .optional(),
+    quickActions: z
+      .array(z.enum(['EDIT', 'CLONE', 'SUBMIT_APPROVAL', 'RUN_WORKFLOW', 'ARCHIVE']))
+      .max(6)
+      .optional()
   })
   .strict();
 
@@ -233,7 +245,10 @@ const createRecordTypeSchema = z
   })
   .strict();
 
-const updateRecordTypeSchema = createRecordTypeSchema.omit({ developerName: true }).partial().strict();
+const updateRecordTypeSchema = createRecordTypeSchema
+  .omit({ developerName: true })
+  .partial()
+  .strict();
 
 const createRuleSchema = z
   .object({
@@ -283,7 +298,8 @@ const STANDARD_OBJECTS: ReadonlyArray<{
     apiName: 'std_sales_order',
     singularLabel: 'Sales Order',
     pluralLabel: 'Sales Orders',
-    description: 'Standard sales order metadata registry (scheduled for future transaction engine).',
+    description:
+      'Standard sales order metadata registry (scheduled for future transaction engine).',
     recordNameLabel: 'Order Number'
   }
 ];
@@ -325,8 +341,14 @@ export class CustomizationController {
   }
 
   @Post('objects/sync-standard')
-  @ApiOperation({ summary: 'Register allowlisted standard RDMS metadata objects (does not consume custom object quota)' })
-  async syncStandardObjects(@Req() req: Request, @Param('id') rawId: string): Promise<CustomObjectDto[]> {
+  @ApiOperation({
+    summary:
+      'Register allowlisted standard RDMS metadata objects (does not consume custom object quota)'
+  })
+  async syncStandardObjects(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<CustomObjectDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
@@ -344,7 +366,15 @@ export class CustomizationController {
              is_standard, record_name_label, status, active, published_version, created_by, updated_by
            ) VALUES ($1, $2, $3, $4, $5, true, $6, 'PUBLISHED', true, 1, $7, $7)
            ON CONFLICT (tenant_id, api_name) DO NOTHING`,
-          [tenantId, std.apiName, std.singularLabel, std.pluralLabel, std.description, std.recordNameLabel, identity.id]
+          [
+            tenantId,
+            std.apiName,
+            std.singularLabel,
+            std.pluralLabel,
+            std.description,
+            std.recordNameLabel,
+            identity.id
+          ]
         );
       }
       return (
@@ -362,7 +392,9 @@ export class CustomizationController {
   }
 
   @Post('objects')
-  @ApiOperation({ summary: 'Create a custom business object (enforces atomic custom_objects quota & admin MFA)' })
+  @ApiOperation({
+    summary: 'Create a custom business object (enforces atomic custom_objects quota & admin MFA)'
+  })
   async createObject(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -389,7 +421,9 @@ export class CustomizationController {
         [tenantId, data.apiName]
       );
       if (dup.rowCount) {
-        throw new ConflictException(`Object API name '${data.apiName}' already exists in this tenant`);
+        throw new ConflictException(
+          `Object API name '${data.apiName}' already exists in this tenant`
+        );
       }
 
       await assertAndConsumeQuota(client, tenantId, 'custom_objects', 1);
@@ -430,7 +464,9 @@ export class CustomizationController {
   }
 
   @Patch('objects/:objectId')
-  @ApiOperation({ summary: 'Update custom object metadata (blocks apiName mutation after publication)' })
+  @ApiOperation({
+    summary: 'Update custom object metadata (blocks apiName mutation after publication)'
+  })
   async updateObject(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -452,7 +488,12 @@ export class CustomizationController {
       });
 
       const current = (
-        await client.query<{ api_name: string; status: string; is_standard: boolean; published_version: number }>(
+        await client.query<{
+          api_name: string;
+          status: string;
+          is_standard: boolean;
+          published_version: number;
+        }>(
           `SELECT api_name, status, is_standard, published_version
            FROM sv_data.custom_object_definition
            WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
@@ -512,7 +553,9 @@ export class CustomizationController {
   }
 
   @Post('objects/:objectId/publish')
-  @ApiOperation({ summary: 'Publish custom object and its draft fields with immutable version snapshot' })
+  @ApiOperation({
+    summary: 'Publish custom object and its draft fields with immutable version snapshot'
+  })
   async publishObject(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -585,12 +628,23 @@ export class CustomizationController {
       await client.query(
         `INSERT INTO sv_data.custom_object_version (tenant_id, object_id, version_number, snapshot_json, published_by)
          VALUES ($1, $2, $3, $4::jsonb, $5)`,
-        [tenantId, objectId, nextVersion, JSON.stringify({ object: published, fields }), identity.id]
+        [
+          tenantId,
+          objectId,
+          nextVersion,
+          JSON.stringify({ object: published, fields }),
+          identity.id
+        ]
       );
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
          VALUES ($1, $2, 'CUSTOM_OBJECT_PUBLISHED', 'custom_object', $3, $4)`,
-        [tenantId, identity.id, objectId, JSON.stringify({ apiName: published.api_name, version: nextVersion })]
+        [
+          tenantId,
+          identity.id,
+          objectId,
+          JSON.stringify({ apiName: published.api_name, version: nextVersion })
+        ]
       );
 
       return published;
@@ -770,7 +824,9 @@ export class CustomizationController {
 
       for (const item of data.permissions) {
         if ((item.canCreate || item.canUpdate || item.canDelete) && !item.canRead) {
-          throw new BadRequestException('Write or delete permission requires read permission on custom object');
+          throw new BadRequestException(
+            'Write or delete permission requires read permission on custom object'
+          );
         }
         await client.query(
           `INSERT INTO sv_data.custom_object_permission (
@@ -781,14 +837,27 @@ export class CustomizationController {
                          can_create = excluded.can_create,
                          can_update = excluded.can_update,
                          can_delete = excluded.can_delete`,
-          [tenantId, objectId, item.profileId, item.canRead, item.canCreate, item.canUpdate, item.canDelete]
+          [
+            tenantId,
+            objectId,
+            item.profileId,
+            item.canRead,
+            item.canCreate,
+            item.canUpdate,
+            item.canDelete
+          ]
         );
       }
 
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
          VALUES ($1, $2, 'CUSTOM_OBJECT_PERMISSIONS_UPDATED', 'custom_object', $3, $4)`,
-        [tenantId, identity.id, objectId, JSON.stringify({ updatedProfiles: data.permissions.length })]
+        [
+          tenantId,
+          identity.id,
+          objectId,
+          JSON.stringify({ updatedProfiles: data.permissions.length })
+        ]
       );
       return { ok: true };
     });
@@ -831,7 +900,9 @@ export class CustomizationController {
   }
 
   @Post('objects/:objectId/fields')
-  @ApiOperation({ summary: 'Create a custom field (enforces atomic custom_fields quota & type rules)' })
+  @ApiOperation({
+    summary: 'Create a custom field (enforces atomic custom_fields quota & type rules)'
+  })
   async createField(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -843,10 +914,19 @@ export class CustomizationController {
     const objectId = validateInput(uuidSchema, rawObjectId);
     const data = validateInput(createFieldSchema, body);
 
-    if ((data.fieldType === 'PICKLIST' || data.fieldType === 'MULTI_PICKLIST') && (!data.picklistValues || data.picklistValues.length === 0)) {
+    if (
+      (data.fieldType === 'PICKLIST' || data.fieldType === 'MULTI_PICKLIST') &&
+      (!data.picklistValues || data.picklistValues.length === 0)
+    ) {
       throw new BadRequestException('Picklist fields require at least one option value');
     }
-    if (data.precision !== null && data.precision !== undefined && data.scale !== null && data.scale !== undefined && data.scale > data.precision) {
+    if (
+      data.precision !== null &&
+      data.precision !== undefined &&
+      data.scale !== null &&
+      data.scale !== undefined &&
+      data.scale > data.precision
+    ) {
       throw new BadRequestException('Scale cannot exceed precision');
     }
     if (data.fieldType === 'LOOKUP' && !data.lookupObjectId) {
@@ -887,7 +967,9 @@ export class CustomizationController {
         [tenantId, objectId, data.apiName]
       );
       if (dup.rowCount) {
-        throw new ConflictException(`Field API name '${data.apiName}' already exists on this object`);
+        throw new ConflictException(
+          `Field API name '${data.apiName}' already exists on this object`
+        );
       }
 
       if (data.defaultValue !== undefined && data.defaultValue !== null) {
@@ -946,7 +1028,9 @@ export class CustomizationController {
   }
 
   @Patch('fields/:fieldId')
-  @ApiOperation({ summary: 'Update custom field metadata (blocks apiName mutation after publication)' })
+  @ApiOperation({
+    summary: 'Update custom field metadata (blocks apiName mutation after publication)'
+  })
   async updateField(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1588,7 +1672,9 @@ export class CustomizationController {
   }
 
   @Post('objects/:objectId/validation-rules')
-  @ApiOperation({ summary: 'Create declarative AST validation rule (rejects eval, JS scripts & SQL injection)' })
+  @ApiOperation({
+    summary: 'Create declarative AST validation rule (rejects eval, JS scripts & SQL injection)'
+  })
   async createValidationRule(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1727,7 +1813,9 @@ export class CustomizationController {
   // ---------------- Custom Navigation Tabs ----------------
 
   @Get('tabs')
-  @ApiOperation({ summary: 'List visible published custom object navigation tabs for current user profile' })
+  @ApiOperation({
+    summary: 'List visible published custom object navigation tabs for current user profile'
+  })
   async listTabs(@Req() req: Request, @Param('id') rawId: string): Promise<CustomTabDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
@@ -1778,7 +1866,9 @@ export class CustomizationController {
   }
 
   @Put('tabs/:objectId')
-  @ApiOperation({ summary: 'Configure custom object navigation tab label, icon, ordering, and profile visibility' })
+  @ApiOperation({
+    summary: 'Configure custom object navigation tab label, icon, ordering, and profile visibility'
+  })
   async upsertTab(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1807,7 +1897,9 @@ export class CustomizationController {
         )
       ).rows[0];
       if (!obj || obj.status !== 'PUBLISHED') {
-        throw new ForbiddenException('Only published objects may be added to workspace navigation tabs');
+        throw new ForbiddenException(
+          'Only published objects may be added to workspace navigation tabs'
+        );
       }
 
       const saved = (

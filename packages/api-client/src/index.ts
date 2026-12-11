@@ -161,7 +161,12 @@ export class ApiClientError extends Error {
 export function createApiClient(config: ApiClientConfig) {
   const baseUrl = config.baseUrl.replace(/\/+$/, '');
 
-  async function request<T>(path: string, method = 'GET', body?: unknown, requireAuth = true): Promise<T> {
+  async function request<T>(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    requireAuth = true
+  ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json'
     };
@@ -221,27 +226,61 @@ export function createApiClient(config: ApiClientConfig) {
       request<SalesAccessProbeResponse>(`/tenants/${encodeURIComponent(tenantId)}/sales/access`),
     listPlatformTenants: () => request<PlatformTenantSummary[]>('/platform/tenants'),
     updateTenantLicense: (tenantId: string, payload: UpdateLicenseRequest) =>
-      request<{ ok: boolean }>(`/platform/tenants/${encodeURIComponent(tenantId)}/license`, 'PATCH', payload),
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/license`,
+        'PATCH',
+        payload
+      ),
     updateTenantFeature: (tenantId: string, payload: UpdateFeatureRequest) =>
-      request<{ ok: boolean }>(`/platform/tenants/${encodeURIComponent(tenantId)}/feature`, 'PATCH', payload),
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/feature`,
+        'PATCH',
+        payload
+      ),
     listTenantUsers: (tenantId: string) =>
       request<TenantUserDto[]>(`/tenants/${encodeURIComponent(tenantId)}/users`),
     updateUserStatus: (tenantId: string, userId: string, active: boolean) =>
-      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/status`, 'PATCH', { active }),
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/status`,
+        'PATCH',
+        { active }
+      ),
     removeTenantUser: (tenantId: string, userId: string) =>
-      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}`, 'DELETE'),
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}`,
+        'DELETE'
+      ),
     updateUserAssignments: (
       tenantId: string,
       userId: string,
-      payload: { profileId?: string | null; roleId?: string | null; branchIds?: string[]; warehouseIds?: string[] }
+      payload: {
+        profileId?: string | null;
+        roleId?: string | null;
+        branchIds?: string[];
+        warehouseIds?: string[];
+      }
     ) =>
-      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/assignments`, 'PUT', payload),
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/assignments`,
+        'PUT',
+        payload
+      ),
     listInvitations: (tenantId: string) =>
       request<InvitationDto[]>(`/tenants/${encodeURIComponent(tenantId)}/invitations`),
-    createInvitation: (tenantId: string, payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' }) =>
-      request<{ id: string; token: string; expiresAt: string }>(`/tenants/${encodeURIComponent(tenantId)}/invitations`, 'POST', payload),
+    createInvitation: (
+      tenantId: string,
+      payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' }
+    ) =>
+      request<{ id: string; token: string; expiresAt: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations`,
+        'POST',
+        payload
+      ),
     revokeInvitation: (tenantId: string, invitationId: string) =>
-      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`, 'DELETE'),
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`,
+        'DELETE'
+      ),
     registerFromInvitation: (token: string, displayName: string, password: string) =>
       request<{ email: string; registered: boolean }>(
         '/invitations/register',
@@ -250,18 +289,33 @@ export function createApiClient(config: ApiClientConfig) {
         false
       ),
     acceptInvitation: (token: string, displayName: string) =>
-      request<{ tenantId: string; role: string }>('/invitations/accept', 'POST', { token, displayName }),
+      request<{ tenantId: string; role: string }>('/invitations/accept', 'POST', {
+        token,
+        displayName
+      }),
     listOrganizations: (tenantId: string) =>
       request<OrganizationDto[]>(`/tenants/${encodeURIComponent(tenantId)}/organizations`),
-    createOrganization: (tenantId: string, payload: { code: string; name: string; legalName: string; taxId?: string }) =>
-      request<OrganizationDto>(`/tenants/${encodeURIComponent(tenantId)}/organizations`, 'POST', payload),
+    createOrganization: (
+      tenantId: string,
+      payload: { code: string; name: string; legalName: string; taxId?: string }
+    ) =>
+      request<OrganizationDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/organizations`,
+        'POST',
+        payload
+      ),
     listBranches: (tenantId: string) =>
       request<BranchDto[]>(`/tenants/${encodeURIComponent(tenantId)}/branches`),
-    createBranch: (tenantId: string, payload: { organizationId: string; code: string; name: string }) =>
-      request<BranchDto>(`/tenants/${encodeURIComponent(tenantId)}/branches`, 'POST', payload),
+    createBranch: (
+      tenantId: string,
+      payload: { organizationId: string; code: string; name: string }
+    ) => request<BranchDto>(`/tenants/${encodeURIComponent(tenantId)}/branches`, 'POST', payload),
     listWarehouses: (tenantId: string) =>
       request<WarehouseDto[]>(`/tenants/${encodeURIComponent(tenantId)}/warehouses`),
-    createWarehouse: (tenantId: string, payload: { organizationId: string; branchId: string; code: string; name: string }) =>
+    createWarehouse: (
+      tenantId: string,
+      payload: { organizationId: string; branchId: string; code: string; name: string }
+    ) =>
       request<WarehouseDto>(`/tenants/${encodeURIComponent(tenantId)}/warehouses`, 'POST', payload),
     getPermissionCatalog: (tenantId: string) =>
       request<Array<{ code: string; object_name: string; action: string; description: string }>>(
@@ -269,8 +323,10 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     listProfiles: (tenantId: string) =>
       request<ProfileDto[]>(`/tenants/${encodeURIComponent(tenantId)}/profiles`),
-    createProfile: (tenantId: string, payload: { code: string; name: string; description?: string }) =>
-      request<ProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/profiles`, 'POST', payload),
+    createProfile: (
+      tenantId: string,
+      payload: { code: string; name: string; description?: string }
+    ) => request<ProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/profiles`, 'POST', payload),
     setProfilePermissions: (
       tenantId: string,
       profileId: string,
@@ -293,7 +349,11 @@ export function createApiClient(config: ApiClientConfig) {
     listPermissionSets: (tenantId: string) =>
       request<PermissionSetDto[]>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`),
     createPermissionSet: (tenantId: string, payload: { code: string; name: string }) =>
-      request<PermissionSetDto>(`/tenants/${encodeURIComponent(tenantId)}/permission-sets`, 'POST', payload),
+      request<PermissionSetDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/permission-sets`,
+        'POST',
+        payload
+      ),
     setPermissionSetPermissions: (
       tenantId: string,
       setId: string,
@@ -314,16 +374,21 @@ export function createApiClient(config: ApiClientConfig) {
     getPlatformTenantDetail: (tenantId: string) =>
       request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
     onboardTenant: (payload: OnboardingRequestDto) =>
-      request<{ tenantId: string; organizationId: string; invitationToken: string; replayed: boolean }>(
-        '/platform/tenants/onboard',
-        'POST',
-        payload
-      ),
+      request<{
+        tenantId: string;
+        organizationId: string;
+        invitationToken: string;
+        replayed: boolean;
+      }>('/platform/tenants/onboard', 'POST', payload),
     transitionTenantStatus: (tenantId: string, status: TenantLifecycleStatus, reason: string) =>
-      request<{ ok: boolean }>(`/platform/tenants/${encodeURIComponent(tenantId)}/status`, 'PATCH', {
-        status,
-        reason
-      }),
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/status`,
+        'PATCH',
+        {
+          status,
+          reason
+        }
+      ),
     listSubscriptionPlans: () => request<SubscriptionPlanDto[]>('/platform/plans'),
     createSubscriptionPlan: (payload: {
       code: string;
@@ -339,8 +404,17 @@ export function createApiClient(config: ApiClientConfig) {
     createPlatformOperator: (payload: { userId: string; email: string; role: PlatformRole }) =>
       request<PlatformOperatorDto>('/platform/operators', 'POST', payload),
     updatePlatformOperator: (userId: string, payload: { role?: PlatformRole; active?: boolean }) =>
-      request<{ ok: boolean }>(`/platform/operators/${encodeURIComponent(userId)}`, 'PATCH', payload),
-    listPlatformAuditLogs: (params?: { q?: string; outcome?: string; limit?: number; offset?: number }) => {
+      request<{ ok: boolean }>(
+        `/platform/operators/${encodeURIComponent(userId)}`,
+        'PATCH',
+        payload
+      ),
+    listPlatformAuditLogs: (params?: {
+      q?: string;
+      outcome?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
       const qs = new URLSearchParams();
       if (params?.q) qs.set('q', params.q);
       if (params?.outcome) qs.set('outcome', params.outcome);
@@ -385,10 +459,14 @@ export function createApiClient(config: ApiClientConfig) {
         }>
       >('/platform/subscriptions'),
     renewSubscription: (tenantId: string, endsAt: string, reason: string) =>
-      request<{ ok: boolean }>(`/platform/subscriptions/${encodeURIComponent(tenantId)}/renew`, 'POST', {
-        endsAt,
-        reason
-      }),
+      request<{ ok: boolean }>(
+        `/platform/subscriptions/${encodeURIComponent(tenantId)}/renew`,
+        'POST',
+        {
+          endsAt,
+          reason
+        }
+      ),
     changeSubscriptionPlan: (tenantId: string, planId: string, reason: string) =>
       request<{ ok: boolean }>(
         `/platform/subscriptions/${encodeURIComponent(tenantId)}/change-plan`,
@@ -398,7 +476,8 @@ export function createApiClient(config: ApiClientConfig) {
     updateSubscriptionStatus: (
       tenantId: string,
       payload: {
-        status: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD' | 'PAST_DUE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+        status:
+          'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD' | 'PAST_DUE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
         graceEndsAt?: string;
         reason: string;
       }
@@ -409,7 +488,9 @@ export function createApiClient(config: ApiClientConfig) {
         payload
       ),
     listLicenseHistory: (tenantId: string) =>
-      request<LicenseHistoryDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/license-history`),
+      request<LicenseHistoryDto[]>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/license-history`
+      ),
     listPlatformQuotas: (tenantId: string) =>
       request<TenantQuotaDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/quotas`),
     listUpgradeRequests: () => request<UpgradeRequestDto[]>('/platform/upgrade-requests'),
@@ -418,21 +499,42 @@ export function createApiClient(config: ApiClientConfig) {
         status
       }),
     getTenantSubscriptionOverview: (tenantId: string) =>
-      request<TenantSubscriptionOverviewDto>(`/tenants/${encodeURIComponent(tenantId)}/subscription`),
+      request<TenantSubscriptionOverviewDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/subscription`
+      ),
     assignUserLicense: (
       tenantId: string,
       payload: { userId: string; licenseTypeId?: string; expiresAt?: string; reason?: string }
-    ) => request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/assign`, 'POST', payload),
+    ) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/licenses/assign`,
+        'POST',
+        payload
+      ),
     revokeUserLicense: (tenantId: string, payload: { userId: string; reason?: string }) =>
-      request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/revoke`, 'POST', payload),
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/licenses/revoke`,
+        'POST',
+        payload
+      ),
     transferUserLicense: (
       tenantId: string,
       payload: { fromUserId: string; toUserId: string; reason?: string }
-    ) => request<{ ok: boolean }>(`/tenants/${encodeURIComponent(tenantId)}/licenses/transfer`, 'POST', payload),
+    ) =>
+      request<{ ok: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/licenses/transfer`,
+        'POST',
+        payload
+      ),
     submitUpgradeRequest: (
       tenantId: string,
       payload: { targetPlanId: string; requestedSeats: number; notes?: string }
-    ) => request<UpgradeRequestDto>(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, 'POST', payload),
+    ) =>
+      request<UpgradeRequestDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`,
+        'POST',
+        payload
+      ),
     getUserDetails: (tenantId: string, userId: string) =>
       request<TenantUserDetailDto>(
         `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/details`
@@ -488,7 +590,11 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     getRoleTree: (tenantId: string) =>
       request<RoleTreeNodeDto[]>(`/tenants/${encodeURIComponent(tenantId)}/roles/tree`),
-    updateRole: (tenantId: string, roleId: string, payload: { name?: string; description?: string }) =>
+    updateRole: (
+      tenantId: string,
+      roleId: string,
+      payload: { name?: string; description?: string }
+    ) =>
       request<RoleDto>(
         `/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(roleId)}`,
         'PATCH',
@@ -509,7 +615,11 @@ export function createApiClient(config: ApiClientConfig) {
       request<PermissionSetDetailDto>(
         `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}`
       ),
-    updatePermissionSet: (tenantId: string, setId: string, payload: { name?: string; description?: string }) =>
+    updatePermissionSet: (
+      tenantId: string,
+      setId: string,
+      payload: { name?: string; description?: string }
+    ) =>
       request<PermissionSetDto>(
         `/tenants/${encodeURIComponent(tenantId)}/permission-sets/${encodeURIComponent(setId)}`,
         'PATCH',
@@ -551,7 +661,12 @@ export function createApiClient(config: ApiClientConfig) {
     updateBranch: (
       tenantId: string,
       branchId: string,
-      payload: { name?: string; phone?: string | null; addressJson?: Record<string, unknown>; active?: boolean }
+      payload: {
+        name?: string;
+        phone?: string | null;
+        addressJson?: Record<string, unknown>;
+        active?: boolean;
+      }
     ) =>
       request<BranchDto>(
         `/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}`,
@@ -569,20 +684,42 @@ export function createApiClient(config: ApiClientConfig) {
         payload
       ),
     listDepartments: (tenantId: string) =>
-      request<Array<{ id: string; tenant_id: string; organization_id: string; branch_id: string | null; code: string; name: string; active: boolean }>>(
-        `/tenants/${encodeURIComponent(tenantId)}/departments`
-      ),
-    createDepartment: (tenantId: string, payload: { organizationId: string; branchId?: string; code: string; name: string }) =>
+      request<
+        Array<{
+          id: string;
+          tenant_id: string;
+          organization_id: string;
+          branch_id: string | null;
+          code: string;
+          name: string;
+          active: boolean;
+        }>
+      >(`/tenants/${encodeURIComponent(tenantId)}/departments`),
+    createDepartment: (
+      tenantId: string,
+      payload: { organizationId: string; branchId?: string; code: string; name: string }
+    ) =>
       request<{ id: string; code: string; name: string }>(
         `/tenants/${encodeURIComponent(tenantId)}/departments`,
         'POST',
         payload
       ),
     listFinancialYears: (tenantId: string) =>
-      request<Array<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>>(
-        `/tenants/${encodeURIComponent(tenantId)}/financial-years`
-      ),
-    createFinancialYear: (tenantId: string, payload: { organizationId: string; code: string; startsOn: string; endsOn: string }) =>
+      request<
+        Array<{
+          id: string;
+          tenant_id: string;
+          organization_id: string;
+          code: string;
+          starts_on: string;
+          ends_on: string;
+          status: string;
+        }>
+      >(`/tenants/${encodeURIComponent(tenantId)}/financial-years`),
+    createFinancialYear: (
+      tenantId: string,
+      payload: { organizationId: string; code: string; startsOn: string; endsOn: string }
+    ) =>
       request<{ id: string; code: string; starts_on: string; ends_on: string; status: string }>(
         `/tenants/${encodeURIComponent(tenantId)}/financial-years`,
         'POST',
@@ -626,7 +763,12 @@ export function createApiClient(config: ApiClientConfig) {
         locale?: string;
         currencyCode?: string;
       }
-    ) => request<CompanyProfileDto>(`/tenants/${encodeURIComponent(tenantId)}/company-profile`, 'PUT', payload),
+    ) =>
+      request<CompanyProfileDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/company-profile`,
+        'PUT',
+        payload
+      ),
     getSystemSettings: (tenantId: string) =>
       request<SystemSettingsDto>(`/tenants/${encodeURIComponent(tenantId)}/system-settings`),
     updateSystemSettings: (
@@ -640,30 +782,62 @@ export function createApiClient(config: ApiClientConfig) {
         sessionTimeoutMinutes?: number;
         mfaRequiredForAll?: boolean;
       }
-    ) => request<SystemSettingsDto>(`/tenants/${encodeURIComponent(tenantId)}/system-settings`, 'PATCH', payload),
+    ) =>
+      request<SystemSettingsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/system-settings`,
+        'PATCH',
+        payload
+      ),
     listNumberSequences: (tenantId: string) =>
       request<NumberSequenceDto[]>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences`),
     createNumberSequence: (
       tenantId: string,
-      payload: { organizationId: string; branchId: string; documentType: string; prefix: string; padding?: number; nextValue?: number }
-    ) => request<NumberSequenceDto>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences`, 'POST', payload),
+      payload: {
+        organizationId: string;
+        branchId: string;
+        documentType: string;
+        prefix: string;
+        padding?: number;
+        nextValue?: number;
+      }
+    ) =>
+      request<NumberSequenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/number-sequences`,
+        'POST',
+        payload
+      ),
     updateNumberSequence: (
       tenantId: string,
       seqId: string,
       payload: { prefix?: string; padding?: number }
-    ) => request<NumberSequenceDto>(`/tenants/${encodeURIComponent(tenantId)}/number-sequences/${encodeURIComponent(seqId)}`, 'PATCH', payload),
+    ) =>
+      request<NumberSequenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/number-sequences/${encodeURIComponent(seqId)}`,
+        'PATCH',
+        payload
+      ),
     listSecuritySessions: (tenantId: string) =>
-      request<TenantSecuritySessionDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/sessions`),
+      request<TenantSecuritySessionDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/security/sessions`
+      ),
     revokeSecuritySession: (tenantId: string, payload: { userId: string; sessionId?: string }) =>
-      request<{ revokedCount: number }>(`/tenants/${encodeURIComponent(tenantId)}/security/sessions/revoke`, 'POST', payload),
+      request<{ revokedCount: number }>(
+        `/tenants/${encodeURIComponent(tenantId)}/security/sessions/revoke`,
+        'POST',
+        payload
+      ),
     listSecurityAuthEvents: (tenantId: string) =>
-      request<TenantAuthEventDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/auth-events`),
+      request<TenantAuthEventDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/security/auth-events`
+      ),
     listSecurityAuditLogs: (tenantId: string, category?: 'ALL' | 'PERMISSIONS') =>
       request<AuditLogDto[]>(
         `/tenants/${encodeURIComponent(tenantId)}/security/audit-logs${category ? `?category=${encodeURIComponent(category)}` : ''}`
       ),
     listTenantLicenseHistory: (tenantId: string) =>
-      request<LicenseHistoryDto[]>(`/tenants/${encodeURIComponent(tenantId)}/security/license-history`),
+      request<LicenseHistoryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/security/license-history`
+      ),
     listCustomObjects: (tenantId: string) =>
       request<CustomObjectDto[]>(`/tenants/${encodeURIComponent(tenantId)}/customization/objects`),
     syncStandardObjects: (tenantId: string) =>
@@ -683,7 +857,12 @@ export function createApiClient(config: ApiClientConfig) {
         recordNameType?: 'TEXT' | 'AUTO_NUMBER';
         autoNumberFormat?: string;
       }
-    ) => request<CustomObjectDto>(`/tenants/${encodeURIComponent(tenantId)}/customization/objects`, 'POST', payload),
+    ) =>
+      request<CustomObjectDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/customization/objects`,
+        'POST',
+        payload
+      ),
     updateCustomObject: (
       tenantId: string,
       objectId: string,
@@ -1167,7 +1346,13 @@ export function createApiClient(config: ApiClientConfig) {
       request<{
         valid: boolean;
         errors: string[];
-        trace: Array<{ nodeId: string; nodeType: string; label: string; outcome?: string; note: string }>;
+        trace: Array<{
+          nodeId: string;
+          nodeType: string;
+          label: string;
+          outcome?: string;
+          note: string;
+        }>;
       }>(
         `/tenants/${encodeURIComponent(tenantId)}/automation/workflows/${encodeURIComponent(workflowId)}/dry-run`,
         'POST',
@@ -1197,9 +1382,9 @@ export function createApiClient(config: ApiClientConfig) {
         'POST'
       ),
     listMessagingProviders: (tenantId: string) =>
-      request<Array<{ channel: 'EMAIL' | 'SMS' | 'WHATSAPP'; configured: boolean; reason: string }>>(
-        `/tenants/${encodeURIComponent(tenantId)}/automation/messaging-providers`
-      ),
+      request<
+        Array<{ channel: 'EMAIL' | 'SMS' | 'WHATSAPP'; configured: boolean; reason: string }>
+      >(`/tenants/${encodeURIComponent(tenantId)}/automation/messaging-providers`),
     triggerWorkerSweep: (tenantId: string) =>
       request<{ processed: number; scheduledEnqueued: number }>(
         `/tenants/${encodeURIComponent(tenantId)}/automation/worker/sweep`,
@@ -1295,9 +1480,7 @@ export function createApiClient(config: ApiClientConfig) {
         payload
       ),
     listWorkflowTasks: (tenantId: string) =>
-      request<WorkflowTaskDto[]>(
-        `/tenants/${encodeURIComponent(tenantId)}/automation/tasks`
-      ),
+      request<WorkflowTaskDto[]>(`/tenants/${encodeURIComponent(tenantId)}/automation/tasks`),
     updateWorkflowTask: (
       tenantId: string,
       taskId: string,
@@ -1379,7 +1562,11 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         { activate }
       ),
-    cloneWorkspaceApp: (tenantId: string, appId: string, payload: { apiName: string; name: string }) =>
+    cloneWorkspaceApp: (
+      tenantId: string,
+      appId: string,
+      payload: { apiName: string; name: string }
+    ) =>
       request<BusinessApplicationDto>(
         `/tenants/${encodeURIComponent(tenantId)}/workspace/apps/${encodeURIComponent(appId)}/clone`,
         'POST',
@@ -1443,9 +1630,7 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/workspace/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
       ),
     getTenantBranding: (tenantId: string) =>
-      request<TenantBrandingDto>(
-        `/tenants/${encodeURIComponent(tenantId)}/workspace/branding`
-      ),
+      request<TenantBrandingDto>(`/tenants/${encodeURIComponent(tenantId)}/workspace/branding`),
     updateTenantBranding: (
       tenantId: string,
       payload: {
@@ -1474,7 +1659,12 @@ export function createApiClient(config: ApiClientConfig) {
         favouriteAppIds: string[];
         favouriteRoutes: string[];
         recentRoutes: string[];
-        recentRecords: Array<{ objectApiName: string; recordId: string; title: string; visitedAt: string }>;
+        recentRecords: Array<{
+          objectApiName: string;
+          recordId: string;
+          title: string;
+          visitedAt: string;
+        }>;
         recentSearches: string[];
         savedNavJson: { collapsedGroups?: string[]; sidebarCollapsed?: boolean };
         openTabsJson: WorkspaceTabDescriptorDto[];
@@ -1502,7 +1692,12 @@ export function createApiClient(config: ApiClientConfig) {
           objectLabel: string;
           lookupFieldApiName: string;
           lookupFieldLabel: string;
-          records: Array<{ id: string; record_number: string | null; name: string; updated_at: string }>;
+          records: Array<{
+            id: string;
+            record_number: string | null;
+            name: string;
+            updated_at: string;
+          }>;
         }>;
         approvals: ApprovalRequestDto[];
         tasks: WorkflowTaskDto[];
@@ -1703,11 +1898,7 @@ export function createApiClient(config: ApiClientConfig) {
         toUomId: string;
         convertedQuantity: string;
         baseQuantity: string;
-      }>(
-        `/tenants/${encodeURIComponent(tenantId)}/master-data/units/convert`,
-        'POST',
-        body
-      ),
+      }>(`/tenants/${encodeURIComponent(tenantId)}/master-data/units/convert`, 'POST', body),
 
     listTaxRates: (tenantId: string, activeOnly?: boolean) =>
       request<TaxRateDto[]>(
@@ -2271,11 +2462,7 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         body
       ),
-    clonePriceBook: (
-      tenantId: string,
-      pbId: string,
-      body: { code: string; name: string }
-    ) =>
+    clonePriceBook: (tenantId: string, pbId: string, body: { code: string; name: string }) =>
       request<PriceBookDto>(
         `/tenants/${encodeURIComponent(tenantId)}/master-data/price-books/${encodeURIComponent(pbId)}/clone`,
         'POST',
@@ -2405,9 +2592,7 @@ export function createApiClient(config: ApiClientConfig) {
 
     // M10.2 Enterprise Inventory Management
     getInventorySettings: (tenantId: string) =>
-      request<InventorySettingsDto>(
-        `/tenants/${encodeURIComponent(tenantId)}/inventory/settings`
-      ),
+      request<InventorySettingsDto>(`/tenants/${encodeURIComponent(tenantId)}/inventory/settings`),
     updateInventorySettings: (
       tenantId: string,
       body: {
@@ -2497,16 +2682,74 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         body
       ),
-    listPurchaseDocuments: (tenantId: string, query: {
-      kind: PurchaseDocumentKind;
-      warehouseId: string;
-      search?: string;
-      status?: string;
-      orderId?: string;
-      needsInvoiceMatching?: boolean;
-      limit?: number;
-      offset?: number;
-    }) => {
+    salesDashboard: (tenantId: string, warehouseId: string) =>
+      request<{
+        items: Array<{
+          kind: import('@sv/shared-types').SalesDocumentKind;
+          states: Array<{ status: string; count: number }>;
+        }>;
+      }>(`/tenants/${tenantId}/sales/dashboard?warehouseId=${warehouseId}`),
+    salesExposure: (tenantId: string, customerId: string, warehouseId: string) =>
+      request<{ amount: string; basis: string; scope: string }>(
+        `/tenants/${tenantId}/sales/customers/${customerId}/exposure?warehouseId=${warehouseId}`
+      ),
+    listSalesDocuments: (tenantId: string, query: Record<string, string | number | undefined>) =>
+      request<{ items: import('@sv/shared-types').SalesDocumentSummary[]; hasMore: boolean }>(
+        `/tenants/${tenantId}/sales/documents?${new URLSearchParams(
+          Object.entries(query)
+            .filter(([, v]) => v !== undefined)
+            .map(([k, v]) => [k, String(v)])
+        )}`
+      ),
+    getSalesDocument: (
+      tenantId: string,
+      kind: import('@sv/shared-types').SalesDocumentKind,
+      id: string
+    ) =>
+      request<import('@sv/shared-types').SalesDocumentDetail>(
+        `/tenants/${tenantId}/sales/documents/${kind}/${id}`
+      ),
+    salesCommand: (
+      tenantId: string,
+      path: string,
+      input: unknown,
+      method: 'POST' | 'PUT' | 'PATCH' = 'POST'
+    ) => request<{ id: string }>(`/tenants/${tenantId}/sales/${path}`, method, input),
+    quoteSale: (tenantId: string, input: unknown) =>
+      request<{ total: string; currency: string; lines: Array<{ gross_amount: string }> }>(
+        `/tenants/${tenantId}/sales/quote`,
+        'POST',
+        input
+      ),
+    listPosRegisters: (tenantId: string, warehouseId: string) =>
+      request<Array<{ id: string; name: string }>>(
+        `/tenants/${tenantId}/sales/pos/registers?warehouseId=${warehouseId}`
+      ),
+    listPosSessions: (tenantId: string, warehouseId: string) =>
+      request<import('@sv/shared-types').PosSession[]>(
+        `/tenants/${tenantId}/sales/pos/sessions?warehouseId=${warehouseId}`
+      ),
+    getPosSession: (tenantId: string, id: string) =>
+      request<import('@sv/shared-types').PosSession>(
+        `/tenants/${tenantId}/sales/pos/sessions/${id}`
+      ),
+    listCreditAllocations: (tenantId: string, id: string) =>
+      request<
+        Array<{ id: string; invoice_id: string; amount: string; reversal_of: string | null }>
+      >(`/tenants/${tenantId}/sales/credits/${id}/allocations`),
+    listPurchaseDocuments: (
+      tenantId: string,
+      query: {
+        kind: PurchaseDocumentKind;
+        warehouseId: string;
+        search?: string;
+        status?: string;
+        orderId?: string;
+        needsInvoiceMatching?: boolean;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
       const params = new URLSearchParams({ kind: query.kind, warehouseId: query.warehouseId });
       if (query.search) params.set('search', query.search);
       if (query.status) params.set('status', query.status);
@@ -2522,38 +2765,93 @@ export function createApiClient(config: ApiClientConfig) {
       request<PurchaseDocumentDetail>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}`),
     quotePurchase: (tenantId: string, kind: 'ORDER' | 'INVOICE', input: PurchaseOrderData) =>
       request<{ currency: string; total: string; tax: string }>(
-        `/tenants/${tenantId}/purchase/quotes/${kind}`, 'POST', input
+        `/tenants/${tenantId}/purchase/quotes/${kind}`,
+        'POST',
+        input
       ),
-    createPurchaseOrder: (tenantId: string, input: PurchaseOrderData & { idempotencyKey: string }) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders`, 'POST', input),
-    editPurchaseOrder: (tenantId: string, id: string, input: PurchaseOrderData & { version: number }) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}`, 'PATCH', input),
-    transitionPurchaseOrder: (tenantId: string, id: string, action: string, input: { version: number; reason?: string }) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/actions/${action}`, 'POST', input),
+    createPurchaseOrder: (
+      tenantId: string,
+      input: PurchaseOrderData & { idempotencyKey: string }
+    ) => request<{ id: string }>(`/tenants/${tenantId}/purchase/orders`, 'POST', input),
+    editPurchaseOrder: (
+      tenantId: string,
+      id: string,
+      input: PurchaseOrderData & { version: number }
+    ) => request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}`, 'PATCH', input),
+    transitionPurchaseOrder: (
+      tenantId: string,
+      id: string,
+      action: string,
+      input: { version: number; reason?: string }
+    ) =>
+      request<{ id: string }>(
+        `/tenants/${tenantId}/purchase/orders/${id}/actions/${action}`,
+        'POST',
+        input
+      ),
     postPurchaseReceipt: (tenantId: string, id: string, input: PurchaseReceiptRequest) =>
       request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/receipts`, 'POST', input),
     postPurchaseInvoice: (tenantId: string, id: string, input: PurchaseInvoiceRequest) =>
       request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/invoices`, 'POST', input),
     savePurchaseInvoiceDraft: (tenantId: string, id: string, input: PurchaseInvoiceRequest) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/orders/${id}/invoice-drafts`, 'POST', input),
+      request<{ id: string }>(
+        `/tenants/${tenantId}/purchase/orders/${id}/invoice-drafts`,
+        'POST',
+        input
+      ),
     postPurchaseInvoiceDraft: (tenantId: string, id: string, version: number) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/post`, 'POST', { version }),
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/post`, 'POST', {
+        version
+      }),
     cancelPurchaseInvoiceDraft: (tenantId: string, id: string, version: number, reason: string) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/cancel`, 'POST', { version, reason }),
-    postDirectPurchase: (tenantId: string, input: Omit<PurchaseOrderData, 'expectedDeliveryDate' | 'lines'> &
-      PurchasePostingRequest & { lines: Array<PurchaseOrderData['lines'][number] & PurchaseStockTracking> }) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/direct`, 'POST', input),
+      request<{ id: string }>(`/tenants/${tenantId}/purchase/invoice-drafts/${id}/cancel`, 'POST', {
+        version,
+        reason
+      }),
+    postDirectPurchase: (
+      tenantId: string,
+      input: Omit<PurchaseOrderData, 'expectedDeliveryDate' | 'lines'> &
+        PurchasePostingRequest & {
+          lines: Array<PurchaseOrderData['lines'][number] & PurchaseStockTracking>;
+        }
+    ) => request<{ id: string }>(`/tenants/${tenantId}/purchase/direct`, 'POST', input),
     postPurchaseReturn: (tenantId: string, id: string, input: PurchaseReturnRequest) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/receipts/${id}/returns`, 'POST', input),
+      request<{ id: string }>(
+        `/tenants/${tenantId}/purchase/receipts/${id}/returns`,
+        'POST',
+        input
+      ),
     issueSupplierDebitNote: (tenantId: string, id: string, input: PurchasePostingRequest) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/returns/${id}/debit-notes`, 'POST', input),
-    reversePurchaseDocument: (tenantId: string, kind: Exclude<PurchaseDocumentKind, 'ORDER'>, id: string,
-      input: { version: number; reason: string }) =>
-      request<{ id: string }>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}/reversal`, 'POST', input),
+      request<{ id: string }>(
+        `/tenants/${tenantId}/purchase/returns/${id}/debit-notes`,
+        'POST',
+        input
+      ),
+    reversePurchaseDocument: (
+      tenantId: string,
+      kind: Exclude<PurchaseDocumentKind, 'ORDER'>,
+      id: string,
+      input: { version: number; reason: string }
+    ) =>
+      request<{ id: string }>(
+        `/tenants/${tenantId}/purchase/documents/${kind}/${id}/reversal`,
+        'POST',
+        input
+      ),
     getPurchaseMatchPolicy: (tenantId: string, organizationId: string) =>
-      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(`/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`),
-    setPurchaseMatchPolicy: (tenantId: string, organizationId: string, matching: 'TWO_WAY' | 'THREE_WAY') =>
-      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(`/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`, 'PUT', { matching }),
+      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(
+        `/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`
+      ),
+    setPurchaseMatchPolicy: (
+      tenantId: string,
+      organizationId: string,
+      matching: 'TWO_WAY' | 'THREE_WAY'
+    ) =>
+      request<{ matching: 'TWO_WAY' | 'THREE_WAY' }>(
+        `/tenants/${tenantId}/purchase/organizations/${organizationId}/matching`,
+        'PUT',
+        { matching }
+      ),
     listInventoryBalances: (
       tenantId: string,
       query?: {
@@ -2594,7 +2892,11 @@ export function createApiClient(config: ApiClientConfig) {
         total_in_transit_qty: string;
         total_valuation: string | null;
         stock_status: StockAlertStatus;
-        alternate_equivalents: Array<{ uom_id: string; uom_code: string; converted_available_qty: string }>;
+        alternate_equivalents: Array<{
+          uom_id: string;
+          uom_code: string;
+          converted_available_qty: string;
+        }>;
         by_warehouse: InventoryBalanceDto[];
       }>(
         `/tenants/${encodeURIComponent(tenantId)}/inventory/balances/product/${encodeURIComponent(productId)}`
@@ -2620,12 +2922,18 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     listStockBatches: (
       tenantId: string,
-      query?: { productId?: string; warehouseId?: string; nearExpiryDays?: number; expiredOnly?: boolean }
+      query?: {
+        productId?: string;
+        warehouseId?: string;
+        nearExpiryDays?: number;
+        expiredOnly?: boolean;
+      }
     ) => {
       const qs = new URLSearchParams();
       if (query?.productId) qs.set('productId', query.productId);
       if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
-      if (query?.nearExpiryDays !== undefined) qs.set('nearExpiryDays', String(query.nearExpiryDays));
+      if (query?.nearExpiryDays !== undefined)
+        qs.set('nearExpiryDays', String(query.nearExpiryDays));
       if (query?.expiredOnly) qs.set('expiredOnly', 'true');
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return request<StockBatchDto[]>(
@@ -2652,7 +2960,11 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     listInventoryTransactions: (
       tenantId: string,
-      query?: { warehouseId?: string; transactionType?: InventoryTransactionType; status?: InventoryTransactionStatus }
+      query?: {
+        warehouseId?: string;
+        transactionType?: InventoryTransactionType;
+        status?: InventoryTransactionStatus;
+      }
     ) => {
       const qs = new URLSearchParams();
       if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
@@ -2924,7 +3236,12 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     createPhysicalCount: (
       tenantId: string,
-      body: { warehouseId: string; locationId?: string | null; productIds?: string[]; notes?: string }
+      body: {
+        warehouseId: string;
+        locationId?: string | null;
+        productIds?: string[];
+        notes?: string;
+      }
     ) =>
       request<PhysicalStockCountDto>(
         `/tenants/${encodeURIComponent(tenantId)}/inventory/counts`,
@@ -2934,7 +3251,12 @@ export function createApiClient(config: ApiClientConfig) {
     recordPhysicalCountLines: (
       tenantId: string,
       countId: string,
-      lines: Array<{ lineId: string; countedQty: string; recountRequired?: boolean; notes?: string }>
+      lines: Array<{
+        lineId: string;
+        countedQty: string;
+        recountRequired?: boolean;
+        notes?: string;
+      }>
     ) =>
       request<PhysicalStockCountDto>(
         `/tenants/${encodeURIComponent(tenantId)}/inventory/counts/${encodeURIComponent(countId)}/record`,

@@ -160,14 +160,17 @@ export async function verifyTenantContext(
   }
 
   // Enforce tenant-scoped session revocation (isolates revocation for multi-tenant users & preserves other workspaces)
-  const isWorkerDelegated = policy.category === 'CORE_TENANT' && policy.nonInteractiveWorker === true;
+  const isWorkerDelegated =
+    policy.category === 'CORE_TENANT' && policy.nonInteractiveWorker === true;
   if (isWorkerDelegated && (policy.admin || identity.aal !== 'aal1')) {
-    throw new ForbiddenException('Worker execution identity cannot elevate privileges or claim MFA');
+    throw new ForbiddenException(
+      'Worker execution identity cannot elevate privileges or claim MFA'
+    );
   }
 
   const revRows = (
     await client.query<{ revoked_session_id: string | null; revoked_before: string }>(
-      `SELECT revoked_session_id, revoked_before
+      `SELECT revoked_session_id, revoked_before::text
        FROM sv_control.tenant_session_revocation
        WHERE tenant_id = $1 AND user_id = $2
        ORDER BY revoked_before DESC
@@ -218,7 +221,10 @@ export async function verifyTenantContext(
     const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
     if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
       const activityMs = Date.parse(activityIso);
-      if (Number.isFinite(activityMs) && Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000) {
+      if (
+        Number.isFinite(activityMs) &&
+        Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000
+      ) {
         throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
       }
     }
@@ -304,7 +310,12 @@ export async function verifyTenantContext(
   ).rows[0];
 
   let profilePermissions: string[] = [];
-  let fieldPolicies: Array<{ objectName: string; fieldName: string; canRead: boolean; canEdit: boolean }> = [];
+  let fieldPolicies: Array<{
+    objectName: string;
+    fieldName: string;
+    canRead: boolean;
+    canEdit: boolean;
+  }> = [];
   if (accessRow?.profile_id) {
     profilePermissions = (
       await client.query<{ permission_code: string }>(
@@ -473,8 +484,7 @@ export async function verifyTenantContext(
       )
     ).rows[0];
     featureEnabled =
-      Boolean(feat?.enabled) &&
-      (!feat?.expires_at || Date.parse(feat.expires_at) > Date.now());
+      Boolean(feat?.enabled) && (!feat?.expires_at || Date.parse(feat.expires_at) > Date.now());
     moduleImplemented = policy.requireModuleImplemented
       ? Boolean(feat?.implementation_available)
       : true;
@@ -510,7 +520,9 @@ export async function verifyTenantContext(
             tenantId,
             status: row.sub_status,
             endsAt: new Date(row.sub_ends_at).toISOString(),
-            graceEndsAt: row.sub_grace_ends_at ? new Date(row.sub_grace_ends_at).toISOString() : null
+            graceEndsAt: row.sub_grace_ends_at
+              ? new Date(row.sub_grace_ends_at).toISOString()
+              : null
           }
         : null,
     userLicense:

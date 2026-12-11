@@ -1,3 +1,4 @@
+import { salesCatalog, type SalesKind } from '../sales/sales.schemas.js';
 import {
   BadRequestException,
   Body,
@@ -36,7 +37,10 @@ import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-gu
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { ApprovalService } from './approval.service.js';
-import { AutomationEngineService, type MessagingProviderStatus } from './automation-engine.service.js';
+import {
+  AutomationEngineService,
+  type MessagingProviderStatus
+} from './automation-engine.service.js';
 import { AutomationWorkerService } from './automation-worker.service.js';
 
 const apiNameRegex = /^[a-z][a-z0-9_]{1,63}$/;
@@ -86,12 +90,20 @@ const createWorkflowSchema = z
     description: z.string().trim().max(500).optional(),
     triggerType: triggerEnum,
     objectId: z.uuid().nullable().optional(),
-    triggerFieldApiName: z.string().regex(/^[a-z][a-z0-9_]{1,48}$/).nullable().optional(),
+    triggerFieldApiName: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{1,48}$/)
+      .nullable()
+      .optional(),
     entryConditionJson: z.unknown().nullable().optional(),
     graphJson: graphSchema.optional(),
     priority: z.number().int().min(1).max(1000).optional(),
     scheduleCron: z.enum(['@hourly', '@daily']).nullable().optional(),
-    dateFieldApiName: z.string().regex(/^[a-z][a-z0-9_]{1,48}$/).nullable().optional(),
+    dateFieldApiName: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{1,48}$/)
+      .nullable()
+      .optional(),
     dateOffsetDays: z.number().int().min(-365).max(365).optional(),
     maxDepth: z.number().int().min(1).max(5).optional()
   })
@@ -157,7 +169,10 @@ const createApprovalProcessSchema = z
   })
   .strict();
 
-const updateApprovalProcessSchema = createApprovalProcessSchema.omit({ apiName: true, objectId: true }).partial().strict();
+const updateApprovalProcessSchema = createApprovalProcessSchema
+  .omit({ apiName: true, objectId: true })
+  .partial()
+  .strict();
 
 const submitApprovalSchema = z
   .object({
@@ -283,18 +298,23 @@ export class AutomationController {
 
       if (data.objectId) {
         const exists = (
-          await client.query(`SELECT 1 FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`, [
-            tenantId,
-            data.objectId
-          ])
+          await client.query(
+            `SELECT 1 FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, data.objectId]
+          )
         ).rowCount;
         if (!exists) throw new BadRequestException('Invalid objectId for tenant');
       }
 
-      const allowedFields = await this.getAllowedFieldsForObject(client, tenantId, data.objectId ?? null);
+      const allowedFields = await this.getAllowedFieldsForObject(
+        client,
+        tenantId,
+        data.objectId ?? null
+      );
       if (data.entryConditionJson) {
         const astRes = validateRuleExpressionAst(data.entryConditionJson, allowedFields);
-        if (!astRes.valid) throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
+        if (!astRes.valid)
+          throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
       }
 
       const defaultGraph: WorkflowGraphDto = (data.graphJson as WorkflowGraphDto) ?? {
@@ -306,10 +326,10 @@ export class AutomationController {
       };
 
       const dup = (
-        await client.query(`SELECT 1 FROM sv_data.workflow_definition WHERE tenant_id = $1 AND api_name = $2`, [
-          tenantId,
-          data.apiName
-        ])
+        await client.query(
+          `SELECT 1 FROM sv_data.workflow_definition WHERE tenant_id = $1 AND api_name = $2`,
+          [tenantId, data.apiName]
+        )
       ).rowCount;
       if (dup) throw new ConflictException(`Workflow API name ${data.apiName} already exists`);
 
@@ -380,7 +400,8 @@ export class AutomationController {
       const allowedFields = await this.getAllowedFieldsForObject(client, tenantId, effectiveObjId);
       if (data.entryConditionJson) {
         const astRes = validateRuleExpressionAst(data.entryConditionJson, allowedFields);
-        if (!astRes.valid) throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
+        if (!astRes.valid)
+          throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
       }
 
       return (
@@ -460,10 +481,10 @@ export class AutomationController {
       if (!src) throw new NotFoundException('Source workflow not found');
 
       const dup = (
-        await client.query(`SELECT 1 FROM sv_data.workflow_definition WHERE tenant_id = $1 AND api_name = $2`, [
-          tenantId,
-          data.apiName
-        ])
+        await client.query(
+          `SELECT 1 FROM sv_data.workflow_definition WHERE tenant_id = $1 AND api_name = $2`,
+          [tenantId, data.apiName]
+        )
       ).rowCount;
       if (dup) throw new ConflictException(`Workflow API name ${data.apiName} already exists`);
 
@@ -532,7 +553,9 @@ export class AutomationController {
   }
 
   @Post('workflows/:workflowId/publish')
-  @ApiOperation({ summary: 'Validate, snapshot immutable workflow version, and publish active automation' })
+  @ApiOperation({
+    summary: 'Validate, snapshot immutable workflow version, and publish active automation'
+  })
   async publishWorkflow(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -728,7 +751,9 @@ export class AutomationController {
   }
 
   @Post('workflows/:workflowId/dry-run')
-  @ApiOperation({ summary: 'Simulate workflow execution cleanly without side effects or quota consumption' })
+  @ApiOperation({
+    summary: 'Simulate workflow execution cleanly without side effects or quota consumption'
+  })
   async dryRun(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -747,12 +772,21 @@ export class AutomationController {
         requiredPermission: 'admin.automation',
         declaredChannel: extractDeclaredChannel(req)
       });
-      return this.engine.dryRunWorkflow(client, tenantId, ctx, workflowId, data.recordId, data.sampleData);
+      return this.engine.dryRunWorkflow(
+        client,
+        tenantId,
+        ctx,
+        workflowId,
+        data.recordId,
+        data.sampleData
+      );
     });
   }
 
   @Post('workflows/:workflowId/run')
-  @ApiOperation({ summary: 'Trigger manual workflow execution respecting caller permissions & quotas' })
+  @ApiOperation({
+    summary: 'Trigger manual workflow execution respecting caller permissions & quotas'
+  })
   async manualRun(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -889,7 +923,8 @@ export class AutomationController {
           [tenantId, executionId]
         )
       ).rows[0];
-      if (!updated) throw new ConflictException('Execution cannot be cancelled in its current state');
+      if (!updated)
+        throw new ConflictException('Execution cannot be cancelled in its current state');
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
          VALUES ($1,$2,'WORKFLOW_EXECUTION_CANCELLED','workflow_execution',$3,'{}'::jsonb)`,
@@ -900,8 +935,14 @@ export class AutomationController {
   }
 
   @Get('messaging-providers')
-  @ApiOperation({ summary: 'Inspect configured external messaging providers (Email/SMS/WhatsApp disabled until configured)' })
-  async listMessagingProviders(@Req() req: Request, @Param('id') rawId: string): Promise<MessagingProviderStatus[]> {
+  @ApiOperation({
+    summary:
+      'Inspect configured external messaging providers (Email/SMS/WhatsApp disabled until configured)'
+  })
+  async listMessagingProviders(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<MessagingProviderStatus[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
@@ -917,7 +958,9 @@ export class AutomationController {
   }
 
   @Post('worker/sweep')
-  @ApiOperation({ summary: 'Run one immediate persistent sv_worker_api queue & schedule sweep (Admin + MFA)' })
+  @ApiOperation({
+    summary: 'Run one immediate persistent sv_worker_api queue & schedule sweep (Admin + MFA)'
+  })
   async runWorkerSweep(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -941,7 +984,10 @@ export class AutomationController {
   // Approval Process Definitions
   @Get('approval-processes')
   @ApiOperation({ summary: 'List tenant approval processes' })
-  async listApprovalProcesses(@Req() req: Request, @Param('id') rawId: string): Promise<ApprovalProcessDto[]> {
+  async listApprovalProcesses(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<ApprovalProcessDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
@@ -987,26 +1033,28 @@ export class AutomationController {
       });
 
       const objExists = (
-        await client.query(`SELECT 1 FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`, [
-          tenantId,
-          data.objectId
-        ])
+        await client.query(
+          `SELECT 1 FROM sv_data.custom_object_definition WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, data.objectId]
+        )
       ).rowCount;
       if (!objExists) throw new BadRequestException('Invalid objectId');
 
       const allowedFields = await this.getAllowedFieldsForObject(client, tenantId, data.objectId);
       if (data.entryConditionJson) {
         const astRes = validateRuleExpressionAst(data.entryConditionJson, allowedFields);
-        if (!astRes.valid) throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
+        if (!astRes.valid)
+          throw new BadRequestException(astRes.error ?? 'Invalid entryConditionJson');
       }
 
       const dup = (
-        await client.query(`SELECT 1 FROM sv_data.approval_process_definition WHERE tenant_id = $1 AND api_name = $2`, [
-          tenantId,
-          data.apiName
-        ])
+        await client.query(
+          `SELECT 1 FROM sv_data.approval_process_definition WHERE tenant_id = $1 AND api_name = $2`,
+          [tenantId, data.apiName]
+        )
       ).rowCount;
-      if (dup) throw new ConflictException(`Approval process API name ${data.apiName} already exists`);
+      if (dup)
+        throw new ConflictException(`Approval process API name ${data.apiName} already exists`);
 
       return (
         await client.query<ApprovalProcessDto>(
@@ -1100,36 +1148,95 @@ export class AutomationController {
   }
 
   private async verifyPurchaseApproval(
-    client: PoolClient, identity: AuthenticatedIdentity, tenantId: string, req: Request,
-    subject: { stepId: string } | { requestId: string }, change: 'approve' | 'recall' | 'reassign'
+    client: PoolClient,
+    identity: AuthenticatedIdentity,
+    tenantId: string,
+    req: Request,
+    subject: { stepId: string } | { requestId: string },
+    change: 'approve' | 'recall' | 'reassign'
   ) {
     const byStep = 'stepId' in subject;
-    const scope = (await client.query<{ organization_id: string; branch_id: string; warehouse_id: string }>(
-      `SELECT d.organization_id, d.branch_id, d.warehouse_id
+    const scope = (
+      await client.query<{ organization_id: string; branch_id: string; warehouse_id: string }>(
+        `SELECT d.organization_id, d.branch_id, d.warehouse_id
        FROM sv_data.approval_request a
        JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(a.tenant_id,a.purchase_order_id)
-       WHERE a.tenant_id=$1 AND ${byStep ? `EXISTS (
+       WHERE a.tenant_id=$1 AND ${
+         byStep
+           ? `EXISTS (
          SELECT 1 FROM sv_data.approval_step_instance s WHERE s.tenant_id=a.tenant_id
-           AND s.approval_request_id=a.id AND s.id=$2)` : 'a.id=$2'}`,
-      [tenantId, byStep ? subject.stepId : subject.requestId]
-    )).rows[0];
+           AND s.approval_request_id=a.id AND s.id=$2)`
+           : 'a.id=$2'
+       }`,
+        [tenantId, byStep ? subject.stepId : subject.requestId]
+      )
+    ).rows[0];
     if (!scope) return;
     const ctx = await verifyTenantContext(client, identity, tenantId, {
-      category: 'COMMERCIAL_MODULE', featureCode: 'purchase_orders', moduleCode: 'purchase_orders',
-      requireModuleImplemented: true, write: true, admin: change !== 'recall',
+      category: 'COMMERCIAL_MODULE',
+      featureCode: 'purchase_orders',
+      moduleCode: 'purchase_orders',
+      requireModuleImplemented: true,
+      write: true,
+      admin: change !== 'recall',
       requiredPermission: change === 'recall' ? 'purchase.order.edit' : 'purchase.order.approve',
-      targetOrganizationId: scope.organization_id, targetBranchId: scope.branch_id, targetWarehouseId: scope.warehouse_id,
+      targetOrganizationId: scope.organization_id,
+      targetBranchId: scope.branch_id,
+      targetWarehouseId: scope.warehouse_id,
       declaredChannel: extractDeclaredChannel(req)
     });
-    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' &&
-        (!ctx.allowedBranches.includes(scope.branch_id) || !ctx.allowedWarehouses.includes(scope.warehouse_id))) {
+    if (
+      ctx.role !== 'OWNER' &&
+      ctx.role !== 'ADMIN' &&
+      (!ctx.allowedBranches.includes(scope.branch_id) ||
+        !ctx.allowedWarehouses.includes(scope.warehouse_id))
+    ) {
       throw new ForbiddenException('Purchase approval is outside assigned warehouse scope');
     }
   }
 
+  private async verifySalesApproval(
+    client: PoolClient,
+    identity: AuthenticatedIdentity,
+    tenantId: string,
+    req: Request,
+    subject: { stepId: string } | { requestId: string },
+    change: 'approve' | 'recall' | 'reassign'
+  ) {
+    const byStep = 'stepId' in subject;
+    const d = (
+      await client.query<{
+        kind: SalesKind;
+        organization_id: string;
+        branch_id: string;
+        warehouse_id: string;
+      }>(
+        `SELECT d.* FROM sv_data.approval_request a JOIN sv_data.sales_document d ON(d.tenant_id,d.id)=(a.tenant_id,a.sales_document_id) WHERE a.tenant_id=$1 AND ${byStep ? 'EXISTS(SELECT 1 FROM sv_data.approval_step_instance si WHERE si.tenant_id=a.tenant_id AND si.approval_request_id=a.id AND si.id=$2)' : 'a.id=$2'}`,
+        [tenantId, byStep ? subject.stepId : subject.requestId]
+      )
+    ).rows[0];
+    if (!d) return;
+    const feature = salesCatalog[d.kind].feature;
+    await verifyTenantContext(client, identity, tenantId, {
+      category: 'COMMERCIAL_MODULE',
+      featureCode: feature,
+      moduleCode: feature,
+      requireModuleImplemented: true,
+      write: true,
+      admin: change !== 'recall',
+      requiredPermission: change === 'recall' ? 'sales.order.edit' : 'sales.approve',
+      targetOrganizationId: d.organization_id,
+      targetBranchId: d.branch_id,
+      targetWarehouseId: d.warehouse_id,
+      declaredChannel: extractDeclaredChannel(req)
+    });
+  }
+
   // My Approvals & Tasks Workspace Endpoints
   @Get('approval-requests')
-  @ApiOperation({ summary: 'List approval requests filtered for current user inbox/submitted/history' })
+  @ApiOperation({
+    summary: 'List approval requests filtered for current user inbox/submitted/history'
+  })
   async listApprovalRequests(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1149,8 +1256,13 @@ export class AutomationController {
       let purchaseWarehouses: string[] = [];
       try {
         const purchase = await verifyTenantContext(client, identity, tenantId, {
-          category: 'COMMERCIAL_MODULE', featureCode: 'purchase_orders', moduleCode: 'purchase_orders',
-          requireModuleImplemented: true, write: false, admin: false, requiredPermission: 'purchase.read',
+          category: 'COMMERCIAL_MODULE',
+          featureCode: 'purchase_orders',
+          moduleCode: 'purchase_orders',
+          requireModuleImplemented: true,
+          write: false,
+          admin: false,
+          requiredPermission: 'purchase.read',
           declaredChannel: extractDeclaredChannel(req)
         });
         const rows = await client.query<{ id: string }>(
@@ -1163,11 +1275,41 @@ export class AutomationController {
         if (!(error instanceof ForbiddenException)) throw error;
       }
 
+      const salesIds: string[] = [];
+      for (const kind of Object.keys(salesCatalog) as SalesKind[]) {
+        try {
+          const cfg = salesCatalog[kind];
+          const sales = await verifyTenantContext(client, identity, tenantId, {
+            category: 'COMMERCIAL_MODULE',
+            featureCode: cfg.feature,
+            moduleCode: cfg.feature,
+            requireModuleImplemented: true,
+            write: false,
+            admin: false,
+            requiredPermission: 'sales.read',
+            declaredChannel: extractDeclaredChannel(req)
+          });
+          const rows = await client.query<{ id: string }>(
+            `SELECT d.id FROM sv_data.sales_document d WHERE d.tenant_id=$1 AND d.kind=$2 AND d.warehouse_id=ANY($3::uuid[]) AND d.branch_id=ANY($4::uuid[]) AND NOT EXISTS(SELECT 1 FROM sv_data.user_access_assignment ua JOIN sv_data.field_permission fp ON(fp.tenant_id,fp.profile_id)=(ua.tenant_id,ua.profile_id) WHERE ua.tenant_id=$1 AND ua.user_id=$5 AND fp.object_name=$6 AND fp.field_name='number' AND NOT fp.can_read)`,
+            [
+              tenantId,
+              kind,
+              sales.allowedWarehouses,
+              sales.allowedBranches,
+              identity.id,
+              cfg.object
+            ]
+          );
+          salesIds.push(...rows.rows.map((r) => r.id));
+        } catch (error) {
+          if (!(error instanceof ForbiddenException)) throw error;
+        }
+      }
       const requests = (
         await client.query<ApprovalRequestDto>(
           `SELECT ar.id, ar.tenant_id, ar.process_id, ap.name AS process_name, ar.execution_id,
-                  ar.object_id, co.api_name AS object_api_name, ar.record_id, coalesce(dr.name,d.number) AS record_name,
-                  coalesce(dr.record_number,d.number) AS record_number, ar.submitted_by, u.email AS submitted_by_email,
+                  ar.object_id, co.api_name AS object_api_name, ar.record_id, coalesce(dr.name,d.number,sd.number) AS record_name,
+                  coalesce(dr.record_number,d.number,sd.number) AS record_number, ar.submitted_by, u.email AS submitted_by_email,
                   ar.current_step_order, ar.status, ar.summary, ar.lock_released_at, ar.resolved_at,
                   ar.created_at, ar.updated_at
            FROM sv_data.approval_request ar
@@ -1175,9 +1317,10 @@ export class AutomationController {
            JOIN sv_data.custom_object_definition co ON co.tenant_id = ar.tenant_id AND co.id = ar.object_id
            LEFT JOIN sv_data.dynamic_record dr ON (dr.tenant_id,dr.object_id,dr.id)=(ar.tenant_id,ar.object_id,ar.dynamic_record_id)
            LEFT JOIN sv_data.purchase_document d ON (d.tenant_id,d.id)=(ar.tenant_id,ar.purchase_order_id)
+           LEFT JOIN sv_data.sales_document sd ON(sd.tenant_id,sd.id)=(ar.tenant_id,ar.sales_document_id)
            LEFT JOIN sv_auth.user u ON u.id = ar.submitted_by
            WHERE ar.tenant_id = $1
-             AND (dr.id IS NOT NULL OR (d.kind='ORDER' AND d.warehouse_id=ANY($5::uuid[])))
+             AND (dr.id IS NOT NULL OR (d.kind='ORDER' AND d.warehouse_id=ANY($5::uuid[])) OR sd.id=ANY($6::uuid[]))
              AND (
                $2::text = 'all' AND ($3::boolean OR ar.submitted_by = $4 OR EXISTS (
                  SELECT 1 FROM sv_data.approval_step_instance si
@@ -1199,7 +1342,7 @@ export class AutomationController {
                ))
              )
            ORDER BY ar.created_at DESC LIMIT 100`,
-          [tenantId, scope, isAdmin, identity.id, purchaseWarehouses]
+          [tenantId, scope, isAdmin, identity.id, purchaseWarehouses, salesIds]
         )
       ).rows;
 
@@ -1247,7 +1390,9 @@ export class AutomationController {
   }
 
   @Post('approvals/steps/:stepId/decide')
-  @ApiOperation({ summary: 'Approve or Reject an assigned approval step with concurrency & authorization checks' })
+  @ApiOperation({
+    summary: 'Approve or Reject an assigned approval step with concurrency & authorization checks'
+  })
   async decideStep(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1267,6 +1412,7 @@ export class AutomationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       await this.verifyPurchaseApproval(client, identity, tenantId, req, { stepId }, 'approve');
+      await this.verifySalesApproval(client, identity, tenantId, req, { stepId }, 'approve');
       return this.approvalService.decideStep(
         client,
         tenantId,
@@ -1292,7 +1438,7 @@ export class AutomationController {
     const requestId = validateInput(uuidSchema, rawReqId);
     const comment =
       typeof (body as { comment?: unknown })?.comment === 'string'
-        ? ((body as { comment: string }).comment)
+        ? (body as { comment: string }).comment
         : undefined;
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
@@ -1303,6 +1449,7 @@ export class AutomationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       await this.verifyPurchaseApproval(client, identity, tenantId, req, { requestId }, 'recall');
+      await this.verifySalesApproval(client, identity, tenantId, req, { requestId }, 'recall');
       return this.approvalService.recallRequest(client, tenantId, ctx, requestId, comment);
     });
   }
@@ -1328,6 +1475,7 @@ export class AutomationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       await this.verifyPurchaseApproval(client, identity, tenantId, req, { stepId }, 'reassign');
+      await this.verifySalesApproval(client, identity, tenantId, req, { stepId }, 'reassign');
       return this.approvalService.reassignStep(
         client,
         tenantId,
@@ -1340,7 +1488,9 @@ export class AutomationController {
   }
 
   @Get('tasks')
-  @ApiOperation({ summary: 'List workflow tasks assigned to current user (or all for tenant admin)' })
+  @ApiOperation({
+    summary: 'List workflow tasks assigned to current user (or all for tenant admin)'
+  })
   async listTasks(@Req() req: Request, @Param('id') rawId: string): Promise<WorkflowTaskDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
@@ -1413,8 +1563,13 @@ export class AutomationController {
   }
 
   @Get('notifications')
-  @ApiOperation({ summary: 'List current user in-app notifications generated by workflows & approvals' })
-  async listNotifications(@Req() req: Request, @Param('id') rawId: string): Promise<InAppNotificationDto[]> {
+  @ApiOperation({
+    summary: 'List current user in-app notifications generated by workflows & approvals'
+  })
+  async listNotifications(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<InAppNotificationDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
@@ -1469,7 +1624,9 @@ export class AutomationController {
   }
 
   @Patch('users/:userId/manager')
-  @ApiOperation({ summary: 'Configure direct manager for a tenant member (supports Manager-based approvals)' })
+  @ApiOperation({
+    summary: 'Configure direct manager for a tenant member (supports Manager-based approvals)'
+  })
   async setUserManager(
     @Req() req: Request,
     @Param('id') rawId: string,
