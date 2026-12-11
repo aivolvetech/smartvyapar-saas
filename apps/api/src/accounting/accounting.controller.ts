@@ -30,6 +30,13 @@ const journalInput = z.strictObject({
   sourceEventId: uuidSchema.optional(),
   lines: z.array(journalLine).min(2).max(200)
 });
+const voucherInput = z.strictObject({
+  bookId: uuidSchema, organizationId: uuidSchema, branchId: uuidSchema.nullish(), periodId: uuidSchema,
+  voucherType: z.enum(['PAYMENT', 'RECEIPT', 'CONTRA', 'JOURNAL', 'EXPENSE', 'OPENING_BALANCE']),
+  voucherDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), partyType: z.string().max(32).optional(), partyId: uuidSchema.optional(),
+  paymentMethod: z.string().max(32).optional(), referenceNumber: z.string().max(120).optional(), narration: z.string().max(1000).optional(), lines: z.array(journalLine).min(2).max(200)
+});
+const bankTransaction = z.strictObject({ transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), valueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), debit: z.string().optional(), credit: z.string().optional(), reference: z.string().max(120).optional(), description: z.string().max(500).optional(), balance: z.string().optional() });
 
 @ApiTags('Accounting & Banking')
 @ApiBearerAuth()
@@ -112,6 +119,71 @@ export class AccountingController {
     const bookId = validateInput(uuidSchema, query.bookId ?? '');
     const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
     return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.trialBalance(c, x.tenantId, bookId, periodId));
+  }
+
+  @Get('reports/profit-and-loss')
+  profitAndLoss(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; periodId?: string }) {
+    const bookId = validateInput(uuidSchema, query.bookId ?? '');
+    const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
+    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.profitAndLoss(c, x.tenantId, bookId, periodId));
+  }
+
+  @Get('reports/balance-sheet')
+  balanceSheet(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; periodId?: string }) {
+    const bookId = validateInput(uuidSchema, query.bookId ?? '');
+    const periodId = query.periodId ? validateInput(uuidSchema, query.periodId) : undefined;
+    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.balanceSheet(c, x.tenantId, bookId, periodId));
+  }
+
+  @Get('ledgers/customer')
+  customerLedger(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; partyId?: string }) {
+    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.ledger(c, x.tenantId, validateInput(uuidSchema, query.bookId ?? ''), 'CUSTOMER', validateInput(uuidSchema, query.partyId ?? '')));
+  }
+
+  @Get('ledgers/supplier')
+  supplierLedger(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; partyId?: string }) {
+    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.ledger(c, x.tenantId, validateInput(uuidSchema, query.bookId ?? ''), 'SUPPLIER', validateInput(uuidSchema, query.partyId ?? '')));
+  }
+
+  @Post('allocations')
+  allocate(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ sourceOpenItemId: uuidSchema, targetOpenItemId: uuidSchema, amount: z.string(), reason: z.string().min(3).max(500) }), raw);
+    return this.run(req, tenantId, 'accounting.allocation.create', true, (c, x) => this.accounting.allocate(c, x, input.sourceOpenItemId, input.targetOpenItemId, input.amount, input.reason));
+  }
+
+  @Post('vouchers')
+  voucher(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(voucherInput, raw);
+    return this.run(req, tenantId, 'accounting.voucher.create', true, (c, x) => this.accounting.createVoucher(c, x, input));
+  }
+
+  @Post('periods/:id/actions')
+  periodAction(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') id: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ action: z.enum(['SOFT_CLOSE', 'HARD_CLOSE', 'REOPEN']), reason: z.string().min(3).max(500) }), raw);
+    return this.run(req, tenantId, 'accounting.period.manage', true, (c, x) => this.accounting.periodControl(c, x, validateInput(uuidSchema, id), input.action, input.reason));
+  }
+
+  @Get('banks')
+  banks(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    return this.run(req, tenantId, 'accounting.bank.read', false, (c, x) => this.accounting.bankAccounts(c, x.tenantId, validateInput(uuidSchema, rawBookId)));
+  }
+
+  @Post('banks')
+  createBank(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ bookId: uuidSchema, organizationId: uuidSchema, accountId: uuidSchema, bankName: z.string().min(1).max(160), accountName: z.string().min(1).max(160), accountNumberCiphertext: z.string().min(1).max(1000), accountNumberLast4: z.string().regex(/^\d{2,4}$/), ifscMasked: z.string().max(32).optional() }), raw);
+    return this.run(req, tenantId, 'accounting.bank.manage', true, (c, x) => this.accounting.createBankAccount(c, x, input));
+  }
+
+  @Post('banks/import')
+  importBank(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ bankAccountId: uuidSchema, fileHash: z.string().min(16).max(256), periodStart: z.string().optional(), periodEnd: z.string().optional(), openingBalance: z.string().optional(), closingBalance: z.string().optional(), transactions: z.array(bankTransaction).min(1).max(10000) }), raw);
+    return this.run(req, tenantId, 'accounting.bank.import', true, (c, x) => this.accounting.importBankStatement(c, x, input));
+  }
+
+  @Post('banks/reconcile')
+  reconcileBank(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ bankTransactionId: uuidSchema, journalId: uuidSchema, amount: z.string() }), raw);
+    return this.run(req, tenantId, 'accounting.bank.reconcile', true, (c, x) => this.accounting.reconcileBank(c, x, input));
   }
 
   @Post('events/process')

@@ -51,7 +51,10 @@ export class AccountingService {
       'SELECT id FROM sv_data.accounting_book WHERE tenant_id=$1 AND organization_id=$2 LIMIT 1',
       [ctx.tenantId, organizationId]
     );
-    if (existing.rows[0]) return this.bookSummary(client, ctx.tenantId, existing.rows[0].id);
+    if (existing.rows[0]) {
+      await this.ensureStarterAccounts(client, ctx.tenantId, existing.rows[0].id);
+      return this.bookSummary(client, ctx.tenantId, existing.rows[0].id);
+    }
 
     const fy = await client.query<{ id: string; starts_on: string; ends_on: string }>(
       `SELECT id, starts_on::text, ends_on::text FROM sv_data.financial_year
@@ -91,6 +94,7 @@ export class AccountingService {
       ['1200', 'Inventory', 'ASSET', 'INVENTORY'],
       ['1300', 'Input GST', 'ASSET', 'TAX_INPUT'],
       ['2000', 'Accounts Payable', 'LIABILITY', 'AP'],
+      ['2010', 'Goods Received Not Invoiced', 'LIABILITY', 'GRNI'],
       ['2100', 'Output GST', 'LIABILITY', 'TAX_OUTPUT'],
       ['3000', 'Owner Equity', 'EQUITY', 'EQUITY'],
       ['4000', 'Sales Revenue', 'INCOME', null],
@@ -112,6 +116,12 @@ export class AccountingService {
     return this.bookSummary(client, ctx.tenantId, bookId);
   }
 
+  private async ensureStarterAccounts(client: PoolClient, tenantId: string, bookId: string) {
+    const liability = await client.query<{ id: string }>('SELECT id FROM sv_data.account_group WHERE tenant_id=$1 AND book_id=$2 AND code=\'LIABILITY\'', [tenantId, bookId]);
+    if (!liability.rows[0]) return;
+    await client.query(`INSERT INTO sv_data.account(tenant_id,book_id,group_id,code,name,classification,normal_balance,control_type) VALUES($1,$2,$3,'2010','Goods Received Not Invoiced','LIABILITY','CREDIT','GRNI') ON CONFLICT(tenant_id,book_id,code) DO NOTHING`, [tenantId, bookId, liability.rows[0].id]);
+  }
+
   private async bookSummary(client: PoolClient, tenantId: string, bookId: string) {
     const [book, accounts, periods] = await Promise.all([
       client.query('SELECT id,code,name,base_currency,organization_id FROM sv_data.accounting_book WHERE tenant_id=$1 AND id=$2', [tenantId, bookId]),
@@ -129,6 +139,20 @@ export class AccountingService {
   }
 
   async createAccount(client: PoolClient, ctx: VerifiedTenantContext, input: { bookId: string; groupId: string; code: string; name: string; classification: string; normalBalance: string; controlType?: string | null }) {
+    const book = await client.query<{ organization_id: string }>(
+      'SELECT organization_id FROM sv_data.accounting_book WHERE tenant_id=$1 AND id=$2',
+      [ctx.tenantId, input.bookId]
+    );
+    if (!book.rows[0] || !ctx.allowedOrganizations.includes(book.rows[0].organization_id)) {
+      throw new ConflictException('Accounting book is outside organization scope');
+    }
+    const group = await client.query<{ book_id: string; classification: string }>(
+      'SELECT book_id,classification FROM sv_data.account_group WHERE tenant_id=$1 AND id=$2',
+      [ctx.tenantId, input.groupId]
+    );
+    if (!group.rows[0] || group.rows[0].book_id !== input.bookId || group.rows[0].classification !== input.classification) {
+      throw new ConflictException('Account group does not belong to the selected book and classification');
+    }
     const result = await client.query(
       `INSERT INTO sv_data.account(tenant_id,book_id,group_id,code,name,classification,normal_balance,control_type)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
@@ -140,11 +164,34 @@ export class AccountingService {
   async createJournal(client: PoolClient, ctx: VerifiedTenantContext, input: { bookId: string; organizationId: string; branchId?: string | null; periodId: string; entryDate: string; narration?: string; sourceType?: string; sourceId?: string; sourceEventId?: string; lines: JournalLineInput[] }) {
     assertBalanced(input.lines);
     if (!ctx.allowedOrganizations.includes(input.organizationId)) throw new ConflictException('Organization is outside accounting scope');
+    const book = await client.query<{ organization_id: string }>(
+      'SELECT organization_id FROM sv_data.accounting_book WHERE tenant_id=$1 AND id=$2',
+      [ctx.tenantId, input.bookId]
+    );
+    if (!book.rows[0] || book.rows[0].organization_id !== input.organizationId) {
+      throw new ConflictException('Accounting book does not belong to the organization');
+    }
+    if (input.branchId) {
+      const branch = await client.query<{ organization_id: string }>(
+        'SELECT organization_id FROM sv_data.branch WHERE tenant_id=$1 AND id=$2',
+        [ctx.tenantId, input.branchId]
+      );
+      if (!branch.rows[0] || branch.rows[0].organization_id !== input.organizationId || !ctx.allowedBranches.includes(input.branchId)) {
+        throw new ConflictException('Branch is outside accounting scope');
+      }
+    }
     const period = await client.query<{ status: string }>(
       'SELECT status FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$2 AND book_id=$3', [ctx.tenantId, input.periodId, input.bookId]
     );
     if (!period.rows[0]) throw new NotFoundException('Accounting period not found');
     if (period.rows[0].status !== 'OPEN') throw new ConflictException('Accounting period is closed');
+    const accounts = await client.query<{ id: string; posting_allowed: boolean }>(
+      'SELECT id,posting_allowed FROM sv_data.account WHERE tenant_id=$1 AND book_id=$2 AND id=ANY($3::uuid[])',
+      [ctx.tenantId, input.bookId, input.lines.map((line) => line.accountId)]
+    );
+    if (accounts.rows.length !== new Set(input.lines.map((line) => line.accountId)).size || accounts.rows.some((account) => !account.posting_allowed)) {
+      throw new ConflictException('Every journal account must be a posting account in the selected book');
+    }
     const number = `JV-${input.entryDate.replaceAll('-', '')}-${Date.now().toString(36).toUpperCase()}`;
     const journal = await client.query<{ id: string }>(
       `INSERT INTO sv_data.journal_entry(tenant_id,book_id,organization_id,branch_id,period_id,journal_number,entry_date,currency,status,source_type,source_id,source_event_id,narration,owner_user_id)
@@ -205,12 +252,122 @@ export class AccountingService {
   async trialBalance(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
     return (await client.query(
       `SELECT a.id,a.code,a.name,a.classification,a.normal_balance,
-              coalesce(sum(l.debit),0)::text AS debit,coalesce(sum(l.credit),0)::text AS credit,
-              (coalesce(sum(l.debit),0)-coalesce(sum(l.credit),0))::text AS balance
+              coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::text AS debit,
+              coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::text AS credit,
+              (coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)-coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0))::text AS balance
        FROM sv_data.account a LEFT JOIN sv_data.journal_entry_line l ON l.tenant_id=a.tenant_id AND l.account_id=a.id
        LEFT JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id AND j.status IN ('POSTED','REVERSED')
        WHERE a.tenant_id=$1 AND a.book_id=$2 ${periodId ? 'AND j.period_id=$3' : ''}
        GROUP BY a.id ORDER BY a.code`, periodId ? [tenantId, bookId, periodId] : [tenantId, bookId]
     )).rows;
+  }
+
+  async profitAndLoss(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
+    return (await this.trialBalance(client, tenantId, bookId, periodId)).filter((row) => ['INCOME', 'EXPENSE'].includes(row.classification));
+  }
+
+  async balanceSheet(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
+    return (await this.trialBalance(client, tenantId, bookId, periodId)).filter((row) => ['ASSET', 'LIABILITY', 'EQUITY'].includes(row.classification));
+  }
+
+  async ledger(client: PoolClient, tenantId: string, bookId: string, partyType: 'CUSTOMER' | 'SUPPLIER', partyId: string) {
+    return (await client.query(
+      `SELECT j.id,j.journal_number,j.entry_date,j.status,l.account_id,a.code AS account_code,
+              l.description,l.debit::text,l.credit::text,l.party_type,l.party_id
+       FROM sv_data.journal_entry_line l
+       JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id AND j.status IN ('POSTED','REVERSED')
+       JOIN sv_data.account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+       WHERE l.tenant_id=$1 AND j.book_id=$2 AND l.party_type=$3 AND l.party_id=$4
+       ORDER BY j.entry_date,j.created_at,l.line_number`, [tenantId, bookId, partyType, partyId]
+    )).rows;
+  }
+
+  async allocate(client: PoolClient, ctx: VerifiedTenantContext, sourceId: string, targetId: string, amount: string, reason: string) {
+    const value = money(amount);
+    if (value <= 0n || sourceId === targetId) throw new BadRequestException('Allocation amount and items are invalid');
+    const ids = [sourceId, targetId].sort();
+    const items = (await client.query<{ id: string; book_id: string; party_type: string; party_id: string; original_amount: string; allocated_amount: string; status: string }>(
+      'SELECT id,book_id,party_type,party_id,original_amount::text,allocated_amount::text,status FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND id=ANY($2::uuid[]) FOR UPDATE', [ctx.tenantId, ids]
+    )).rows;
+    if (items.length !== 2 || items[0]!.book_id !== items[1]!.book_id || items[0]!.party_type !== items[1]!.party_type || items[0]!.party_id !== items[1]!.party_id) {
+      throw new ConflictException('Allocation requires two open items for the same party and book');
+    }
+    const source = items.find((item) => item.id === sourceId)!;
+    const target = items.find((item) => item.id === targetId)!;
+    const sourceRemaining = money(source.original_amount) - money(source.allocated_amount);
+    const targetRemaining = money(target.original_amount) - money(target.allocated_amount);
+    if (value > sourceRemaining || value > targetRemaining) throw new ConflictException('Allocation exceeds remaining open item balance');
+    const allocation = await client.query<{ id: string }>(
+      `INSERT INTO sv_data.accounting_allocation(tenant_id,book_id,source_open_item_id,target_open_item_id,amount,reason)
+       VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [ctx.tenantId, source.book_id, sourceId, targetId, formatScaledDecimal(value, 4, 4), reason]
+    );
+    await client.query(`UPDATE sv_data.accounting_open_item SET allocated_amount=allocated_amount+$3,status=CASE WHEN allocated_amount+$3>=original_amount THEN 'SETTLED' ELSE 'PARTIALLY_ALLOCATED' END WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, sourceId, formatScaledDecimal(value, 4, 4)]);
+    await client.query(`UPDATE sv_data.accounting_open_item SET allocated_amount=allocated_amount+$3,status=CASE WHEN allocated_amount+$3>=original_amount THEN 'SETTLED' ELSE 'PARTIALLY_ALLOCATED' END WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, targetId, formatScaledDecimal(value, 4, 4)]);
+    return allocation.rows[0];
+  }
+
+  async periodControl(client: PoolClient, ctx: VerifiedTenantContext, periodId: string, action: 'SOFT_CLOSE' | 'HARD_CLOSE' | 'REOPEN', reason: string) {
+    const period = await client.query<{ status: string; book_id: string }>('SELECT status,book_id FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, periodId]);
+    if (!period.rows[0]) throw new NotFoundException('Accounting period not found');
+    if (action === 'SOFT_CLOSE' && period.rows[0].status !== 'OPEN') throw new ConflictException('Only open periods can be soft-closed');
+    if (action === 'HARD_CLOSE' && period.rows[0].status !== 'SOFT_CLOSED') throw new ConflictException('Soft-close the period before hard-close');
+    if (action === 'REOPEN' && period.rows[0].status === 'OPEN') throw new ConflictException('Period is already open');
+    const status = action === 'SOFT_CLOSE' ? 'SOFT_CLOSED' : action === 'HARD_CLOSE' ? 'HARD_CLOSED' : 'OPEN';
+    await client.query('UPDATE sv_data.accounting_period SET status=$3,closed_at=CASE WHEN $3=\'OPEN\' THEN NULL ELSE now() END,closed_by=CASE WHEN $3=\'OPEN\' THEN NULL ELSE $4 END WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, periodId, status, ctx.userId]);
+    await client.query('INSERT INTO sv_data.accounting_period_close(tenant_id,period_id,action,reason,actor_user_id) VALUES($1,$2,$3,$4,$5)', [ctx.tenantId, periodId, action, reason, ctx.userId]);
+    return { periodId, status };
+  }
+
+  async createVoucher(client: PoolClient, ctx: VerifiedTenantContext, input: { bookId: string; organizationId: string; branchId?: string | null; periodId: string; voucherType: 'PAYMENT' | 'RECEIPT' | 'CONTRA' | 'JOURNAL' | 'EXPENSE' | 'OPENING_BALANCE'; voucherDate: string; partyType?: string; partyId?: string; paymentMethod?: string; referenceNumber?: string; narration?: string; lines: JournalLineInput[] }) {
+    assertBalanced(input.lines);
+    const number = `V-${input.voucherDate.replaceAll('-', '')}-${Date.now().toString(36).toUpperCase()}`;
+    const voucher = await client.query<{ id: string }>(
+      `INSERT INTO sv_data.accounting_voucher(tenant_id,book_id,organization_id,branch_id,voucher_type,voucher_number,voucher_date,party_type,party_id,payment_method,reference_number,narration,owner_user_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [ctx.tenantId, input.bookId, input.organizationId, input.branchId ?? null, input.voucherType, number, input.voucherDate, input.partyType ?? null, input.partyId ?? null, input.paymentMethod ?? null, input.referenceNumber ?? null, input.narration ?? '', ctx.userId]
+    );
+    const voucherId = voucher.rows[0]?.id;
+    if (!voucherId) throw new BadRequestException('Unable to create voucher');
+    const journal = await this.createJournal(client, ctx, { bookId: input.bookId, organizationId: input.organizationId, branchId: input.branchId, periodId: input.periodId, entryDate: input.voucherDate, narration: input.narration ?? input.voucherType, sourceType: 'VOUCHER', sourceId: voucherId, lines: input.lines });
+    await this.postJournal(client, ctx, journal.id);
+    await client.query('UPDATE sv_data.accounting_voucher SET journal_id=$3,status=\'POSTED\' WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, voucherId, journal.id]);
+    for (const [index, line] of input.lines.entries()) {
+      await client.query(`INSERT INTO sv_data.accounting_voucher_line(tenant_id,voucher_id,line_number,account_id,party_type,party_id,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.tenantId, voucherId, index + 1, line.accountId, line.partyType ?? input.partyType ?? null, line.partyId ?? input.partyId ?? null, line.description ?? '', line.debit ?? '0', line.credit ?? '0']);
+    }
+    return { voucherId, journalId: journal.id, status: 'POSTED' };
+  }
+
+  async bankAccounts(client: PoolClient, tenantId: string, bookId: string) {
+    return (await client.query(`SELECT id,book_id,organization_id,account_id,bank_name,account_name,account_number_last4,ifsc_masked,active FROM sv_data.bank_account WHERE tenant_id=$1 AND book_id=$2 ORDER BY bank_name,account_name`, [tenantId, bookId])).rows;
+  }
+
+  async createBankAccount(client: PoolClient, ctx: VerifiedTenantContext, input: { bookId: string; organizationId: string; accountId: string; bankName: string; accountName: string; accountNumberCiphertext: string; accountNumberLast4: string; ifscMasked?: string }) {
+    if (!ctx.allowedOrganizations.includes(input.organizationId)) throw new ConflictException('Organization is outside banking scope');
+    const account = await client.query<{ organization_id: string }>(`SELECT b.organization_id FROM sv_data.accounting_book b JOIN sv_data.account a ON a.tenant_id=b.tenant_id AND a.book_id=b.id WHERE b.tenant_id=$1 AND b.id=$2 AND a.id=$3`, [ctx.tenantId, input.bookId, input.accountId]);
+    if (!account.rows[0] || account.rows[0].organization_id !== input.organizationId) throw new ConflictException('Bank control account is outside book scope');
+    return (await client.query(`INSERT INTO sv_data.bank_account(tenant_id,book_id,organization_id,account_id,bank_name,account_name,account_number_ciphertext,account_number_last4,ifsc_masked) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,bank_name,account_name,account_number_last4,ifsc_masked,active`, [ctx.tenantId, input.bookId, input.organizationId, input.accountId, input.bankName, input.accountName, input.accountNumberCiphertext, input.accountNumberLast4, input.ifscMasked ?? null])).rows[0];
+  }
+
+  async importBankStatement(client: PoolClient, ctx: VerifiedTenantContext, input: { bankAccountId: string; fileHash: string; periodStart?: string; periodEnd?: string; openingBalance?: string; closingBalance?: string; transactions: Array<{ transactionDate: string; valueDate?: string; debit?: string; credit?: string; reference?: string; description?: string; balance?: string }> }) {
+    const bank = await client.query<{ id: string }>('SELECT id FROM sv_data.bank_account WHERE tenant_id=$1 AND id=$2 AND active', [ctx.tenantId, input.bankAccountId]);
+    if (!bank.rows[0]) throw new NotFoundException('Bank account not found');
+    const imported = await client.query<{ id: string }>(`INSERT INTO sv_data.bank_statement_import(tenant_id,bank_account_id,file_hash,period_start,period_end,opening_balance,closing_balance,row_count,imported_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [ctx.tenantId, input.bankAccountId, input.fileHash, input.periodStart ?? null, input.periodEnd ?? null, input.openingBalance ?? null, input.closingBalance ?? null, input.transactions.length, ctx.userId]);
+    const importId = imported.rows[0]!.id;
+    for (const transaction of input.transactions) await client.query(`INSERT INTO sv_data.bank_statement_transaction(tenant_id,import_id,bank_account_id,transaction_date,value_date,debit,credit,reference,description,balance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.tenantId, importId, input.bankAccountId, transaction.transactionDate, transaction.valueDate ?? null, transaction.debit ?? '0', transaction.credit ?? '0', transaction.reference ?? '', transaction.description ?? '', transaction.balance ?? null]);
+    return { importId, rowCount: input.transactions.length };
+  }
+
+  async reconcileBank(client: PoolClient, ctx: VerifiedTenantContext, input: { bankTransactionId: string; journalId: string; amount: string }) {
+    const amount = money(input.amount);
+    if (amount <= 0n) throw new BadRequestException('Reconciliation amount must be positive');
+    const row = await client.query<{ debit: string; credit: string; status: string }>(`SELECT t.debit::text,t.credit::text,t.status FROM sv_data.bank_statement_transaction t WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE`, [ctx.tenantId, input.bankTransactionId]);
+    const journal = await client.query<{ status: string }>('SELECT status FROM sv_data.journal_entry WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, input.journalId]);
+    if (!row.rows[0] || !journal.rows[0] || journal.rows[0].status !== 'POSTED') throw new ConflictException('Bank transaction and posted journal are required');
+    if (row.rows[0].status === 'RECONCILED') throw new ConflictException('Bank transaction is already reconciled');
+    const available = money(row.rows[0].debit) + money(row.rows[0].credit);
+    if (amount > available) throw new ConflictException('Reconciliation amount exceeds bank transaction amount');
+    const result = await client.query<{ id: string }>(`INSERT INTO sv_data.bank_reconciliation(tenant_id,bank_transaction_id,journal_id,amount,matched_by) VALUES($1,$2,$3,$4,$5) RETURNING id`, [ctx.tenantId, input.bankTransactionId, input.journalId, formatScaledDecimal(amount, 4, 4), ctx.userId]);
+    await client.query(`UPDATE sv_data.bank_statement_transaction SET status='RECONCILED' WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, input.bankTransactionId]);
+    return result.rows[0];
   }
 }
