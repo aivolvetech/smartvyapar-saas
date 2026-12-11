@@ -44,3 +44,16 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 - Atomic inventory movement, adjustment, transfer and stock ledger APIs.
 - Accounting posting, receipt/payment allocation, aging and banking reconciliation APIs.
 - Report/query APIs with permission, branch, warehouse and field-level scope enforcement.
+
+## M10.4 sales mapping
+
+| Business capability | SaaS implementation | Boundary |
+| --- | --- | --- |
+| Sales orders and dispatch | Relational order, approval, reservation, partial delivery | No desktop repository modified |
+| GST invoices and POS | Shared pricing, immutable tax snapshots, scoped checkout | Domestic INR stock goods; no statutory filing |
+| Returns and credit | Original issue cost, approval, partial allocation and reversal | No unreferenced return/financial-only credit policy |
+| POS cash summary | Register/session open, movements, close and variance | Cashier declarations; no bank reconciliation |
+| Printed documents | A4/80mm/58mm browser print and Save PDF | No fabricated IRN/QR/e-way identifiers |
+| Accounting handoff | Immutable financial domain events | Authoritative double-entry ledger is future M10.5 |
+
+See `M10.4-IMPLEMENTATION-REPORT.md` for executed tests and remaining limitations.

@@ -1464,6 +1464,7 @@ model ApprovalRequest {
   executionId      String?                   @map("execution_id") @db.Uuid
   objectId         String                    @map("object_id") @db.Uuid
   recordId         String                    @map("record_id") @db.Uuid
+  salesDocumentId String? @map("sales_document_id") @db.Uuid
   purchaseOrderId  String?                   @map("purchase_order_id") @db.Uuid
   dynamicRecordId  String?                   @default(dbgenerated()) @map("dynamic_record_id") @db.Uuid
   submittedBy      String                    @map("submitted_by") @db.Uuid
@@ -1476,7 +1477,7 @@ model ApprovalRequest {
   updatedAt        DateTime                  @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant           Tenant                    @relation(fields: [tenantId], references: [id])
   process          ApprovalProcessDefinition @relation(fields: [tenantId, processId], references: [tenantId, id])
-  record           DynamicRecord?            @relation(fields: [tenantId, objectId, dynamicRecordId], references: [tenantId, objectId, id], onDelete: Cascade, map: "approval_request_dynamic_record")
+  record           DynamicRecord?            @relation(fields: [tenantId, objectId, dynamicRecordId], references: [tenantId, objectId, id], onDelete: Cascade, map: "approval_request_tenant_id_object_id_dynamic_record_id_fkey")
   purchaseOrder    PurchaseDocument?         @relation(fields: [tenantId, purchaseOrderId], references: [tenantId, id], map: "approval_request_purchase_order")
   steps            ApprovalStepInstance[]
 
@@ -2818,5 +2819,202 @@ model SupplierPayableEvent {
 
   @@unique([tenantId, documentId, eventType])
   @@map("supplier_payable_event")
+  @@schema("sv_data")
+}
+
+// M10.4 SQL migrations enforce composite foreign keys, RLS, and immutable history.
+model SalesDocument {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  kind String @map("kind")
+  number String @map("number")
+  status String @map("status")
+  organizationId String @map("organization_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  warehouseId String @map("warehouse_id") @db.Uuid
+  customerId String? @map("customer_id") @db.Uuid
+  financialYearId String @map("financial_year_id") @db.Uuid
+  documentDate DateTime @map("document_date") @db.Date
+  expectedDeliveryDate DateTime? @map("expected_delivery_date") @db.Date
+  paymentTerms String @map("payment_terms") @default(dbgenerated())
+  reference String? @map("reference")
+  orderId String? @map("order_id") @db.Uuid
+  sourceDocumentId String? @map("source_document_id") @db.Uuid
+  inventoryTransactionId String? @map("inventory_transaction_id") @db.Uuid
+  currency String @map("currency") @db.Char(3)
+  freight Decimal @map("freight") @db.Decimal(20, 4) @default(dbgenerated())
+  additionalCharges Decimal @map("additional_charges") @db.Decimal(20, 4) @default(dbgenerated())
+  rounding Decimal @map("rounding") @db.Decimal(20, 4) @default(dbgenerated())
+  total Decimal @map("total") @db.Decimal(20, 4)
+  source String @map("source") @default(dbgenerated())
+  salespersonId String? @map("salesperson_id") @db.Uuid
+  dueDate DateTime? @map("due_date") @db.Date
+  partySnapshot Json @map("party_snapshot") @default(dbgenerated())
+  organizationSnapshot Json @map("organization_snapshot") @default(dbgenerated())
+  termsSnapshot Json @map("terms_snapshot") @default(dbgenerated())
+  inputJson Json @map("input_json") @default(dbgenerated())
+  remarks String @map("remarks") @default(dbgenerated())
+  ownerUserId String @map("owner_user_id") @db.Uuid
+  recordTypeId String? @map("record_type_id") @db.Uuid
+  customDataJson Json @map("custom_data_json") @default(dbgenerated())
+  version Int @map("version") @default(dbgenerated())
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  posSessionId String? @map("pos_session_id") @db.Uuid
+  @@map("sales_document")
+  @@schema("sv_data")
+}
+
+model SalesDocumentLine {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  lineNumber Int @map("line_number")
+  productId String @map("product_id") @db.Uuid
+  uomId String @map("uom_id") @db.Uuid
+  quantity Decimal @map("quantity") @db.Decimal(18, 6)
+  baseQuantity Decimal @map("base_quantity") @db.Decimal(18, 6)
+  productSnapshot Json @map("product_snapshot") @default(dbgenerated())
+  issueLineId String? @map("issue_line_id") @db.Uuid
+  issueCost Decimal @map("issue_cost") @db.Decimal(20, 4) @default(dbgenerated())
+  unitPrice Decimal @map("unit_price") @db.Decimal(14, 4)
+  unitDiscount Decimal @map("unit_discount") @db.Decimal(14, 4)
+  grossAmount Decimal @map("gross_amount") @db.Decimal(20, 4)
+  taxSnapshot Json @map("tax_snapshot")
+  locationId String? @map("location_id") @db.Uuid
+  batchId String? @map("batch_id") @db.Uuid
+  serialNumbers String[] @map("serial_numbers") @default(dbgenerated())
+  @@map("sales_document_line")
+  @@schema("sv_data")
+}
+
+model SalesDocumentMatch {
+  tenantId String @map("tenant_id") @db.Uuid
+  lineId String @map("line_id") @db.Uuid
+  matchedLineId String @map("matched_line_id") @db.Uuid
+  baseQuantity Decimal @map("base_quantity") @db.Decimal(18, 6)
+  @@id([tenantId, lineId, matchedLineId])
+  @@map("sales_document_match")
+  @@schema("sv_data")
+}
+
+model SalesDocumentHistory {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  version Int @map("version")
+  action String @map("action")
+  status String @map("status")
+  reason String? @map("reason")
+  actorUserId String @map("actor_user_id") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  @@map("sales_document_history")
+  @@schema("sv_data")
+}
+
+model CustomerReceivableEvent {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  eventType String @map("event_type")
+  businessReference String @map("business_reference")
+  currency String @map("currency") @db.Char(3)
+  receivableDelta Decimal @map("receivable_delta") @db.Decimal(20, 4) @default(dbgenerated())
+  revenueDelta Decimal @map("revenue_delta") @db.Decimal(20, 4) @default(dbgenerated())
+  outputTaxDelta Decimal @map("output_tax_delta") @db.Decimal(20, 4) @default(dbgenerated())
+  inventoryValueDelta Decimal @map("inventory_value_delta") @db.Decimal(20, 4) @default(dbgenerated())
+  paymentDelta Decimal @map("payment_delta") @db.Decimal(20, 4) @default(dbgenerated())
+  payload Json @map("payload") @default(dbgenerated())
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  @@map("customer_receivable_event")
+  @@schema("sv_data")
+}
+
+model PosRegister {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  name String @map("name")
+  warehouseId String @map("warehouse_id") @db.Uuid
+  cashierUserId String @map("cashier_user_id") @db.Uuid
+  active Boolean @map("active") @default(dbgenerated())
+  version Int @map("version") @default(dbgenerated())
+  @@map("pos_register")
+  @@schema("sv_data")
+}
+
+model PosSession {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  registerId String @map("register_id") @db.Uuid
+  cashierUserId String @map("cashier_user_id") @db.Uuid
+  status String @map("status") @default(dbgenerated())
+  openingCash Decimal @map("opening_cash") @db.Decimal(20, 4)
+  declaredCash Decimal? @map("declared_cash") @db.Decimal(20, 4)
+  expectedCash Decimal? @map("expected_cash") @db.Decimal(20, 4)
+  variance Decimal? @map("variance") @db.Decimal(20, 4)
+  version Int @map("version") @default(dbgenerated())
+  openedAt DateTime @map("opened_at") @db.Timestamptz(6) @default(dbgenerated())
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+  @@map("pos_session")
+  @@schema("sv_data")
+}
+
+model PosCashEvent {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  amount Decimal @map("amount") @db.Decimal(20, 4)
+  reason String @map("reason")
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  @@map("pos_cash_event")
+  @@schema("sv_data")
+}
+
+model SalesPaymentReference {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  method String @map("method")
+  amount Decimal @map("amount") @db.Decimal(20, 4)
+  tendered Decimal @map("tendered") @db.Decimal(20, 4)
+  reference String? @map("reference")
+  verificationStatus String @map("verification_status")
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  @@map("sales_payment_reference")
+  @@schema("sv_data")
+}
+
+model SalesCreditAllocation {
+  id String @map("id") @db.Uuid @id @default(dbgenerated())
+  tenantId String @map("tenant_id") @db.Uuid
+  creditId String @map("credit_id") @db.Uuid
+  invoiceId String @map("invoice_id") @db.Uuid
+  amount Decimal @map("amount") @db.Decimal(20, 4)
+  reversalOf String? @map("reversal_of") @db.Uuid
+  actorUserId String @map("actor_user_id") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(6) @default(dbgenerated())
+  @@map("sales_credit_allocation")
+  @@schema("sv_data")
+}
+
+model SalesReservation {
+  tenantId String @map("tenant_id") @db.Uuid
+  lineId String @map("line_id") @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  @@id([tenantId, reservationId])
+  @@map("sales_reservation")
+  @@schema("sv_data")
+}
+
+model SalesCreditPolicy {
+  tenantId String @map("tenant_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  allowCredit Boolean @map("allow_credit") @default(dbgenerated())
+  blockOverdue Boolean @map("block_overdue") @default(dbgenerated())
+  exposureBasis String @map("exposure_basis") @default(dbgenerated())
+  version Int @map("version") @default(dbgenerated())
+  @@id([tenantId, organizationId])
+  @@map("sales_credit_policy")
   @@schema("sv_data")
 }

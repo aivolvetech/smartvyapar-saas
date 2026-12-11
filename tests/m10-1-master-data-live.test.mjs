@@ -12,12 +12,12 @@ dns.setDefaultResultOrder('ipv4first');
 
 const hasLiveEnv = Boolean(
   process.env.TENANT_DATABASE_URL &&
-    process.env.PLATFORM_DATABASE_URL &&
-    process.env.WORKER_DATABASE_URL &&
-    process.env.AUTH_DATABASE_URL &&
-    process.env.ADMIN_DATABASE_URL &&
-    process.env.BETTER_AUTH_SECRET &&
-    !process.env.TENANT_DATABASE_URL.includes('PASSWORD')
+  process.env.PLATFORM_DATABASE_URL &&
+  process.env.WORKER_DATABASE_URL &&
+  process.env.AUTH_DATABASE_URL &&
+  process.env.ADMIN_DATABASE_URL &&
+  process.env.BETTER_AUTH_SECRET &&
+  !process.env.TENANT_DATABASE_URL.includes('PASSWORD')
 );
 
 const skipReason = hasLiveEnv
@@ -77,7 +77,7 @@ function generateTotp(secretBase32) {
   buf.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000 / 30)));
   const hmac = createHmac('sha1', Buffer.from(bytes)).update(buf).digest();
   const offset = hmac[hmac.length - 1] & 0xf;
-  return String(((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000)).padStart(6, '0');
+  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
 async function warmupNeonDns(urls) {
@@ -288,9 +288,13 @@ test(
         process.env.TENANT_DATABASE_URL,
         process.env.AUTH_DATABASE_URL
       ]);
-      await waitForApiReady(port, () => apiChild, () => {
-        apiChild = startApiChild(port);
-      });
+      await waitForApiReady(
+        port,
+        () => apiChild,
+        () => {
+          apiChild = startApiChild(port);
+        }
+      );
 
       const suffix = randomBytes(4).toString('hex');
       const pw = `SvM10!${suffix}#99`;
@@ -298,14 +302,44 @@ test(
       const tenantBId = randomUUID();
       createdTenantIds.push(tenantAId, tenantBId);
 
-      const adminA = await createBaUserWithSession(authBundle, adminPool, origin, origin, `m10-admina-${suffix}@test.local`, pw);
-      const opA = await createBaUserWithSession(authBundle, adminPool, origin, origin, `m10-opa-${suffix}@test.local`, pw);
-      const lockedA = await createBaUserWithSession(authBundle, adminPool, origin, origin, `m10-locka-${suffix}@test.local`, pw);
-      const adminB = await createBaUserWithSession(authBundle, adminPool, origin, origin, `m10-adminb-${suffix}@test.local`, pw);
+      const adminA = await createBaUserWithSession(
+        authBundle,
+        adminPool,
+        origin,
+        origin,
+        `m10-admina-${suffix}@test.local`,
+        pw
+      );
+      const opA = await createBaUserWithSession(
+        authBundle,
+        adminPool,
+        origin,
+        origin,
+        `m10-opa-${suffix}@test.local`,
+        pw
+      );
+      const lockedA = await createBaUserWithSession(
+        authBundle,
+        adminPool,
+        origin,
+        origin,
+        `m10-locka-${suffix}@test.local`,
+        pw
+      );
+      const adminB = await createBaUserWithSession(
+        authBundle,
+        adminPool,
+        origin,
+        origin,
+        `m10-adminb-${suffix}@test.local`,
+        pw
+      );
       createdUserIds.push(adminA.id, opA.id, lockedA.id, adminB.id);
 
       const fullLicenseId = (
-        await adminPool.query(`SELECT id FROM sv_control.license_type WHERE code = 'full_business_user' LIMIT 1`)
+        await adminPool.query(
+          `SELECT id FROM sv_control.license_type WHERE code = 'full_business_user' LIMIT 1`
+        )
       ).rows[0].id;
 
       await adminPool.query(
@@ -366,7 +400,13 @@ test(
            VALUES ($1,$2,20,true)`,
           [tId, fullLicenseId]
         );
-        for (const feat of ['product_catalog', 'customer_management', 'supplier_management', 'pricing_management', 'tax_configuration']) {
+        for (const feat of [
+          'product_catalog',
+          'customer_management',
+          'supplier_management',
+          'pricing_management',
+          'tax_configuration'
+        ]) {
           await adminPool.query(
             `INSERT INTO sv_control.entitlement (tenant_id, feature_code, enabled) VALUES ($1,$2,true)
              ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
@@ -394,7 +434,14 @@ test(
         body: {
           code: `M10_OP_${suffix}`.toUpperCase().slice(0, 24),
           name: 'Restricted Sales Operator',
-          allowedModules: ['core', 'product_catalog', 'customer_management', 'supplier_management', 'pricing_management', 'tax_configuration']
+          allowedModules: [
+            'core',
+            'product_catalog',
+            'customer_management',
+            'supplier_management',
+            'pricing_management',
+            'tax_configuration'
+          ]
         }
       });
       assert.equal(profOpRes.status, 201, JSON.stringify(profOpRes.json));
@@ -425,40 +472,77 @@ test(
         method: 'POST',
         cookie: adminA.cookie,
         headers: { Origin: origin },
-        body: { apiName: 'dealer_p0', singularLabel: 'Dealer P0', pluralLabel: 'Dealers P0', recordNameLabel: 'Dealer Name' }
+        body: {
+          apiName: 'dealer_p0',
+          singularLabel: 'Dealer P0',
+          pluralLabel: 'Dealers P0',
+          recordNameLabel: 'Dealer Name'
+        }
       });
       const orderObj = await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects`, {
         method: 'POST',
         cookie: adminA.cookie,
         headers: { Origin: origin },
-        body: { apiName: 'order_p0', singularLabel: 'Order P0', pluralLabel: 'Orders P0', recordNameLabel: 'Order Ref' }
+        body: {
+          apiName: 'order_p0',
+          singularLabel: 'Order P0',
+          pluralLabel: 'Orders P0',
+          recordNameLabel: 'Order Ref'
+        }
       });
       assert.equal(dealerObj.status, 201);
       assert.equal(orderObj.status, 201);
 
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${orderObj.json.id}/fields`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { apiName: 'dealer_ref', label: 'Dealer Ref', fieldType: 'LOOKUP', lookupObjectId: dealerObj.json.id }
-      });
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${dealerObj.json.id}/publish`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin }
-      });
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${orderObj.json.id}/publish`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin }
-      });
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${orderObj.json.id}/fields`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            apiName: 'dealer_ref',
+            label: 'Dealer Ref',
+            fieldType: 'LOOKUP',
+            lookupObjectId: dealerObj.json.id
+          }
+        }
+      );
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${dealerObj.json.id}/publish`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin }
+        }
+      );
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${orderObj.json.id}/publish`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin }
+        }
+      );
 
       for (const objId of [dealerObj.json.id, orderObj.json.id]) {
         await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${objId}/permissions`, {
           method: 'PUT',
           cookie: adminA.cookie,
           headers: { Origin: origin },
-          body: { permissions: [{ profileId: profOpId, canRead: true, canCreate: false, canUpdate: false, canDelete: false }] }
+          body: {
+            permissions: [
+              {
+                profileId: profOpId,
+                canRead: true,
+                canCreate: false,
+                canUpdate: false,
+                canDelete: false
+              }
+            ]
+          }
         });
       }
       // Hide order_p0.dealer_ref from opA via FLS!
@@ -466,7 +550,11 @@ test(
         method: 'PUT',
         cookie: adminA.cookie,
         headers: { Origin: origin },
-        body: { fields: [{ objectName: 'order_p0', fieldName: 'dealer_ref', canRead: false, canEdit: false }] }
+        body: {
+          fields: [
+            { objectName: 'order_p0', fieldName: 'dealer_ref', canRead: false, canEdit: false }
+          ]
+        }
       });
 
       const dRec = await jsonReq(baseUrl, `/tenants/${tenantAId}/objects/dealer_p0/records`, {
@@ -510,38 +598,76 @@ test(
       await adminPool.query(
         `INSERT INTO sv_data.workflow_execution (tenant_id, workflow_id, version_number, idempotency_key, trigger_type, object_id, record_id, execution_user_id, correlation_id, status, timeout_at)
          VALUES ($1,$2,1,$3,'MANUAL',$4,$5,$6,$7,'COMPLETED', now() + interval '5 minutes')`,
-        [tenantAId, dummyWfId, `p0_key_${suffix}`, dealerObj.json.id, dRec.json.id, adminA.id, `corr_${suffix}`]
+        [
+          tenantAId,
+          dummyWfId,
+          `p0_key_${suffix}`,
+          dealerObj.json.id,
+          dRec.json.id,
+          adminA.id,
+          `corr_${suffix}`
+        ]
       );
 
-      const insightsAdmin = await jsonReq(baseUrl, `/tenants/${tenantAId}/workspace/records/dealer_p0/${dRec.json.id}/insights`, {
-        cookie: adminA.cookie
-      });
+      const insightsAdmin = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/workspace/records/dealer_p0/${dRec.json.id}/insights`,
+        {
+          cookie: adminA.cookie
+        }
+      );
       assert.equal(insightsAdmin.status, 200);
       assert.equal(insightsAdmin.json.relatedLists.length, 1);
       assert.equal(insightsAdmin.json.approvals.length, 1);
       assert.equal(insightsAdmin.json.tasks.length, 1);
       assert.equal(insightsAdmin.json.executions.length, 1);
 
-      const insightsOp = await jsonReq(baseUrl, `/tenants/${tenantAId}/workspace/records/dealer_p0/${dRec.json.id}/insights`, {
-        cookie: opA.cookie
-      });
+      const insightsOp = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/workspace/records/dealer_p0/${dRec.json.id}/insights`,
+        {
+          cookie: opA.cookie
+        }
+      );
       assert.equal(insightsOp.status, 200);
-      assert.equal(insightsOp.json.relatedLists.length, 0, 'Hidden lookup field FLS must conceal child related list');
-      assert.equal(insightsOp.json.approvals.length, 0, 'Admin approval must not leak to uninvolved operator');
-      assert.equal(insightsOp.json.tasks.length, 0, 'Admin task must not leak to uninvolved operator');
-      assert.equal(insightsOp.json.executions.length, 0, 'Workflow executions require admin.automation');
+      assert.equal(
+        insightsOp.json.relatedLists.length,
+        0,
+        'Hidden lookup field FLS must conceal child related list'
+      );
+      assert.equal(
+        insightsOp.json.approvals.length,
+        0,
+        'Admin approval must not leak to uninvolved operator'
+      );
+      assert.equal(
+        insightsOp.json.tasks.length,
+        0,
+        'Admin task must not leak to uninvolved operator'
+      );
+      assert.equal(
+        insightsOp.json.executions.length,
+        0,
+        'Workflow executions require admin.automation'
+      );
 
       // ==================== M10.1 MASTER DATA, SECURITY & QA ACCEPTANCE ====================
 
       // 1. Unauthorized role denied & Disabled commercial feature denied
-      const deniedProd = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products`, { cookie: lockedA.cookie });
+      const deniedProd = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products`, {
+        cookie: lockedA.cookie
+      });
       assert.equal(deniedProd.status, 403);
 
       await adminPool.query(
         `UPDATE sv_control.entitlement SET enabled = false WHERE tenant_id = $1 AND feature_code = 'pricing_management'`,
         [tenantAId]
       );
-      const disabledFeatRes = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/price-books`, { cookie: adminA.cookie });
+      const disabledFeatRes = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/price-books`,
+        { cookie: adminA.cookie }
+      );
       assert.equal(disabledFeatRes.status, 403);
       await adminPool.query(
         `UPDATE sv_control.entitlement SET enabled = true WHERE tenant_id = $1 AND feature_code = 'pricing_management'`,
@@ -571,12 +697,16 @@ test(
       });
       assert.equal(catStaples.status, 201);
 
-      const cycleCat = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/categories/${catBev.json.id}`, {
-        method: 'PATCH',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { version: catBev.json.version, parentCategoryId: catCarb.json.id }
-      });
+      const cycleCat = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/categories/${catBev.json.id}`,
+        {
+          method: 'PATCH',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: { version: catBev.json.version, parentCategoryId: catCarb.json.id }
+        }
+      );
       assert.equal(cycleCat.status, 409, 'Category hierarchy cycle must be rejected');
       assert.match(cycleCat.json.message, /Circular category hierarchy/i);
 
@@ -605,12 +735,16 @@ test(
       assert.equal(brandKisan.status, 201);
 
       // 4. Units of Measure (Seed 8 defaults)
-      const seedUnits = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/units/seed-defaults`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: {}
-      });
+      const seedUnits = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/units/seed-defaults`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {}
+        }
+      );
       assert.equal(seedUnits.status, 201);
       assert.ok(seedUnits.json.length >= 8);
       const uomByCode = Object.fromEntries(seedUnits.json.map((u) => [u.code, u]));
@@ -648,67 +782,120 @@ test(
       });
       assert.equal(exempt0.status, 201);
 
-      const taxCalcIntra = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/tax-rates/calculate`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { taxRateId: gst18.json.id, unitPrice: '1000.00', quantity: '2', taxInclusive: false, supplyType: 'INTRA_STATE' }
-      });
+      const taxCalcIntra = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/tax-rates/calculate`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            taxRateId: gst18.json.id,
+            unitPrice: '1000.00',
+            quantity: '2',
+            taxInclusive: false,
+            supplyType: 'INTRA_STATE'
+          }
+        }
+      );
       assert.equal(taxCalcIntra.status, 200);
       assert.equal(taxCalcIntra.json.cgst_amount, '180.00');
       assert.equal(taxCalcIntra.json.sgst_amount, '180.00');
       assert.equal(taxCalcIntra.json.gross_amount, '2360.00');
 
       // 6. Standard Object Customization (M07) & Workflow Trigger (M08) on `product`
-      const seedStd = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/standard-objects/seed`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: {}
-      });
+      const seedStd = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/standard-objects/seed`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {}
+        }
+      );
       assert.equal(seedStd.status, 201);
       assert.deepEqual(seedStd.json.map((object) => object.api_name).sort(), [
-        'brand', 'customer', 'goods_receipt', 'inventory_transaction', 'physical_stock_count', 'price_book',
-        'product', 'product_category', 'purchase_invoice', 'purchase_order', 'purchase_return', 'stock_transfer',
-        'supplier', 'supplier_debit_note', 'tax_rate', 'warehouse_location'
+        'brand',
+        'customer',
+        'goods_receipt',
+        'inventory_transaction',
+        'physical_stock_count',
+        'price_book',
+        'product',
+        'product_category',
+        'purchase_invoice',
+        'purchase_order',
+        'purchase_return',
+        'sales_credit_note',
+        'sales_delivery',
+        'sales_invoice',
+        'sales_order',
+        'sales_quotation',
+        'sales_return',
+        'stock_transfer',
+        'supplier',
+        'supplier_debit_note',
+        'tax_rate',
+        'warehouse_location'
       ]);
       const stdObjs = Object.fromEntries(seedStd.json.map((o) => [o.api_name, o]));
 
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/fields`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { apiName: 'shelf_life_days', label: 'Shelf Life (Days)', fieldType: 'INTEGER' }
-      });
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/fields`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { apiName: 'internal_margin_note', label: 'Internal Margin Note', fieldType: 'TEXT' }
-      });
-      const ruleCreate = await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/validation-rules`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: {
-          ruleName: 'Positive_Shelf_Life',
-          errorFieldApiName: 'shelf_life_days',
-          errorMessage: 'Shelf life must be at least 1 day when provided',
-          expressionJson: {
-            op: 'AND',
-            children: [
-              { op: 'IS_NOT_BLANK', field: 'shelf_life_days' },
-              { op: 'NUMERIC_COMPARE', field: 'shelf_life_days', comparator: 'LT', value: 1 }
-            ]
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/fields`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: { apiName: 'shelf_life_days', label: 'Shelf Life (Days)', fieldType: 'INTEGER' }
+        }
+      );
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/fields`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            apiName: 'internal_margin_note',
+            label: 'Internal Margin Note',
+            fieldType: 'TEXT'
           }
         }
-      });
+      );
+      const ruleCreate = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/validation-rules`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            ruleName: 'Positive_Shelf_Life',
+            errorFieldApiName: 'shelf_life_days',
+            errorMessage: 'Shelf life must be at least 1 day when provided',
+            expressionJson: {
+              op: 'AND',
+              children: [
+                { op: 'IS_NOT_BLANK', field: 'shelf_life_days' },
+                { op: 'NUMERIC_COMPARE', field: 'shelf_life_days', comparator: 'LT', value: 1 }
+              ]
+            }
+          }
+        }
+      );
       assert.equal(ruleCreate.status, 201, JSON.stringify(ruleCreate.json));
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/publish`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin }
-      });
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/customization/objects/${stdObjs.product.id}/publish`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin }
+        }
+      );
       await jsonReq(baseUrl, `/tenants/${tenantAId}/profiles/${profOpId}/fields`, {
         method: 'PUT',
         cookie: adminA.cookie,
@@ -716,7 +903,12 @@ test(
         body: {
           fields: [
             { objectName: 'product', fieldName: 'shelf_life_days', canRead: true, canEdit: true },
-            { objectName: 'product', fieldName: 'internal_margin_note', canRead: false, canEdit: false }
+            {
+              objectName: 'product',
+              fieldName: 'internal_margin_note',
+              canRead: false,
+              canEdit: false
+            }
           ]
         }
       });
@@ -739,7 +931,11 @@ test(
                 label: 'Notify',
                 x: 120,
                 y: 0,
-                config: { actionKind: 'CREATE_NOTIFICATION', notificationTitle: 'New SKU Added', notificationBody: 'Catalog updated' }
+                config: {
+                  actionKind: 'CREATE_NOTIFICATION',
+                  notificationTitle: 'New SKU Added',
+                  notificationBody: 'Catalog updated'
+                }
               },
               { id: 'e', type: 'END', label: 'End', x: 240, y: 0, config: {} }
             ],
@@ -751,11 +947,15 @@ test(
         }
       });
       assert.equal(stdWf.status, 201);
-      await jsonReq(baseUrl, `/tenants/${tenantAId}/automation/workflows/${stdWf.json.id}/publish`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin }
-      });
+      await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/automation/workflows/${stdWf.json.id}/publish`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin }
+        }
+      );
 
       // Validation rule rejects negative custom shelf_life_days
       const badRuleProd = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products`, {
@@ -816,7 +1016,11 @@ test(
             customData: { shelf_life_days: 180, internal_margin_note: 'Restricted HQ Margin Note' }
           }
         });
-        assert.equal(created.status, 201, `Failed creating QA-PRD-${num}: ${JSON.stringify(created.json)}`);
+        assert.equal(
+          created.status,
+          201,
+          `Failed creating QA-PRD-${num}: ${JSON.stringify(created.json)}`
+        );
         qaProducts.push(created.json);
       }
 
@@ -827,12 +1031,20 @@ test(
           [tenantAId, stdObjs.product.id]
         )
       ).rows[0].cnt;
-      assert.equal(dynProdRows, 0, 'Standard objects must not duplicate authoritative rows into sv_data.dynamic_record');
+      assert.equal(
+        dynProdRows,
+        0,
+        'Standard objects must not duplicate authoritative rows into sv_data.dynamic_record'
+      );
 
       // Confirm FLS hides internal_margin_note from opA while keeping shelf_life_days
-      const prod1Op = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products/${qaProducts[0].id}`, {
-        cookie: opA.cookie
-      });
+      const prod1Op = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/products/${qaProducts[0].id}`,
+        {
+          cookie: opA.cookie
+        }
+      );
       assert.equal(prod1Op.status, 200);
       assert.equal(prod1Op.json.custom_data_json.shelf_life_days, 180);
       assert.equal(prod1Op.json.custom_data_json.internal_margin_note, undefined);
@@ -868,9 +1080,13 @@ test(
       });
       assert.equal(dupBarcode.status, 409);
 
-      const byBarcode = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products/barcode/8901000000011`, {
-        cookie: opA.cookie
-      });
+      const byBarcode = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/products/barcode/8901000000011`,
+        {
+          cookie: opA.cookie
+        }
+      );
       assert.equal(byBarcode.status, 200);
       assert.equal(byBarcode.json.product_code, 'QA-PRD-01');
 
@@ -878,18 +1094,27 @@ test(
         method: 'POST',
         cookie: opA.cookie,
         headers: { Origin: origin },
-        body: { productId: qaProducts[0].id, fromUomId: uomByCode.CASE.id, toUomId: uomByCode.PCS.id, quantity: '5' }
+        body: {
+          productId: qaProducts[0].id,
+          fromUomId: uomByCode.CASE.id,
+          toUomId: uomByCode.PCS.id,
+          quantity: '5'
+        }
       });
       assert.equal(convRes.status, 200);
       assert.equal(convRes.json.convertedQuantity, '60');
 
       // Optimistic concurrency on product PATCH
-      const stalePatch = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products/${qaProducts[0].id}`, {
-        method: 'PATCH',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: { version: 99, description: 'Stale write attempt' }
-      });
+      const stalePatch = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/products/${qaProducts[0].id}`,
+        {
+          method: 'PATCH',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: { version: 99, description: 'Stale write attempt' }
+        }
+      );
       assert.equal(stalePatch.status, 409);
 
       // 8. Price Books, Tiers, Unauthorized Floor Override, Precedence & Immutable Revision History
@@ -897,46 +1122,65 @@ test(
         method: 'POST',
         cookie: adminA.cookie,
         headers: { Origin: origin },
-        body: { code: 'PB-RET', name: 'Retail Standard Book', bookType: 'RETAIL', isDefault: true, priority: 100 }
+        body: {
+          code: 'PB-RET',
+          name: 'Retail Standard Book',
+          bookType: 'RETAIL',
+          isDefault: true,
+          priority: 100
+        }
       });
       const distBook = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/price-books`, {
         method: 'POST',
         cookie: adminA.cookie,
         headers: { Origin: origin },
-        body: { code: 'PB-DIST', name: 'Distributor Rate Book', bookType: 'DISTRIBUTOR', priority: 50 }
+        body: {
+          code: 'PB-DIST',
+          name: 'Distributor Rate Book',
+          bookType: 'DISTRIBUTOR',
+          priority: 50
+        }
       });
       assert.equal(retailBook.status, 201);
       assert.equal(distBook.status, 201);
 
-      const retEntry = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/price-books/${retailBook.json.id}/entries`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: {
-          productId: qaProducts[0].id,
-          purchasePrice: '16.00',
-          sellingPrice: '24.00',
-          mrp: '30.00',
-          minSellingPrice: '20.00',
-          effectiveFrom: '2026-01-01',
-          tiers: [{ minQty: '10', maxQty: '49', unitPrice: '22.00' }]
+      const retEntry = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/price-books/${retailBook.json.id}/entries`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            productId: qaProducts[0].id,
+            purchasePrice: '16.00',
+            sellingPrice: '24.00',
+            mrp: '30.00',
+            minSellingPrice: '20.00',
+            effectiveFrom: '2026-01-01',
+            tiers: [{ minQty: '10', maxQty: '49', unitPrice: '22.00' }]
+          }
         }
-      });
+      );
       assert.equal(retEntry.status, 201);
 
-      const distEntry = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/price-books/${distBook.json.id}/entries`, {
-        method: 'POST',
-        cookie: adminA.cookie,
-        headers: { Origin: origin },
-        body: {
-          productId: qaProducts[0].id,
-          purchasePrice: '16.00',
-          sellingPrice: '19.50',
-          mrp: '30.00',
-          minSellingPrice: '18.00',
-          effectiveFrom: '2026-01-01'
+      const distEntry = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/price-books/${distBook.json.id}/entries`,
+        {
+          method: 'POST',
+          cookie: adminA.cookie,
+          headers: { Origin: origin },
+          body: {
+            productId: qaProducts[0].id,
+            purchasePrice: '16.00',
+            sellingPrice: '19.50',
+            mrp: '30.00',
+            minSellingPrice: '18.00',
+            effectiveFrom: '2026-01-01'
+          }
         }
-      });
+      );
       assert.equal(distEntry.status, 201);
 
       // opA lacks pricing.override_min_price -> lowering sellingPrice below minSellingPrice MUST return 403!
@@ -947,7 +1191,11 @@ test(
           method: 'PATCH',
           cookie: opA.cookie,
           headers: { Origin: origin },
-          body: { version: retEntry.json.version, sellingPrice: '17.00', reason: 'Unauthorized discount attempt' }
+          body: {
+            version: retEntry.json.version,
+            sellingPrice: '17.00',
+            reason: 'Unauthorized discount attempt'
+          }
         }
       );
       assert.equal(unauthFloorOverride.status, 403);
@@ -973,7 +1221,13 @@ test(
           pan: 'AAPFU0939F',
           assignedPriceBookId: distBook.json.id,
           creditLimit: '250000.00',
-          billingAddress: { label: 'HQ', line1: 'Plot 12 MIDC', city: 'Pune', state: 'Maharashtra', postalCode: '411019' }
+          billingAddress: {
+            label: 'HQ',
+            line1: 'Plot 12 MIDC',
+            city: 'Pune',
+            state: 'Maharashtra',
+            postalCode: '411019'
+          }
         }
       });
       assert.equal(distCust.status, 201, JSON.stringify(distCust.json));
@@ -992,35 +1246,62 @@ test(
       assert.equal(retailCust.status, 201);
 
       // Price resolution tests
-      const walkInPrice = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/pricing/resolve`, {
-        method: 'POST',
-        cookie: opA.cookie,
-        headers: { Origin: origin },
-        body: { productId: qaProducts[0].id, quantity: '1', asOfDate: '2026-06-15', includeTaxBreakdown: true }
-      });
+      const walkInPrice = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/pricing/resolve`,
+        {
+          method: 'POST',
+          cookie: opA.cookie,
+          headers: { Origin: origin },
+          body: {
+            productId: qaProducts[0].id,
+            quantity: '1',
+            asOfDate: '2026-06-15',
+            includeTaxBreakdown: true
+          }
+        }
+      );
       assert.equal(walkInPrice.status, 200);
       assert.equal(walkInPrice.json.resolution_source, 'DEFAULT_PRICE_BOOK');
       assert.equal(Number(walkInPrice.json.unit_selling_price), 24);
       assert.equal(walkInPrice.json.tax_breakdown.total_tax_amount, '4.32');
 
-      const tierCasePrice = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/pricing/resolve`, {
-        method: 'POST',
-        cookie: opA.cookie,
-        headers: { Origin: origin },
-        body: { productId: qaProducts[0].id, uomId: uomByCode.CASE.id, quantity: '1', asOfDate: '2026-06-15' }
-      });
+      const tierCasePrice = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/pricing/resolve`,
+        {
+          method: 'POST',
+          cookie: opA.cookie,
+          headers: { Origin: origin },
+          body: {
+            productId: qaProducts[0].id,
+            uomId: uomByCode.CASE.id,
+            quantity: '1',
+            asOfDate: '2026-06-15'
+          }
+        }
+      );
       assert.equal(tierCasePrice.status, 200);
       assert.equal(tierCasePrice.json.derivation_mode, 'DERIVED_FROM_BASE_UOM');
       // 1 CASE = 12 base PCS -> triggers tier 10..49 @ 22.00 * 12 = 264.0000 per CASE
       assert.equal(Number(tierCasePrice.json.unit_selling_price), 264);
       assert.ok(tierCasePrice.json.applied_tier_id);
 
-      const distResolved = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/pricing/resolve`, {
-        method: 'POST',
-        cookie: opA.cookie,
-        headers: { Origin: origin },
-        body: { productId: qaProducts[0].id, customerId: distCust.json.id, quantity: '1', asOfDate: '2026-06-15' }
-      });
+      const distResolved = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/pricing/resolve`,
+        {
+          method: 'POST',
+          cookie: opA.cookie,
+          headers: { Origin: origin },
+          body: {
+            productId: qaProducts[0].id,
+            customerId: distCust.json.id,
+            quantity: '1',
+            asOfDate: '2026-06-15'
+          }
+        }
+      );
       assert.equal(distResolved.status, 200);
       assert.equal(distResolved.json.resolution_source, 'CUSTOMER_PRICE_BOOK');
       assert.equal(Number(distResolved.json.unit_selling_price), 19.5);
@@ -1043,61 +1324,112 @@ test(
       assert.equal(supRes.status, 201);
       assert.equal(supRes.json.bank_account_number, '112233445566');
 
-      const supOp = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/suppliers/${supRes.json.id}`, {
-        cookie: opA.cookie
-      });
+      const supOp = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/suppliers/${supRes.json.id}`,
+        {
+          cookie: opA.cookie
+        }
+      );
       assert.equal(supOp.status, 200);
-      assert.equal(supOp.json.bank_account_number, null, 'Restricted banking account number must be null without suppliers.bank_details.read');
+      assert.equal(
+        supOp.json.bank_account_number,
+        null,
+        'Restricted banking account number must be null without suppliers.bank_details.read'
+      );
       assert.equal(supOp.json.bank_account_masked, '********5566');
 
       // Immutable price revision history check + direct SQL mutation denial
-      const revs = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/pricing/revisions?priceBookId=${retailBook.json.id}`, {
-        cookie: adminA.cookie
-      });
+      const revs = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/master-data/pricing/revisions?priceBookId=${retailBook.json.id}`,
+        {
+          cookie: adminA.cookie
+        }
+      );
       assert.equal(revs.status, 200);
       assert.ok(revs.json.length >= 1);
 
       await withTenantScope(tenantPool, adminA.id, tenantAId, async (client) => {
         await assert.rejects(
-          () => client.query(`DELETE FROM sv_data.price_revision_history WHERE tenant_id = $1`, [tenantAId]),
+          () =>
+            client.query(`DELETE FROM sv_data.price_revision_history WHERE tenant_id = $1`, [
+              tenantAId
+            ]),
           /permission denied|immutable|cannot be modified/i
         );
       });
 
       // 10. Universal Search across Standard Master Objects + Cross-Tenant RLS/API Isolation
-      const searchOk = await jsonReq(baseUrl, `/tenants/${tenantAId}/workspace/search?q=QA-PRD-01`, {
-        cookie: opA.cookie
-      });
+      const searchOk = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/workspace/search?q=QA-PRD-01`,
+        {
+          cookie: opA.cookie
+        }
+      );
       assert.equal(searchOk.status, 200);
-      assert.ok(searchOk.json.records.some((r) => r.objectApiName === 'product' && r.recordId === qaProducts[0].id));
+      assert.ok(
+        searchOk.json.records.some(
+          (r) => r.objectApiName === 'product' && r.recordId === qaProducts[0].id
+        )
+      );
 
-      const searchDenied = await jsonReq(baseUrl, `/tenants/${tenantAId}/workspace/search?q=QA-PRD-01`, {
-        cookie: lockedA.cookie
-      });
+      const searchDenied = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantAId}/workspace/search?q=QA-PRD-01`,
+        {
+          cookie: lockedA.cookie
+        }
+      );
       assert.equal(searchDenied.status, 200);
-      assert.equal(searchDenied.json.records.filter((r) => r.objectApiName === 'product').length, 0);
+      assert.equal(
+        searchDenied.json.records.filter((r) => r.objectApiName === 'product').length,
+        0
+      );
 
       // Cross-tenant API + RLS verification
-      const crossApi = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products`, { cookie: adminB.cookie });
-      assert.equal(crossApi.status, 403);
-      const crossProd = await jsonReq(baseUrl, `/tenants/${tenantBId}/master-data/products/${qaProducts[0].id}`, {
+      const crossApi = await jsonReq(baseUrl, `/tenants/${tenantAId}/master-data/products`, {
         cookie: adminB.cookie
       });
+      assert.equal(crossApi.status, 403);
+      const crossProd = await jsonReq(
+        baseUrl,
+        `/tenants/${tenantBId}/master-data/products/${qaProducts[0].id}`,
+        {
+          cookie: adminB.cookie
+        }
+      );
       assert.equal(crossProd.status, 404);
 
       await withTenantScope(tenantPool, adminB.id, tenantBId, async (client) => {
-        const leaked = await client.query(`SELECT count(*)::int AS cnt FROM sv_data.product WHERE tenant_id = $1`, [tenantAId]);
-        assert.equal(leaked.rows[0].cnt, 0, 'FORCE RLS must prevent Tenant B from seeing Tenant A products');
+        const leaked = await client.query(
+          `SELECT count(*)::int AS cnt FROM sv_data.product WHERE tenant_id = $1`,
+          [tenantAId]
+        );
+        assert.equal(
+          leaked.rows[0].cnt,
+          0,
+          'FORCE RLS must prevent Tenant B from seeing Tenant A products'
+        );
       });
     } finally {
       await stopChild(apiChild);
       for (const tId of createdTenantIds) {
-        await adminPool.query(`UPDATE sv_control.tenant SET status = 'SUSPENDED' WHERE id = $1`, [tId]).catch(() => {});
+        await adminPool
+          .query(`UPDATE sv_control.tenant SET status = 'SUSPENDED' WHERE id = $1`, [tId])
+          .catch(() => {});
       }
       for (const uId of createdUserIds) {
-        await adminPool.query(`DELETE FROM sv_auth.ba_two_factor WHERE "userId" = $1`, [uId]).catch(() => {});
-        await adminPool.query(`DELETE FROM sv_auth.ba_session WHERE "userId" = $1`, [uId]).catch(() => {});
-        await adminPool.query(`DELETE FROM sv_auth.ba_account WHERE "userId" = $1`, [uId]).catch(() => {});
+        await adminPool
+          .query(`DELETE FROM sv_auth.ba_two_factor WHERE "userId" = $1`, [uId])
+          .catch(() => {});
+        await adminPool
+          .query(`DELETE FROM sv_auth.ba_session WHERE "userId" = $1`, [uId])
+          .catch(() => {});
+        await adminPool
+          .query(`DELETE FROM sv_auth.ba_account WHERE "userId" = $1`, [uId])
+          .catch(() => {});
         await adminPool.query(`DELETE FROM sv_auth.ba_user WHERE id = $1`, [uId]).catch(() => {});
       }
       await Promise.allSettled([adminPool.end(), tenantPool.end(), authBundle.pool?.end()]);

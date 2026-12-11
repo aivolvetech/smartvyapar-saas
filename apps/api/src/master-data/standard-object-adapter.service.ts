@@ -1,13 +1,5 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable
-} from '@nestjs/common';
-import {
-  evaluateRuleExpressionAst,
-  validateAndNormalizeFieldValue
-} from '@sv/authorization';
+import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { evaluateRuleExpressionAst, validateAndNormalizeFieldValue } from '@sv/authorization';
 import type {
   CustomFieldDto,
   CustomObjectDto,
@@ -33,24 +25,70 @@ interface StandardObjectSeedSpec {
 
 const STANDARD_OBJECT_SPECS: StandardObjectSeedSpec[] = [
   {
+    apiName: 'sales_order',
+    singularLabel: 'Sales Order',
+    pluralLabel: 'Sales Orders',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'sales_quotation',
+    singularLabel: 'Sales Quotation',
+    pluralLabel: 'Sales Quotations',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'sales_delivery',
+    singularLabel: 'Delivery',
+    pluralLabel: 'Deliverys',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'sales_invoice',
+    singularLabel: 'Sales Invoice',
+    pluralLabel: 'Sales Invoices',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'sales_return',
+    singularLabel: 'Sales Return',
+    pluralLabel: 'Sales Returns',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+  {
+    apiName: 'sales_credit_note',
+    singularLabel: 'Credit Note',
+    pluralLabel: 'Credit Notes',
+    description: 'Relational sales document; use sales domain operations.',
+    recordNameLabel: 'Document Number'
+  },
+
+  {
     apiName: 'product',
     singularLabel: 'Product',
     pluralLabel: 'Products',
-    description: 'Standard Master Data Product catalog item (relational sv_data.product + M07 extensions).',
+    description:
+      'Standard Master Data Product catalog item (relational sv_data.product + M07 extensions).',
     recordNameLabel: 'Product Name'
   },
   {
     apiName: 'customer',
     singularLabel: 'Customer',
     pluralLabel: 'Customers',
-    description: 'Standard Customer account & shipping addresses (relational sv_data.customer + M07 extensions).',
+    description:
+      'Standard Customer account & shipping addresses (relational sv_data.customer + M07 extensions).',
     recordNameLabel: 'Customer Name'
   },
   {
     apiName: 'supplier',
     singularLabel: 'Supplier',
     pluralLabel: 'Suppliers',
-    description: 'Standard Supplier master with masked banking FLS (relational sv_data.supplier + M07 extensions).',
+    description:
+      'Standard Supplier master with masked banking FLS (relational sv_data.supplier + M07 extensions).',
     recordNameLabel: 'Supplier Name'
   },
   {
@@ -152,7 +190,10 @@ export interface ResolvedStandardObjectMeta {
   flsMap: Map<string, { can_read: boolean; can_edit: boolean }>;
   customFields: Array<CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
   customFieldMap: Map<string, CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
-  readableCustomFieldMap: Map<string, CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }>;
+  readableCustomFieldMap: Map<
+    string,
+    CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }
+  >;
   recordTypes: RecordTypeDto[];
   layouts: PageLayoutDto[];
   listViews: ListViewDto[];
@@ -205,7 +246,15 @@ export class StandardObjectAdapterService {
            RETURNING id, tenant_id, api_name, singular_label, plural_label, description, help_text,
                      is_standard, record_name_label, record_name_type, auto_number_format,
                      auto_number_next::text, status, active, published_version, created_at, updated_at`,
-          [tenantId, spec.apiName, spec.singularLabel, spec.pluralLabel, spec.description, spec.recordNameLabel, actorUserId]
+          [
+            tenantId,
+            spec.apiName,
+            spec.singularLabel,
+            spec.pluralLabel,
+            spec.description,
+            spec.recordNameLabel,
+            actorUserId
+          ]
         )
       ).rows[0]!;
       out.push(created);
@@ -274,7 +323,12 @@ export class StandardObjectAdapterService {
     let objectOverride: ResolvedStandardObjectMeta['objectOverride'] = null;
     if (!isAdmin && profileId) {
       const op = (
-        await client.query<{ can_read: boolean; can_create: boolean; can_update: boolean; can_delete: boolean }>(
+        await client.query<{
+          can_read: boolean;
+          can_create: boolean;
+          can_update: boolean;
+          can_delete: boolean;
+        }>(
           `SELECT can_read, can_create, can_update, can_delete
            FROM sv_data.custom_object_permission
            WHERE tenant_id = $1 AND object_id = $2 AND profile_id = $3`,
@@ -312,7 +366,9 @@ export class StandardObjectAdapterService {
     });
 
     const customFieldMap = new Map(customFields.map((f) => [f.api_name, f]));
-    const readableCustomFieldMap = new Map(customFields.filter((f) => f.effectiveRead).map((f) => [f.api_name, f]));
+    const readableCustomFieldMap = new Map(
+      customFields.filter((f) => f.effectiveRead).map((f) => [f.api_name, f])
+    );
 
     const allRecordTypes = (
       await client.query<RecordTypeDto>(
@@ -327,7 +383,9 @@ export class StandardObjectAdapterService {
     const recordTypes = isAdmin
       ? allRecordTypes
       : allRecordTypes.filter(
-          (rt) => rt.allowed_profile_ids.length === 0 || (profileId !== null && rt.allowed_profile_ids.includes(profileId))
+          (rt) =>
+            rt.allowed_profile_ids.length === 0 ||
+            (profileId !== null && rt.allowed_profile_ids.includes(profileId))
         );
 
     const layouts = (
@@ -394,7 +452,12 @@ export class StandardObjectAdapterService {
     tenantId: string,
     ctx: VerifiedTenantContext,
     objectApiName: StandardMasterObjectApiName,
-    basePermissions: { canRead: boolean; canCreate: boolean; canUpdate: boolean; canDelete: boolean }
+    basePermissions: {
+      canRead: boolean;
+      canCreate: boolean;
+      canUpdate: boolean;
+      canDelete: boolean;
+    }
   ): Promise<DynamicObjectRuntimeBundleDto> {
     await this.ensureStandardObjectsSeeded(client, tenantId, ctx.userId);
     const meta = await this.resolveStandardMetadata(client, tenantId, objectApiName, ctx);
@@ -402,10 +465,14 @@ export class StandardObjectAdapterService {
       throw new BadRequestException(`Standard object ${objectApiName} is not registered`);
     }
     const effectivePermissions = {
-      canRead: basePermissions.canRead && (meta.objectOverride ? meta.objectOverride.canRead : true),
-      canCreate: basePermissions.canCreate && (meta.objectOverride ? meta.objectOverride.canCreate : true),
-      canUpdate: basePermissions.canUpdate && (meta.objectOverride ? meta.objectOverride.canUpdate : true),
-      canDelete: basePermissions.canDelete && (meta.objectOverride ? meta.objectOverride.canDelete : true)
+      canRead:
+        basePermissions.canRead && (meta.objectOverride ? meta.objectOverride.canRead : true),
+      canCreate:
+        basePermissions.canCreate && (meta.objectOverride ? meta.objectOverride.canCreate : true),
+      canUpdate:
+        basePermissions.canUpdate && (meta.objectOverride ? meta.objectOverride.canUpdate : true),
+      canDelete:
+        basePermissions.canDelete && (meta.objectOverride ? meta.objectOverride.canDelete : true)
     };
     return {
       object: meta.object,
@@ -467,7 +534,9 @@ export class StandardObjectAdapterService {
     fieldName: string
   ): void {
     if (!this.isCoreFieldReadable(ctx, meta.flsMap, fieldName)) {
-      throw new ForbiddenException(`Field-level security denies reading or filtering by field ${fieldName}`);
+      throw new ForbiddenException(
+        `Field-level security denies reading or filtering by field ${fieldName}`
+      );
     }
   }
 
@@ -496,11 +565,7 @@ export class StandardObjectAdapterService {
     });
   }
 
-  buildScopeSqlPredicates(
-    ctx: VerifiedTenantContext,
-    params: unknown[],
-    alias = 'r'
-  ): string[] {
+  buildScopeSqlPredicates(ctx: VerifiedTenantContext, params: unknown[], alias = 'r'): string[] {
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') {
       return [];
     }
@@ -593,7 +658,8 @@ export class StandardObjectAdapterService {
     const normalizedCustomData: Record<string, unknown> = { ...existing };
     for (const field of meta.customFields) {
       const rawVal = mergedCustom[field.api_name];
-      const skipEditValidation = !params.isCreate && !Object.prototype.hasOwnProperty.call(supplied, field.api_name);
+      const skipEditValidation =
+        !params.isCreate && !Object.prototype.hasOwnProperty.call(supplied, field.api_name);
 
       if (field.required && field.effectiveRead && !skipEditValidation) {
         const isBlank =
@@ -602,7 +668,9 @@ export class StandardObjectAdapterService {
           (typeof rawVal === 'string' && rawVal.trim().length === 0) ||
           (Array.isArray(rawVal) && rawVal.length === 0);
         if (isBlank && (field.effectiveEdit || params.isCreate)) {
-          throw new BadRequestException(`Required custom field missing: ${field.label} (${field.api_name})`);
+          throw new BadRequestException(
+            `Required custom field missing: ${field.label} (${field.api_name})`
+          );
         }
       }
 
@@ -614,7 +682,8 @@ export class StandardObjectAdapterService {
       }
 
       const picklistOverride =
-        chosenRt?.picklist_restrictions_json && Array.isArray(chosenRt.picklist_restrictions_json[field.api_name])
+        chosenRt?.picklist_restrictions_json &&
+        Array.isArray(chosenRt.picklist_restrictions_json[field.api_name])
           ? chosenRt.picklist_restrictions_json[field.api_name]
           : undefined;
 
@@ -625,10 +694,16 @@ export class StandardObjectAdapterService {
         }
         if (field.field_type === 'LOOKUP' && typeof valRes.normalizedValue === 'string') {
           if (!field.lookup_object_id) {
-            throw new BadRequestException(`Lookup field ${field.api_name} has no target object configured`);
+            throw new BadRequestException(
+              `Lookup field ${field.api_name} has no target object configured`
+            );
           }
           const targetRec = (
-            await client.query<{ organization_id: string | null; branch_id: string | null; warehouse_id: string | null }>(
+            await client.query<{
+              organization_id: string | null;
+              branch_id: string | null;
+              warehouse_id: string | null;
+            }>(
               `SELECT organization_id, branch_id, warehouse_id
                FROM sv_data.dynamic_record
                WHERE tenant_id = $1 AND object_id = $2 AND id = $3 AND archived = false`,
@@ -636,7 +711,9 @@ export class StandardObjectAdapterService {
             )
           ).rows[0];
           if (!targetRec) {
-            throw new BadRequestException(`Referenced lookup record not found for field ${field.api_name}`);
+            throw new BadRequestException(
+              `Referenced lookup record not found for field ${field.api_name}`
+            );
           }
           this.recordsService.assertRecordScope(ctx, targetRec);
         }

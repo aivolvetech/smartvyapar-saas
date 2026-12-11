@@ -44,8 +44,14 @@ import { MasterDataPartyService } from './master-data-party.service.js';
 import { PricingService } from './pricing.service.js';
 import { StandardObjectAdapterService } from './standard-object-adapter.service.js';
 
-const decimalStr = z.string().trim().regex(/^[0-9]+(\.[0-9]{1,6})?$/);
-const dateStr = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/);
+const decimalStr = z
+  .string()
+  .trim()
+  .regex(/^[0-9]+(\.[0-9]{1,6})?$/);
+const dateStr = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/);
 const standardObjectEnum = z.enum([
   'product',
   'customer',
@@ -58,6 +64,12 @@ const standardObjectEnum = z.enum([
   'inventory_transaction',
   'stock_transfer',
   'physical_stock_count',
+  'sales_order',
+  'sales_quotation',
+  'sales_delivery',
+  'sales_invoice',
+  'sales_return',
+  'sales_credit_note',
   'purchase_order',
   'goods_receipt',
   'purchase_invoice',
@@ -146,7 +158,10 @@ const uomConvertSchema = z
     productId: z.uuid(),
     fromUomId: z.uuid(),
     toUomId: z.uuid(),
-    quantity: z.string().trim().regex(/^[0-9]+(\.[0-9]{1,12})?$/)
+    quantity: z
+      .string()
+      .trim()
+      .regex(/^[0-9]+(\.[0-9]{1,12})?$/)
   })
   .strict();
 
@@ -340,7 +355,9 @@ const customerCreateSchema = z
   .object({
     customerCode: z.string().trim().min(1).max(32),
     name: z.string().trim().min(1).max(200),
-    customerType: z.enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS']).optional(),
+    customerType: z
+      .enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'])
+      .optional(),
     parentDistributorId: z.uuid().nullable().optional(),
     contactPerson: z.string().trim().max(120).optional(),
     mobile: z.string().trim().max(24).nullable().optional(),
@@ -365,7 +382,9 @@ const customerUpdateSchema = z
     version: z.number().int().min(1),
     customerCode: z.string().trim().min(1).max(32).optional(),
     name: z.string().trim().min(1).max(200).optional(),
-    customerType: z.enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS']).optional(),
+    customerType: z
+      .enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'])
+      .optional(),
     parentDistributorId: z.uuid().nullable().optional(),
     contactPerson: z.string().trim().max(120).optional(),
     mobile: z.string().trim().max(24).nullable().optional(),
@@ -524,7 +543,11 @@ const resolvePriceSchema = z
     productId: z.uuid(),
     customerId: z.uuid().nullable().optional(),
     uomId: z.uuid().nullable().optional(),
-    quantity: z.string().trim().regex(/^[0-9]+(\.[0-9]{1,12})?$/).optional(),
+    quantity: z
+      .string()
+      .trim()
+      .regex(/^[0-9]+(\.[0-9]{1,12})?$/)
+      .optional(),
     asOfDate: dateStr.optional(),
     organizationId: z.uuid().nullable().optional(),
     branchId: z.uuid().nullable().optional(),
@@ -550,7 +573,9 @@ export class MasterDataController {
   // ==================== Standard Object Metadata Integration ====================
 
   @Post('standard-objects/seed')
-  @ApiOperation({ summary: 'Ensure standard M10.1 business object metadata definitions exist for Object Manager' })
+  @ApiOperation({
+    summary: 'Ensure standard M10.1 business object metadata definitions exist for Object Manager'
+  })
   async seedStandardObjects(@Req() req: Request, @Param('id') rawId: string) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
@@ -567,7 +592,10 @@ export class MasterDataController {
   }
 
   @Get('standard-objects/:objectApiName/metadata')
-  @ApiOperation({ summary: 'Resolve M07 standard object customization metadata (fields, layouts, record types, rules)' })
+  @ApiOperation({
+    summary:
+      'Resolve M07 standard object customization metadata (fields, layouts, record types, rules)'
+  })
   async getStandardObjectMetadata(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -577,7 +605,10 @@ export class MasterDataController {
     const tenantId = validateInput(uuidSchema, rawId);
     const objectApiName = validateInput(standardObjectEnum, rawObj) as StandardMasterObjectApiName;
 
-    const featureByObj: Record<StandardMasterObjectApiName, { feat: string; readPerm: string; prefix: string }> = {
+    const featureByObj: Record<
+      StandardMasterObjectApiName,
+      { feat: string; readPerm: string; prefix: string }
+    > = {
       product: { feat: 'product_catalog', readPerm: 'products.read', prefix: 'products' },
       product_category: { feat: 'product_catalog', readPerm: 'products.read', prefix: 'products' },
       brand: { feat: 'product_catalog', readPerm: 'products.read', prefix: 'products' },
@@ -585,15 +616,37 @@ export class MasterDataController {
       supplier: { feat: 'supplier_management', readPerm: 'suppliers.read', prefix: 'suppliers' },
       price_book: { feat: 'pricing_management', readPerm: 'pricing.read', prefix: 'pricing' },
       tax_rate: { feat: 'tax_configuration', readPerm: 'tax.read', prefix: 'tax' },
-      warehouse_location: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
+      warehouse_location: {
+        feat: 'warehouse_management',
+        readPerm: 'inventory.read',
+        prefix: 'inventory'
+      },
       inventory_transaction: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' },
-      stock_transfer: { feat: 'warehouse_management', readPerm: 'inventory.read', prefix: 'inventory' },
+      stock_transfer: {
+        feat: 'warehouse_management',
+        readPerm: 'inventory.read',
+        prefix: 'inventory'
+      },
       physical_stock_count: { feat: 'inventory', readPerm: 'inventory.read', prefix: 'inventory' },
+      sales_order: { feat: 'sales_orders', readPerm: 'sales.read', prefix: 'sales' },
+      sales_quotation: { feat: 'sales_orders', readPerm: 'sales.read', prefix: 'sales' },
+      sales_delivery: { feat: 'sales_orders', readPerm: 'sales.read', prefix: 'sales' },
+      sales_invoice: { feat: 'sales_invoices', readPerm: 'sales.read', prefix: 'sales' },
+      sales_return: { feat: 'sales_returns', readPerm: 'sales.read', prefix: 'sales' },
+      sales_credit_note: { feat: 'sales_returns', readPerm: 'sales.read', prefix: 'sales' },
       purchase_order: { feat: 'purchase_orders', readPerm: 'purchase.read', prefix: 'purchase' },
       goods_receipt: { feat: 'purchase_orders', readPerm: 'purchase.read', prefix: 'purchase' },
-      purchase_invoice: { feat: 'purchase_invoices', readPerm: 'purchase.read', prefix: 'purchase' },
+      purchase_invoice: {
+        feat: 'purchase_invoices',
+        readPerm: 'purchase.read',
+        prefix: 'purchase'
+      },
       purchase_return: { feat: 'purchase_returns', readPerm: 'purchase.read', prefix: 'purchase' },
-      supplier_debit_note: { feat: 'purchase_returns', readPerm: 'purchase.read', prefix: 'purchase' }
+      supplier_debit_note: {
+        feat: 'purchase_returns',
+        readPerm: 'purchase.read',
+        prefix: 'purchase'
+      }
     };
     const cfg = featureByObj[objectApiName];
 
@@ -649,7 +702,11 @@ export class MasterDataController {
   }
 
   @Post('categories')
-  async createCategory(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<ProductCategoryDto> {
+  async createCategory(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<ProductCategoryDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(categoryCreateSchema, body);
@@ -698,7 +755,11 @@ export class MasterDataController {
 
   @Post('categories/:catId/archive')
   @HttpCode(200)
-  async archiveCategory(@Req() req: Request, @Param('id') rawId: string, @Param('catId') rawCatId: string) {
+  async archiveCategory(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('catId') rawCatId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const catId = validateInput(uuidSchema, rawCatId);
@@ -719,7 +780,11 @@ export class MasterDataController {
 
   @Post('categories/:catId/restore')
   @HttpCode(200)
-  async restoreCategory(@Req() req: Request, @Param('id') rawId: string, @Param('catId') rawCatId: string) {
+  async restoreCategory(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('catId') rawCatId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const catId = validateInput(uuidSchema, rawCatId);
@@ -770,7 +835,11 @@ export class MasterDataController {
   }
 
   @Post('brands')
-  async createBrand(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<BrandDto> {
+  async createBrand(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<BrandDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(brandCreateSchema, body);
@@ -819,7 +888,11 @@ export class MasterDataController {
 
   @Post('brands/:brandId/archive')
   @HttpCode(200)
-  async archiveBrand(@Req() req: Request, @Param('id') rawId: string, @Param('brandId') rawBrandId: string) {
+  async archiveBrand(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('brandId') rawBrandId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const brandId = validateInput(uuidSchema, rawBrandId);
@@ -840,7 +913,11 @@ export class MasterDataController {
 
   @Post('brands/:brandId/restore')
   @HttpCode(200)
-  async restoreBrand(@Req() req: Request, @Param('id') rawId: string, @Param('brandId') rawBrandId: string) {
+  async restoreBrand(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('brandId') rawBrandId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const brandId = validateInput(uuidSchema, rawBrandId);
@@ -881,7 +958,10 @@ export class MasterDataController {
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
-      return this.catalog.listUnits(client, tenantId, { search, activeOnly: activeOnly === 'true' });
+      return this.catalog.listUnits(client, tenantId, {
+        search,
+        activeOnly: activeOnly === 'true'
+      });
     });
   }
 
@@ -905,7 +985,11 @@ export class MasterDataController {
   }
 
   @Post('units')
-  async createUnit(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<UnitOfMeasureDto> {
+  async createUnit(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<UnitOfMeasureDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(uomCreateSchema, body);
@@ -992,12 +1076,18 @@ export class MasterDataController {
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
       });
-      return this.catalog.listTaxRates(client, tenantId, ctx, { activeOnly: activeOnly === 'true' });
+      return this.catalog.listTaxRates(client, tenantId, ctx, {
+        activeOnly: activeOnly === 'true'
+      });
     });
   }
 
   @Post('tax-rates')
-  async createTaxRate(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<TaxRateDto> {
+  async createTaxRate(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<TaxRateDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(taxCreateSchema, body);
@@ -1046,7 +1136,11 @@ export class MasterDataController {
 
   @Post('tax-rates/calculate')
   @HttpCode(200)
-  async calculateTax(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<TaxCalculationBreakdownDto> {
+  async calculateTax(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<TaxCalculationBreakdownDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(taxCalculateSchema, body);
@@ -1135,7 +1229,11 @@ export class MasterDataController {
   }
 
   @Get('products/:productId')
-  async getProduct(@Req() req: Request, @Param('id') rawId: string, @Param('productId') rawProdId: string): Promise<ProductDto> {
+  async getProduct(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('productId') rawProdId: string
+  ): Promise<ProductDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const productId = validateInput(uuidSchema, rawProdId);
@@ -1155,7 +1253,11 @@ export class MasterDataController {
   }
 
   @Post('products')
-  async createProduct(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<ProductDto> {
+  async createProduct(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<ProductDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(productCreateSchema, body);
@@ -1230,7 +1332,11 @@ export class MasterDataController {
 
   @Post('products/:productId/archive')
   @HttpCode(200)
-  async archiveProduct(@Req() req: Request, @Param('id') rawId: string, @Param('productId') rawProdId: string): Promise<ProductDto> {
+  async archiveProduct(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('productId') rawProdId: string
+  ): Promise<ProductDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const productId = validateInput(uuidSchema, rawProdId);
@@ -1251,7 +1357,11 @@ export class MasterDataController {
 
   @Post('products/:productId/restore')
   @HttpCode(200)
-  async restoreProduct(@Req() req: Request, @Param('id') rawId: string, @Param('productId') rawProdId: string): Promise<ProductDto> {
+  async restoreProduct(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('productId') rawProdId: string
+  ): Promise<ProductDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const productId = validateInput(uuidSchema, rawProdId);
@@ -1338,7 +1448,8 @@ export class MasterDataController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const cType =
-      customerType && ['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'].includes(customerType)
+      customerType &&
+      ['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'].includes(customerType)
         ? (customerType as 'RETAILER' | 'DISTRIBUTOR' | 'WHOLESALER' | 'INDIVIDUAL' | 'BUSINESS')
         : undefined;
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
@@ -1364,7 +1475,11 @@ export class MasterDataController {
   }
 
   @Get('customers/:customerId')
-  async getCustomer(@Req() req: Request, @Param('id') rawId: string, @Param('customerId') rawCustId: string): Promise<CustomerDto> {
+  async getCustomer(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('customerId') rawCustId: string
+  ): Promise<CustomerDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const customerId = validateInput(uuidSchema, rawCustId);
@@ -1384,7 +1499,11 @@ export class MasterDataController {
   }
 
   @Post('customers')
-  async createCustomer(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<CustomerDto> {
+  async createCustomer(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<CustomerDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(customerCreateSchema, body);
@@ -1433,7 +1552,11 @@ export class MasterDataController {
 
   @Post('customers/:customerId/archive')
   @HttpCode(200)
-  async archiveCustomer(@Req() req: Request, @Param('id') rawId: string, @Param('customerId') rawCustId: string) {
+  async archiveCustomer(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('customerId') rawCustId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const customerId = validateInput(uuidSchema, rawCustId);
@@ -1454,7 +1577,11 @@ export class MasterDataController {
 
   @Post('customers/:customerId/restore')
   @HttpCode(200)
-  async restoreCustomer(@Req() req: Request, @Param('id') rawId: string, @Param('customerId') rawCustId: string) {
+  async restoreCustomer(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('customerId') rawCustId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const customerId = validateInput(uuidSchema, rawCustId);
@@ -1561,7 +1688,11 @@ export class MasterDataController {
   }
 
   @Get('suppliers/:supplierId')
-  async getSupplier(@Req() req: Request, @Param('id') rawId: string, @Param('supplierId') rawSupId: string): Promise<SupplierDto> {
+  async getSupplier(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('supplierId') rawSupId: string
+  ): Promise<SupplierDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const supplierId = validateInput(uuidSchema, rawSupId);
@@ -1581,7 +1712,11 @@ export class MasterDataController {
   }
 
   @Post('suppliers')
-  async createSupplier(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<SupplierDto> {
+  async createSupplier(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<SupplierDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(supplierCreateSchema, body);
@@ -1630,7 +1765,11 @@ export class MasterDataController {
 
   @Post('suppliers/:supplierId/archive')
   @HttpCode(200)
-  async archiveSupplier(@Req() req: Request, @Param('id') rawId: string, @Param('supplierId') rawSupId: string) {
+  async archiveSupplier(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('supplierId') rawSupId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const supplierId = validateInput(uuidSchema, rawSupId);
@@ -1651,7 +1790,11 @@ export class MasterDataController {
 
   @Post('suppliers/:supplierId/restore')
   @HttpCode(200)
-  async restoreSupplier(@Req() req: Request, @Param('id') rawId: string, @Param('supplierId') rawSupId: string) {
+  async restoreSupplier(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('supplierId') rawSupId: string
+  ) {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const supplierId = validateInput(uuidSchema, rawSupId);
@@ -1760,7 +1903,11 @@ export class MasterDataController {
   }
 
   @Post('price-books')
-  async createPriceBook(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<PriceBookDto> {
+  async createPriceBook(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<PriceBookDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(priceBookCreateSchema, body);
@@ -1835,7 +1982,11 @@ export class MasterDataController {
 
   @Post('price-books/:pbId/archive')
   @HttpCode(200)
-  async archivePriceBook(@Req() req: Request, @Param('id') rawId: string, @Param('pbId') rawPbId: string): Promise<PriceBookDto> {
+  async archivePriceBook(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('pbId') rawPbId: string
+  ): Promise<PriceBookDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const pbId = validateInput(uuidSchema, rawPbId);
@@ -1999,7 +2150,11 @@ export class MasterDataController {
 
   @Post('pricing/resolve')
   @HttpCode(200)
-  async resolvePrice(@Req() req: Request, @Param('id') rawId: string, @Body() body: unknown): Promise<ResolvedPriceDto> {
+  async resolvePrice(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<ResolvedPriceDto> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(resolvePriceSchema, body);

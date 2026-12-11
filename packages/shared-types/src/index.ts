@@ -552,7 +552,8 @@ export interface TenantAuthEventDto {
   id: string;
   user_id: string | null;
   email: string;
-  event_type: 'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED';
+  event_type:
+    'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED';
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
@@ -656,9 +657,24 @@ export type TabIconKey =
 export type ValidationRuleNode =
   | { op: 'IS_BLANK'; field: string }
   | { op: 'IS_NOT_BLANK'; field: string }
-  | { op: 'NUMERIC_COMPARE'; field: string; comparator: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NEQ'; value: number }
-  | { op: 'DATE_COMPARE'; field: string; comparator: 'BEFORE' | 'AFTER' | 'ON_OR_BEFORE' | 'ON_OR_AFTER' | 'EQUALS'; value: string }
-  | { op: 'FIELD_COMPARE'; leftField: string; comparator: 'EQ' | 'NEQ' | 'GT' | 'GTE' | 'LT' | 'LTE'; rightField: string }
+  | {
+      op: 'NUMERIC_COMPARE';
+      field: string;
+      comparator: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NEQ';
+      value: number;
+    }
+  | {
+      op: 'DATE_COMPARE';
+      field: string;
+      comparator: 'BEFORE' | 'AFTER' | 'ON_OR_BEFORE' | 'ON_OR_AFTER' | 'EQUALS';
+      value: string;
+    }
+  | {
+      op: 'FIELD_COMPARE';
+      leftField: string;
+      comparator: 'EQ' | 'NEQ' | 'GT' | 'GTE' | 'LT' | 'LTE';
+      rightField: string;
+    }
   | { op: 'EQUALS_VALUE'; field: string; value: string | number | boolean }
   | { op: 'IN_LIST'; field: string; values: Array<string | number | boolean> }
   | { op: 'FIELD_CHANGED'; field: string }
@@ -1264,7 +1280,12 @@ export interface WorkspacePreferenceDto {
   favourite_app_ids: string[];
   favourite_routes: string[];
   recent_routes: string[];
-  recent_records: Array<{ objectApiName: string; recordId: string; title: string; visitedAt: string }>;
+  recent_records: Array<{
+    objectApiName: string;
+    recordId: string;
+    title: string;
+    visitedAt: string;
+  }>;
   recent_searches: string[];
   saved_nav_json: { collapsedGroups?: string[]; sidebarCollapsed?: boolean };
   open_tabs_json: WorkspaceTabDescriptorDto[];
@@ -1293,12 +1314,33 @@ export interface UniversalSearchGroupResultDto {
   apps: Array<{ id: string; name: string; description: string; defaultRoute: string }>;
   navItems: Array<{ route: string; label: string; category: string }>;
   objects: Array<{ id: string; apiName: string; label: string }>;
-  records: Array<{ objectApiName: string; objectLabel: string; recordId: string; title: string; subtitle: string }>;
-  tasks: Array<{ id: string; title: string; status: string; priority: string; objectApiName: string | null; recordId: string | null }>;
-  approvals: Array<{ id: string; summary: string; status: string; objectApiName: string | null; recordId: string }>;
+  records: Array<{
+    objectApiName: string;
+    objectLabel: string;
+    recordId: string;
+    title: string;
+    subtitle: string;
+  }>;
+  tasks: Array<{
+    id: string;
+    title: string;
+    status: string;
+    priority: string;
+    objectApiName: string | null;
+    recordId: string | null;
+  }>;
+  approvals: Array<{
+    id: string;
+    summary: string;
+    status: string;
+    objectApiName: string | null;
+    recordId: string;
+  }>;
   setupSettings: Array<{ sectionId: string; title: string; summary: string }>;
 }
 
 export * from './master-data.js';
 export * from './inventory.js';
 export * from './purchase.js';
+
+export * from './sales.js';

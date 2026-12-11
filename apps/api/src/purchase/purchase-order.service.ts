@@ -400,6 +400,22 @@ export class PurchaseOrderService {
       { tenantId: ctx.tenantId, idempotencyKey, operation, requestHash },
       async () => ({ statusCode: 201, body: { id: await work() } })
     );
+    // Replays must re-evaluate current scope and object authorization too.
+    const replayDoc = (
+      await client.query<{ kind: PurchaseKind }>(
+        'SELECT kind FROM sv_data.purchase_document WHERE tenant_id=$1 AND id=$2',
+        [ctx.tenantId, result.body.id]
+      )
+    ).rows[0];
+    if (!replayDoc) throw new NotFoundException('Purchase document not found');
+    await this.document(client, ctx, replayDoc.kind, result.body.id);
+    const replayMeta = await this.adapter.resolveStandardMetadata(
+      client,
+      ctx.tenantId,
+      purchaseCatalog[replayDoc.kind].object,
+      ctx
+    );
+    this.adapter.assertStandardObjectAction(replayMeta, 'create', 'Purchase document');
     return result.body.id;
   }
 

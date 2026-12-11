@@ -40,12 +40,20 @@ jobs:
       - name: Run unit & static security tests
         run: npm run test:unit
 
-      - name: Run credential-gated live integration & E2E tests (reports skips if unconfigured)
-        run: |
-          if [ -z "${TENANT_DATABASE_URL:-}" ] || [ -z "${PLATFORM_DATABASE_URL:-}" ]; then
-            echo "::notice title=Live Integration Tests Skipped::Credential-dependent live PostgreSQL and Better Auth E2E tests require runtime environment secrets (intentionally not stored in GitHub Actions)."
-          fi
-          npm run test:live
+      - name: Validate Prisma schema
+        run: node packages/database/node_modules/prisma/build/index.js validate --schema=packages/database/prisma/schema.prisma
+        env:
+          MIGRATION_DATABASE_URL: postgresql://schema:schema@127.0.0.1:55433/schema
+
+      - name: Create disposable PostgreSQL 18 and migrate
+        run: node scripts/setup-local-qa.mjs
+        env:
+          SMARTVYAPAR_QA_DIR: ${{ runner.temp }}/smartvyapar-qa
+
+      - name: Run live integration and E2E tests against disposable PostgreSQL
+        run: >-
+          node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" --input-type=module
+          -e 'import {spawnSync} from "node:child_process"; const r=spawnSync("npm",["run","test:live"],{env:process.env,stdio:"inherit"}); process.exit(r.status??1)'
 
       - name: Production dependency audit (high/critical)
         run: npm audit --omit=dev --audit-level=high

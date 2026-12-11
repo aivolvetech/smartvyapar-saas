@@ -1,3 +1,7 @@
+import { SalesController } from './sales/sales.controller.js';
+import { SalesDocumentService } from './sales/sales-document.service.js';
+import { SalesPostingService } from './sales/sales-posting.service.js';
+import { SalesSettlementService } from './sales/sales-settlement.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -65,6 +69,7 @@ export const APP_ENV = 'APP_ENV';
     MasterDataController,
     InventoryController,
     PurchaseController,
+    SalesController,
     WorkspaceController
   ],
   providers: [
@@ -98,6 +103,9 @@ export const APP_ENV = 'APP_ENV';
     InventoryTransactionService,
     InventoryOperationsService,
     PurchaseOrderService,
+    SalesDocumentService,
+    SalesPostingService,
+    SalesSettlementService,
     PurchaseReceiptService,
     PurchasePostingService,
     WorkspaceService

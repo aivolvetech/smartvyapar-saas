@@ -186,10 +186,19 @@ export class InventoryTransactionService {
     }
   }
 
-  private assertCreatePermissionForType(ctx: VerifiedTenantContext, txType: InventoryTransactionType, postImmediately: boolean): void {
+  private assertCreatePermissionForType(
+    ctx: VerifiedTenantContext,
+    txType: InventoryTransactionType,
+    postImmediately: boolean
+  ): void {
     const perms = new Set(ctx.effectivePermissions);
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') return;
-    if (txType === 'STOCK_ADJUSTMENT' || txType === 'DAMAGE' || txType === 'EXPIRY' || txType === 'LOSS') {
+    if (
+      txType === 'STOCK_ADJUSTMENT' ||
+      txType === 'DAMAGE' ||
+      txType === 'EXPIRY' ||
+      txType === 'LOSS'
+    ) {
       if (!perms.has('inventory.adjustment.create') && !perms.has('inventory.transaction.create')) {
         throw new ForbiddenException('Missing permission to create stock adjustments');
       }
@@ -211,7 +220,10 @@ export class InventoryTransactionService {
     }
   }
 
-  private assertPostPermissionForType(ctx: VerifiedTenantContext, txType: InventoryTransactionType): void {
+  private assertPostPermissionForType(
+    ctx: VerifiedTenantContext,
+    txType: InventoryTransactionType
+  ): void {
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') return;
     const perms = new Set(ctx.effectivePermissions);
     if (txType === 'OPENING_STOCK') {
@@ -220,7 +232,12 @@ export class InventoryTransactionService {
       }
       return;
     }
-    if (txType === 'STOCK_ADJUSTMENT' || txType === 'DAMAGE' || txType === 'EXPIRY' || txType === 'LOSS') {
+    if (
+      txType === 'STOCK_ADJUSTMENT' ||
+      txType === 'DAMAGE' ||
+      txType === 'EXPIRY' ||
+      txType === 'LOSS'
+    ) {
       if (!perms.has('inventory.adjustment.post')) {
         throw new ForbiddenException('Missing permission: inventory.adjustment.post');
       }
@@ -304,15 +321,33 @@ export class InventoryTransactionService {
     client: PoolClient,
     tenantId: string,
     ctx: VerifiedTenantContext,
-    opts?: { warehouseId?: string; transactionType?: InventoryTransactionType; status?: InventoryTransactionStatus; limit?: number }
+    opts?: {
+      warehouseId?: string;
+      transactionType?: InventoryTransactionType;
+      status?: InventoryTransactionStatus;
+      limit?: number;
+    }
   ): Promise<InventoryTransactionDto[]> {
-    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'inventory_transaction', ctx);
+    const meta = await this.adapter.resolveStandardMetadata(
+      client,
+      tenantId,
+      'inventory_transaction',
+      ctx
+    );
     this.adapter.assertStandardObjectAction(meta, 'read', 'Inventory Transaction');
 
     const params: unknown[] = [tenantId];
-    const clauses = ['t.tenant_id = $1', ...this.locService.buildWarehouseScopeSql(ctx, params, 't')];
+    const clauses = [
+      't.tenant_id = $1',
+      ...this.locService.buildWarehouseScopeSql(ctx, params, 't')
+    ];
     if (opts?.warehouseId) {
-      await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, opts.warehouseId);
+      await this.locService.assertWarehouseHierarchyAndScope(
+        client,
+        tenantId,
+        ctx,
+        opts.warehouseId
+      );
       params.push(opts.warehouseId);
       clauses.push(`t.warehouse_id = $${params.length}::uuid`);
     }
@@ -356,7 +391,12 @@ export class InventoryTransactionService {
     ctx: VerifiedTenantContext,
     txId: string
   ): Promise<InventoryTransactionDto> {
-    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'inventory_transaction', ctx);
+    const meta = await this.adapter.resolveStandardMetadata(
+      client,
+      tenantId,
+      'inventory_transaction',
+      ctx
+    );
     this.adapter.assertStandardObjectAction(meta, 'read', 'Inventory Transaction');
     const showCost = this.locService.canViewCosts(ctx);
 
@@ -405,7 +445,9 @@ export class InventoryTransactionService {
       custom_data_json: this.adapter.sanitizeCustomData(ctx, meta, tx.custom_data_json),
       lines: lines.map((line) => ({
         ...line,
-        serial_numbers_json: Array.isArray(line.serial_numbers_json) ? line.serial_numbers_json : [],
+        serial_numbers_json: Array.isArray(line.serial_numbers_json)
+          ? line.serial_numbers_json
+          : [],
         unit_cost: showCost ? line.unit_cost : null,
         total_cost: showCost ? line.total_cost : null
       }))
@@ -416,13 +458,27 @@ export class InventoryTransactionService {
     client: PoolClient,
     tenantId: string,
     ctx: VerifiedTenantContext,
-    opts?: { warehouseId?: string; productId?: string; batchId?: string; transactionId?: string; limit?: number }
+    opts?: {
+      warehouseId?: string;
+      productId?: string;
+      batchId?: string;
+      transactionId?: string;
+      limit?: number;
+    }
   ): Promise<StockLedgerDto[]> {
     const showCost = this.locService.canViewCosts(ctx);
     const params: unknown[] = [tenantId];
-    const clauses = ['l.tenant_id = $1', ...this.locService.buildWarehouseScopeSql(ctx, params, 'l')];
+    const clauses = [
+      'l.tenant_id = $1',
+      ...this.locService.buildWarehouseScopeSql(ctx, params, 'l')
+    ];
     if (opts?.warehouseId) {
-      await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, opts.warehouseId);
+      await this.locService.assertWarehouseHierarchyAndScope(
+        client,
+        tenantId,
+        ctx,
+        opts.warehouseId
+      );
       params.push(opts.warehouseId);
       clauses.push(`l.warehouse_id = $${params.length}::uuid`);
     }
@@ -477,9 +533,17 @@ export class InventoryTransactionService {
   ): Promise<InventoryCostLayerDto[]> {
     const showCost = this.locService.canViewCosts(ctx);
     const params: unknown[] = [tenantId];
-    const clauses = ['cl.tenant_id = $1', ...this.locService.buildWarehouseScopeSql(ctx, params, 'cl')];
+    const clauses = [
+      'cl.tenant_id = $1',
+      ...this.locService.buildWarehouseScopeSql(ctx, params, 'cl')
+    ];
     if (opts?.warehouseId) {
-      await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, opts.warehouseId);
+      await this.locService.assertWarehouseHierarchyAndScope(
+        client,
+        tenantId,
+        ctx,
+        opts.warehouseId
+      );
       params.push(opts.warehouseId);
       clauses.push(`cl.warehouse_id = $${params.length}::uuid`);
     }
@@ -526,7 +590,12 @@ export class InventoryTransactionService {
       clauses.push(`(vh.warehouse_id IS NULL OR vh.warehouse_id = ANY($${params.length}::uuid[]))`);
     }
     if (opts?.warehouseId) {
-      await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, opts.warehouseId);
+      await this.locService.assertWarehouseHierarchyAndScope(
+        client,
+        tenantId,
+        ctx,
+        opts.warehouseId
+      );
       params.push(opts.warehouseId);
       clauses.push(`vh.warehouse_id = $${params.length}::uuid`);
     }
@@ -571,10 +640,13 @@ export class InventoryTransactionService {
     input: CreateInventoryTxInput
   ): Promise<InventoryTransactionDto> {
     if (!input.internalDomainCall) {
-      if (input.referenceType === 'PURCHASE_DOCUMENT') {
+      if (['PURCHASE_DOCUMENT', 'SALES_DOCUMENT'].includes(input.referenceType ?? '')) {
         throw new ForbiddenException('Purchase document references require the purchase workflow');
       }
-      if (RESTRICTED_DOMAIN_TX_TYPES.has(input.transactionType) || !MANUAL_INVENTORY_TX_TYPES.has(input.transactionType)) {
+      if (
+        RESTRICTED_DOMAIN_TX_TYPES.has(input.transactionType) ||
+        !MANUAL_INVENTORY_TX_TYPES.has(input.transactionType)
+      ) {
         throw new ForbiddenException(
           `Transaction type ${input.transactionType} can only be posted via its dedicated workflow or authorized domain service`
         );
@@ -603,10 +675,20 @@ export class InventoryTransactionService {
       throw new BadRequestException('At least one inventory transaction line is required');
     }
 
-    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'inventory_transaction', ctx);
+    const meta = await this.adapter.resolveStandardMetadata(
+      client,
+      tenantId,
+      'inventory_transaction',
+      ctx
+    );
     this.adapter.assertStandardObjectAction(meta, 'create', 'Inventory Transaction');
 
-    const wh = await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, input.warehouseId);
+    const wh = await this.locService.assertWarehouseHierarchyAndScope(
+      client,
+      tenantId,
+      ctx,
+      input.warehouseId
+    );
     if (input.organizationId && input.organizationId !== wh.organizationId) {
       throw new BadRequestException('Selected organization does not match warehouse organization');
     }
@@ -621,7 +703,13 @@ export class InventoryTransactionService {
     if (input.transactionType === 'OPENING_STOCK') {
       if (resolvedFyId) {
         const fy = (
-          await client.query<{ id: string; organization_id: string; status: string; starts_on: string; ends_on: string }>(
+          await client.query<{
+            id: string;
+            organization_id: string;
+            status: string;
+            starts_on: string;
+            ends_on: string;
+          }>(
             `SELECT id, organization_id, status, starts_on::text, ends_on::text
              FROM sv_data.financial_year
              WHERE tenant_id = $1 AND id = $2`,
@@ -632,10 +720,14 @@ export class InventoryTransactionService {
           throw new BadRequestException('Financial year not found for organization');
         }
         if (fy.status !== 'OPEN') {
-          throw new BadRequestException('Opening stock cannot be posted into a closed financial year');
+          throw new BadRequestException(
+            'Opening stock cannot be posted into a closed financial year'
+          );
         }
         if (input.effectiveDate < fy.starts_on || input.effectiveDate > fy.ends_on) {
-          throw new BadRequestException('Opening stock effective date falls outside selected financial year');
+          throw new BadRequestException(
+            'Opening stock effective date falls outside selected financial year'
+          );
         }
       } else if (settings.enforce_financial_year_opening) {
         const openFy = (
@@ -660,7 +752,9 @@ export class InventoryTransactionService {
             )
           ).rows[0];
           if (closedFy) {
-            throw new BadRequestException('Opening stock effective date falls inside a closed financial year');
+            throw new BadRequestException(
+              'Opening stock effective date falls inside a closed financial year'
+            );
           }
         }
       }
@@ -673,7 +767,9 @@ export class InventoryTransactionService {
         input.transactionType === 'LOSS') &&
       (!input.reason || input.reason.trim().length < 3)
     ) {
-      throw new BadRequestException('Adjustment/Damage/Expiry/Loss transactions require an explicit reason');
+      throw new BadRequestException(
+        'Adjustment/Damage/Expiry/Loss transactions require an explicit reason'
+      );
     }
 
     const txNumber = await this.allocateTxNumber(
@@ -729,7 +825,12 @@ export class InventoryTransactionService {
       )
     ).rows[0]!;
 
-    const defaultLoc = await this.locService.ensureDefaultLocation(client, tenantId, wh.warehouseId, ctx.userId);
+    const defaultLoc = await this.locService.ensureDefaultLocation(
+      client,
+      tenantId,
+      wh.warehouseId,
+      ctx.userId
+    );
 
     for (let idx = 0; idx < input.lines.length; idx++) {
       const line = input.lines[idx]!;
@@ -770,7 +871,9 @@ export class InventoryTransactionService {
         throw new NotFoundException(`Product not found or inactive on line ${idx + 1}`);
       }
       if (prod.product_type === 'SERVICE') {
-        throw new BadRequestException(`Service product cannot be tracked in inventory on line ${idx + 1}`);
+        throw new BadRequestException(
+          `Service product cannot be tracked in inventory on line ${idx + 1}`
+        );
       }
 
       // Determine direction cleanly
@@ -793,7 +896,9 @@ export class InventoryTransactionService {
         direction = -1;
       } else {
         if (line.direction !== 1 && line.direction !== -1) {
-          throw new BadRequestException(`Stock adjustment line ${idx + 1} requires direction (1 or -1)`);
+          throw new BadRequestException(
+            `Stock adjustment line ${idx + 1} requires direction (1 or -1)`
+          );
         }
         direction = line.direction;
       }
@@ -820,7 +925,9 @@ export class InventoryTransactionService {
           )
         ).rows[0];
         if (!pu) {
-          throw new BadRequestException(`Selected UOM is not configured for product on line ${idx + 1}`);
+          throw new BadRequestException(
+            `Selected UOM is not configured for product on line ${idx + 1}`
+          );
         }
         fromFactor = pu.factor_to_base;
         srcDecAllowed = pu.decimal_allowed;
@@ -842,7 +949,9 @@ export class InventoryTransactionService {
           toUomCode: prod.base_uom_code
         });
       } catch (err) {
-        throw new BadRequestException(err instanceof Error ? err.message : 'Invalid quantity or UOM precision');
+        throw new BadRequestException(
+          err instanceof Error ? err.message : 'Invalid quantity or UOM precision'
+        );
       }
 
       const baseQty6 = parseExactDecimalStrict(conv.convertedQuantity, 6);
@@ -853,7 +962,9 @@ export class InventoryTransactionService {
       // Resolve batch if tracked or provided
       let resolvedBatchId: string | null = line.batchId ?? null;
       if (prod.track_batch && !resolvedBatchId && (!line.batchNumber || !line.batchNumber.trim())) {
-        throw new BadRequestException(`Batch number is required for batch-tracked product on line ${idx + 1}`);
+        throw new BadRequestException(
+          `Batch number is required for batch-tracked product on line ${idx + 1}`
+        );
       }
       if (!resolvedBatchId && line.batchNumber && line.batchNumber.trim()) {
         const cleanBatch = line.batchNumber.trim();
@@ -869,7 +980,9 @@ export class InventoryTransactionService {
           resolvedBatchId = existingBatch.id;
         } else if (direction === 1) {
           if (prod.track_expiry && !line.expiryDate) {
-            throw new BadRequestException(`Expiry date is required for expiry-tracked product on line ${idx + 1}`);
+            throw new BadRequestException(
+              `Expiry date is required for expiry-tracked product on line ${idx + 1}`
+            );
           }
           const createdBatch = (
             await client.query<{ id: string }>(
@@ -931,9 +1044,11 @@ export class InventoryTransactionService {
       // Target bucket determination
       let targetBucket: StockBucket = line.targetBucket ?? 'SELLABLE';
       if (input.transactionType === 'DAMAGE') {
-        targetBucket = line.targetBucket === 'DAMAGED' && input.subType === 'WRITE_OFF' ? 'DAMAGED' : 'SELLABLE';
+        targetBucket =
+          line.targetBucket === 'DAMAGED' && input.subType === 'WRITE_OFF' ? 'DAMAGED' : 'SELLABLE';
       } else if (input.transactionType === 'EXPIRY') {
-        targetBucket = line.targetBucket === 'EXPIRED' && input.subType === 'WRITE_OFF' ? 'EXPIRED' : 'SELLABLE';
+        targetBucket =
+          line.targetBucket === 'EXPIRED' && input.subType === 'WRITE_OFF' ? 'EXPIRED' : 'SELLABLE';
       } else if (locInfo.locationType === 'DAMAGED' && direction === 1) {
         targetBucket = 'DAMAGED';
       } else if (locInfo.locationType === 'EXPIRED' && direction === 1) {
@@ -946,7 +1061,9 @@ export class InventoryTransactionService {
       const serials = (line.serialNumbers ?? []).map((s) => s.trim()).filter(Boolean);
       if (prod.track_serial) {
         if (baseQty6 % 1_000_000n !== 0n) {
-          throw new BadRequestException(`Serial-tracked product requires whole integer base quantities (line ${idx + 1})`);
+          throw new BadRequestException(
+            `Serial-tracked product requires whole integer base quantities (line ${idx + 1})`
+          );
         }
         const expectedCount = Number(baseQty6 / 1_000_000n);
         const uniqueSerials = new Set(serials.map((s) => s.toLowerCase()));
@@ -964,7 +1081,8 @@ export class InventoryTransactionService {
       let baseUnitCost4 = 0n;
       let totalCost4 = 0n;
       if (direction === 1) {
-        const suppliedCost = line.unitCost !== undefined && line.unitCost !== '' ? line.unitCost : '0';
+        const suppliedCost =
+          line.unitCost !== undefined && line.unitCost !== '' ? line.unitCost : '0';
         const inputUnitCost4 = parseExactDecimalStrict(suppliedCost, 4);
         if (inputUnitCost4 < 0n) {
           throw new BadRequestException(`Unit cost cannot be negative on line ${idx + 1}`);
@@ -1013,7 +1131,11 @@ export class InventoryTransactionService {
         tenantId,
         ctx.userId,
         txRow.id,
-        JSON.stringify({ transactionNumber: txNumber, transactionType: input.transactionType, warehouseId: wh.warehouseId })
+        JSON.stringify({
+          transactionNumber: txNumber,
+          transactionType: input.transactionType,
+          warehouseId: wh.warehouseId
+        })
       ]
     );
 
@@ -1059,7 +1181,9 @@ export class InventoryTransactionService {
     if (!tx) throw new NotFoundException('Inventory transaction not found');
     await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, tx.warehouse_id);
     if (tx.status !== 'DRAFT') {
-      throw new ConflictException(`Only DRAFT transactions can be submitted for approval (current: ${tx.status})`);
+      throw new ConflictException(
+        `Only DRAFT transactions can be submitted for approval (current: ${tx.status})`
+      );
     }
     await client.query(
       `UPDATE sv_data.inventory_transaction
@@ -1077,7 +1201,12 @@ export class InventoryTransactionService {
     txId: string
   ): Promise<InventoryTransactionDto> {
     const tx = (
-      await client.query<{ id: string; status: string; warehouse_id: string; transaction_type: InventoryTransactionType }>(
+      await client.query<{
+        id: string;
+        status: string;
+        warehouse_id: string;
+        transaction_type: InventoryTransactionType;
+      }>(
         `SELECT id, status, warehouse_id, transaction_type
          FROM sv_data.inventory_transaction WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
         [tenantId, txId]
@@ -1120,7 +1249,9 @@ export class InventoryTransactionService {
     if (!tx) throw new NotFoundException('Inventory transaction not found');
     await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, tx.warehouse_id);
     if (tx.status === 'POSTED' || tx.status === 'REVERSED') {
-      throw new ConflictException('Posted or reversed transactions cannot be cancelled; use reversal instead');
+      throw new ConflictException(
+        'Posted or reversed transactions cannot be cancelled; use reversal instead'
+      );
     }
     if (tx.status === 'CANCELLED') {
       return this.getTransaction(client, tenantId, ctx, txId);
@@ -1224,7 +1355,12 @@ export class InventoryTransactionService {
 
     for (const line of lines) {
       const prod = (
-        await client.query<{ id: string; track_batch: boolean; track_expiry: boolean; track_serial: boolean }>(
+        await client.query<{
+          id: string;
+          track_batch: boolean;
+          track_expiry: boolean;
+          track_serial: boolean;
+        }>(
           `SELECT id, batch_tracking AS track_batch, expiry_tracking AS track_expiry, serial_tracking AS track_serial
            FROM sv_data.product WHERE tenant_id = $1 AND id = $2`,
           [tenantId, line.product_id]
@@ -1251,7 +1387,9 @@ export class InventoryTransactionService {
           )
         ).rows[0];
         if (alreadyPostedOpening) {
-          throw new ConflictException('Opening stock already posted for this warehouse/location/product/batch');
+          throw new ConflictException(
+            'Opening stock already posted for this warehouse/location/product/batch'
+          );
         }
       }
 
@@ -1269,7 +1407,8 @@ export class InventoryTransactionService {
           throw new NotFoundException('Referenced stock batch not found');
         }
         const isExpiredByDate =
-          batchRow.expiry_date !== null && batchRow.expiry_date < new Date().toISOString().slice(0, 10);
+          batchRow.expiry_date !== null &&
+          batchRow.expiry_date < new Date().toISOString().slice(0, 10);
         if (
           line.direction === -1 &&
           line.target_bucket === 'SELLABLE' &&
@@ -1286,7 +1425,9 @@ export class InventoryTransactionService {
           }
         }
         if (line.direction === 1 && line.target_bucket === 'SELLABLE' && isExpiredByDate) {
-          throw new BadRequestException('Cannot receive expired batch directly into sellable stock');
+          throw new BadRequestException(
+            'Cannot receive expired batch directly into sellable stock'
+          );
         }
       }
 
@@ -1317,7 +1458,11 @@ export class InventoryTransactionService {
         let appliedTotal4 = parseDecimalScaled(line.total_cost, 4);
 
         if (line.target_bucket === 'SELLABLE') {
-          if (valuationMethod === 'MOVING_WEIGHTED_AVERAGE') {
+          if (tx.transaction_type === 'SALES_RETURN_RECEIPT') {
+            sell6 += baseQty6;
+            valTotal4 += appliedTotal4;
+            avgCost4 = divideBigIntWithRounding(valTotal4 * 1_000_000n, sell6, 'HALF_UP');
+          } else if (valuationMethod === 'MOVING_WEIGHTED_AVERAGE') {
             const mwa = calculateMovingWeightedAverageInbound({
               existingQty: bal.sellable_qty,
               existingValuationTotal: bal.valuation_total,
@@ -1332,9 +1477,7 @@ export class InventoryTransactionService {
             sell6 += baseQty6;
             valTotal4 += appliedTotal4;
             avgCost4 =
-              sell6 > 0n
-                ? divideBigIntWithRounding(valTotal4 * 1_000_000n, sell6, 'HALF_UP')
-                : 0n;
+              sell6 > 0n ? divideBigIntWithRounding(valTotal4 * 1_000_000n, sell6, 'HALF_UP') : 0n;
           }
         } else if (line.target_bucket === 'DAMAGED') {
           dmg6 += baseQty6;
@@ -1481,8 +1624,14 @@ export class InventoryTransactionService {
             if (existingSer) {
               const allowInTransit =
                 tx.transaction_type === 'TRANSFER_RECEIPT' && existingSer.status === 'IN_TRANSIT';
-              if (existingSer.status !== 'ISSUED' && existingSer.status !== 'LOST' && !allowInTransit) {
-                throw new ConflictException(`Serial number ${ser} is already active in inventory (${existingSer.status})`);
+              if (
+                existingSer.status !== 'ISSUED' &&
+                existingSer.status !== 'LOST' &&
+                !allowInTransit
+              ) {
+                throw new ConflictException(
+                  `Serial number ${ser} is already active in inventory (${existingSer.status})`
+                );
               }
               await client.query(
                 `UPDATE sv_data.stock_serial
@@ -1610,7 +1759,9 @@ export class InventoryTransactionService {
             }
             const rRem6 = parseDecimalScaled(rRow.remaining_qty, 6);
             if (rRem6 < baseQty6) {
-              throw new BadRequestException('Transaction quantity exceeds remaining reserved quantity');
+              throw new BadRequestException(
+                'Transaction quantity exceeds remaining reserved quantity'
+              );
             }
             resConsumed6 = baseQty6;
             const newRem6 = rRem6 - baseQty6;
@@ -1654,7 +1805,12 @@ export class InventoryTransactionService {
 
           if (valuationMethod === 'FIFO') {
             const openLayers = (
-              await client.query<{ id: string; remaining_qty: string; unit_cost: string; received_at: string }>(
+              await client.query<{
+                id: string;
+                remaining_qty: string;
+                unit_cost: string;
+                received_at: string;
+              }>(
                 `SELECT id, remaining_qty::text, unit_cost::text, received_at::text
                  FROM sv_data.inventory_cost_layer
                  WHERE tenant_id = $1
@@ -1690,7 +1846,8 @@ export class InventoryTransactionService {
             }
             sell6 -= baseQty6;
             valTotal4 = valTotal4 > outTotalCost4 ? valTotal4 - outTotalCost4 : 0n;
-            avgCost4 = sell6 > 0n ? divideBigIntWithRounding(valTotal4 * 1_000_000n, sell6, 'HALF_UP') : 0n;
+            avgCost4 =
+              sell6 > 0n ? divideBigIntWithRounding(valTotal4 * 1_000_000n, sell6, 'HALF_UP') : 0n;
           } else {
             const mwa = calculateMovingWeightedAverageOutbound({
               existingQty: bal.sellable_qty,
@@ -1783,7 +1940,14 @@ export class InventoryTransactionService {
               `INSERT INTO sv_data.inventory_cost_consumption (
                  tenant_id, issue_ledger_id, cost_layer_id, consumed_qty, unit_cost, total_cost
                ) VALUES ($1,$2,$3,$4::numeric,$5::numeric,$6::numeric)`,
-              [tenantId, outLedger.id, alloc.costLayerId, alloc.consumedQty, alloc.unitCost, alloc.totalCost]
+              [
+                tenantId,
+                outLedger.id,
+                alloc.costLayerId,
+                alloc.consumedQty,
+                alloc.unitCost,
+                alloc.totalCost
+              ]
             );
           }
 
@@ -1840,7 +2004,11 @@ export class InventoryTransactionService {
               JSON.stringify({
                 readyForM105GlPosting: true,
                 crAccountRole: 'INVENTORY_ASSET',
-                reclassifiedBucket: isReclassifyToDamage ? 'DAMAGED' : isReclassifyToExpiry ? 'EXPIRED' : null
+                reclassifiedBucket: isReclassifyToDamage
+                  ? 'DAMAGED'
+                  : isReclassifyToExpiry
+                    ? 'EXPIRED'
+                    : null
               }),
               ctx.userId
             ]
@@ -1881,14 +2049,18 @@ export class InventoryTransactionService {
                 line.reservation_id &&
                 sRow.reservation_id === line.reservation_id;
               if (sRow.status !== 'IN_STOCK' && !reservationMatch) {
-                throw new ConflictException(`Serial number ${ser} is not available for issue (status: ${sRow.status})`);
+                throw new ConflictException(
+                  `Serial number ${ser} is not available for issue (status: ${sRow.status})`
+                );
               }
               if (
                 sRow.warehouse_id !== tx.warehouse_id ||
                 sRow.location_id !== line.location_id ||
                 (sRow.batch_id ?? null) !== (line.batch_id ?? null)
               ) {
-                throw new BadRequestException(`Serial number ${ser} is not stored at the specified warehouse/location/batch`);
+                throw new BadRequestException(
+                  `Serial number ${ser} is not stored at the specified warehouse/location/batch`
+                );
               }
 
               await client.query(
@@ -1926,18 +2098,26 @@ export class InventoryTransactionService {
         } else {
           // Explicit write-off from DAMAGED / EXPIRED / QUARANTINED bucket
           if (line.target_bucket === 'DAMAGED') {
-            if (dmg6 < baseQty6) throw new BadRequestException('Insufficient damaged stock for write-off');
+            if (dmg6 < baseQty6)
+              throw new BadRequestException('Insufficient damaged stock for write-off');
             dmg6 -= baseQty6;
           } else if (line.target_bucket === 'EXPIRED') {
-            if (exp6 < baseQty6) throw new BadRequestException('Insufficient expired stock for write-off');
+            if (exp6 < baseQty6)
+              throw new BadRequestException('Insufficient expired stock for write-off');
             exp6 -= baseQty6;
           } else if (line.target_bucket === 'QUARANTINED') {
-            if (qua6 < baseQty6) throw new BadRequestException('Insufficient quarantined stock for write-off');
+            if (qua6 < baseQty6)
+              throw new BadRequestException('Insufficient quarantined stock for write-off');
             qua6 -= baseQty6;
           } else {
             throw new BadRequestException(`Unsupported outbound bucket ${line.target_bucket}`);
           }
-          const balAfter = line.target_bucket === 'DAMAGED' ? dmg6 : line.target_bucket === 'EXPIRED' ? exp6 : qua6;
+          const balAfter =
+            line.target_bucket === 'DAMAGED'
+              ? dmg6
+              : line.target_bucket === 'EXPIRED'
+                ? exp6
+                : qua6;
           await client.query(
             `UPDATE sv_data.inventory_balance
              SET damaged_qty = $2::numeric, expired_qty = $3::numeric, quarantined_qty = $4::numeric,
@@ -2003,11 +2183,20 @@ export class InventoryTransactionService {
         tenantId,
         ctx.userId,
         txId,
-        JSON.stringify({ transactionNumber: tx.transaction_number, transactionType: tx.transaction_type, valuationMethod })
+        JSON.stringify({
+          transactionNumber: tx.transaction_number,
+          transactionType: tx.transaction_type,
+          valuationMethod
+        })
       ]
     );
 
-    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'inventory_transaction', ctx);
+    const meta = await this.adapter.resolveStandardMetadata(
+      client,
+      tenantId,
+      'inventory_transaction',
+      ctx
+    );
     await this.adapter.emitTrigger(client, tenantId, meta, {
       eventType: 'RECORD_UPDATED',
       recordId: txId,
@@ -2015,7 +2204,12 @@ export class InventoryTransactionService {
       actorUserId: ctx.userId,
       ownerUserId: tx.owner_user_id,
       beforeData: { id: txId, status: tx.status, ...tx.custom_data_json },
-      afterData: { id: txId, status: 'POSTED', transaction_number: tx.transaction_number, ...tx.custom_data_json },
+      afterData: {
+        id: txId,
+        status: 'POSTED',
+        transaction_number: tx.transaction_number,
+        ...tx.custom_data_json
+      },
       changedFields: ['status', 'posted_at']
     });
 
@@ -2067,8 +2261,16 @@ export class InventoryTransactionService {
     if (!orig) {
       throw new NotFoundException('Inventory transaction not found');
     }
-    await this.locService.assertWarehouseHierarchyAndScope(client, tenantId, ctx, orig.warehouse_id);
-    if (orig.reference_type === 'PURCHASE_DOCUMENT' && !opts?.internalDomainCall) {
+    await this.locService.assertWarehouseHierarchyAndScope(
+      client,
+      tenantId,
+      ctx,
+      orig.warehouse_id
+    );
+    if (
+      ['PURCHASE_DOCUMENT', 'SALES_DOCUMENT'].includes(orig.reference_type ?? '') &&
+      !opts?.internalDomainCall
+    ) {
       throw new ForbiddenException('Reverse purchase stock through its purchase document');
     }
 
@@ -2259,7 +2461,9 @@ export class InventoryTransactionService {
             )
           ).rows[0];
           if (layer) {
-            if (parseDecimalScaled(layer.remaining_qty, 6) < parseDecimalScaled(layer.original_qty, 6)) {
+            if (
+              parseDecimalScaled(layer.remaining_qty, 6) < parseDecimalScaled(layer.original_qty, 6)
+            ) {
               throw new ConflictException(
                 'Cannot reverse inbound receipt because its FIFO cost layer was partially/fully consumed'
               );
@@ -2294,15 +2498,18 @@ export class InventoryTransactionService {
         balAfter6 = sell6;
       } else if (lg.bucket === 'DAMAGED') {
         dmg6 += reverseDelta6;
-        if (dmg6 < 0n) throw new ConflictException('Insufficient damaged balance to reverse movement');
+        if (dmg6 < 0n)
+          throw new ConflictException('Insufficient damaged balance to reverse movement');
         balAfter6 = dmg6;
       } else if (lg.bucket === 'EXPIRED') {
         exp6 += reverseDelta6;
-        if (exp6 < 0n) throw new ConflictException('Insufficient expired balance to reverse movement');
+        if (exp6 < 0n)
+          throw new ConflictException('Insufficient expired balance to reverse movement');
         balAfter6 = exp6;
       } else if (lg.bucket === 'QUARANTINED') {
         qua6 += reverseDelta6;
-        if (qua6 < 0n) throw new ConflictException('Insufficient quarantined balance to reverse movement');
+        if (qua6 < 0n)
+          throw new ConflictException('Insufficient quarantined balance to reverse movement');
         balAfter6 = qua6;
       }
 
@@ -2428,7 +2635,14 @@ export class InventoryTransactionService {
              version = version + 1,
              updated_at = now()
          WHERE tenant_id = $1 AND id = $2`,
-        [tenantId, sh.serial_id, sh.from_warehouse_id, sh.from_location_id, restoredStatus, revHeader.id]
+        [
+          tenantId,
+          sh.serial_id,
+          sh.from_warehouse_id,
+          sh.from_location_id,
+          restoredStatus,
+          revHeader.id
+        ]
       );
       await client.query(
         `INSERT INTO sv_data.stock_serial_history (
@@ -2465,7 +2679,16 @@ export class InventoryTransactionService {
     await client.query(
       `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
        VALUES ($1, $2, 'inventory.transaction.reversed', 'inventory_transaction', $3, $4::jsonb)`,
-      [tenantId, ctx.userId, orig.id, JSON.stringify({ reversalTransactionId: revHeader.id, reversalNumber: revNumber, reason: cleanReason })]
+      [
+        tenantId,
+        ctx.userId,
+        orig.id,
+        JSON.stringify({
+          reversalTransactionId: revHeader.id,
+          reversalNumber: revNumber,
+          reason: cleanReason
+        })
+      ]
     );
 
     return {

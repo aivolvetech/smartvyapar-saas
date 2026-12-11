@@ -1,3 +1,4 @@
+import { salesCatalog, type SalesKind } from '../sales/sales.schemas.js';
 import {
   BadRequestException,
   ConflictException,
@@ -51,6 +52,14 @@ const STARTER_APPS: Array<{
       { id: 'n_prod', kind: 'STANDARD', route: 'products', label: 'Products' },
       { id: 'n_so', kind: 'STANDARD', route: 'sales-orders', label: 'Sales Orders' },
       { id: 'n_si', kind: 'STANDARD', route: 'sales-invoices', label: 'Sales Invoices' },
+      {
+        id: 'n_delivery',
+        kind: 'STANDARD',
+        route: 'sales-delivery',
+        label: 'Delivery and Dispatch'
+      },
+      { id: 'n_pos', kind: 'STANDARD', route: 'sales-pos', label: 'POS Billing' },
+      { id: 'n_returns', kind: 'STANDARD', route: 'sales-returns', label: 'Sales Returns' },
       { id: 'n_app', kind: 'APPROVALS', route: 'approvals', label: 'My Approvals & Tasks' }
     ]
   },
@@ -82,6 +91,14 @@ const STARTER_APPS: Array<{
       { id: 'n_pl', kind: 'STANDARD', route: 'price-lists', label: 'Price Lists' },
       { id: 'n_so', kind: 'STANDARD', route: 'sales-orders', label: 'Sales Orders' },
       { id: 'n_si', kind: 'STANDARD', route: 'sales-invoices', label: 'Sales Invoices' },
+      {
+        id: 'n_delivery',
+        kind: 'STANDARD',
+        route: 'sales-delivery',
+        label: 'Delivery and Dispatch'
+      },
+      { id: 'n_pos', kind: 'STANDARD', route: 'sales-pos', label: 'POS Billing' },
+      { id: 'n_returns', kind: 'STANDARD', route: 'sales-returns', label: 'Sales Returns' },
       { id: 'n_cn', kind: 'STANDARD', route: 'credit-notes', label: 'Credit Notes' },
       { id: 'n_app', kind: 'APPROVALS', route: 'approvals', label: 'My Approvals & Tasks' }
     ]
@@ -151,18 +168,66 @@ const SETUP_SEARCH_ITEMS = [
   { sectionId: 'users', title: 'User Management', summary: 'Users, invitations, licenses & roles' },
   { sectionId: 'roles', title: 'Roles & Hierarchy', summary: 'Expandable reporting role tree' },
   { sectionId: 'profiles', title: 'Profiles', summary: 'Object, module & field-level permissions' },
-  { sectionId: 'permission-sets', title: 'Permission Sets', summary: 'Bounded permission delegation' },
-  { sectionId: 'effective-access', title: 'Effective Access Inspector', summary: 'Live authorization debugger' },
-  { sectionId: 'company', title: 'Company & Organization Settings', summary: 'GSTIN, orgs, branches & warehouses' },
-  { sectionId: 'security', title: 'Security Center & Audit', summary: 'Sessions, MFA & immutable audit logs' },
-  { sectionId: 'subscription', title: 'Subscription & Licensing', summary: 'Plans, quotas & upgrade requests' },
-  { sectionId: 'object-manager', title: 'Object Manager', summary: 'Standard & custom objects and fields' },
-  { sectionId: 'page-layouts', title: 'Page Layout Builder', summary: 'Layouts, highlights & quick actions' },
-  { sectionId: 'record-types-rules', title: 'Record Types & Rules', summary: 'Record types & AST validation rules' },
-  { sectionId: 'workflows', title: 'Workflows & Flow Builder', summary: 'Visual no-code flows & worker execution' },
-  { sectionId: 'approvals', title: 'Approval Processes', summary: 'Sequential approval chains & locking' },
-  { sectionId: 'app-manager', title: 'Application Manager', summary: 'Configurable business applications' },
-  { sectionId: 'branding', title: 'Branding & Theme Settings', summary: 'Tenant logo, brand colors & defaults' }
+  {
+    sectionId: 'permission-sets',
+    title: 'Permission Sets',
+    summary: 'Bounded permission delegation'
+  },
+  {
+    sectionId: 'effective-access',
+    title: 'Effective Access Inspector',
+    summary: 'Live authorization debugger'
+  },
+  {
+    sectionId: 'company',
+    title: 'Company & Organization Settings',
+    summary: 'GSTIN, orgs, branches & warehouses'
+  },
+  {
+    sectionId: 'security',
+    title: 'Security Center & Audit',
+    summary: 'Sessions, MFA & immutable audit logs'
+  },
+  {
+    sectionId: 'subscription',
+    title: 'Subscription & Licensing',
+    summary: 'Plans, quotas & upgrade requests'
+  },
+  {
+    sectionId: 'object-manager',
+    title: 'Object Manager',
+    summary: 'Standard & custom objects and fields'
+  },
+  {
+    sectionId: 'page-layouts',
+    title: 'Page Layout Builder',
+    summary: 'Layouts, highlights & quick actions'
+  },
+  {
+    sectionId: 'record-types-rules',
+    title: 'Record Types & Rules',
+    summary: 'Record types & AST validation rules'
+  },
+  {
+    sectionId: 'workflows',
+    title: 'Workflows & Flow Builder',
+    summary: 'Visual no-code flows & worker execution'
+  },
+  {
+    sectionId: 'approvals',
+    title: 'Approval Processes',
+    summary: 'Sequential approval chains & locking'
+  },
+  {
+    sectionId: 'app-manager',
+    title: 'Application Manager',
+    summary: 'Configurable business applications'
+  },
+  {
+    sectionId: 'branding',
+    title: 'Branding & Theme Settings',
+    summary: 'Tenant logo, brand colors & defaults'
+  }
 ];
 
 const STANDARD_SEARCH_ROUTES = [
@@ -178,6 +243,11 @@ const STANDARD_SEARCH_ROUTES = [
   { route: 'tax', label: 'Tax Configuration', category: 'Master Data' },
   { route: 'sales-orders', label: 'Sales Orders', category: 'Sales Management' },
   { route: 'sales-invoices', label: 'Sales Invoices', category: 'Sales Management' },
+  { route: 'sales-dashboard', label: 'Sales Dashboard', category: 'Sales Management' },
+  { route: 'sales-delivery', label: 'Delivery and Dispatch', category: 'Sales Management' },
+  { route: 'sales-pos', label: 'POS Billing', category: 'Sales Management' },
+  { route: 'sales-held', label: 'Held Carts', category: 'Sales Management' },
+  { route: 'sales-sessions', label: 'POS Sessions', category: 'Sales Management' },
   { route: 'purchase-dashboard', label: 'Purchase Dashboard', category: 'Purchase Management' },
   { route: 'purchase-receipts', label: 'Goods Receipts', category: 'Purchase Management' },
   { route: 'purchase-invoices', label: 'Purchase Invoices', category: 'Purchase Management' },
@@ -226,10 +296,15 @@ export function validateTenantLogoValue(logoUrl: string | null | undefined): str
 export class WorkspaceService {
   constructor(
     @Inject(DynamicRecordsService) private readonly recordsService: DynamicRecordsService,
-    @Inject(StandardObjectAdapterService) private readonly standardObjects: StandardObjectAdapterService
+    @Inject(StandardObjectAdapterService)
+    private readonly standardObjects: StandardObjectAdapterService
   ) {}
 
-  private async getUserProfileId(client: PoolClient, tenantId: string, userId: string): Promise<string | null> {
+  private async getUserProfileId(
+    client: PoolClient,
+    tenantId: string,
+    userId: string
+  ): Promise<string | null> {
     const row = (
       await client.query<{ profile_id: string | null }>(
         `SELECT profile_id FROM sv_data.user_access_assignment WHERE tenant_id = $1 AND user_id = $2`,
@@ -367,10 +442,10 @@ export class WorkspaceService {
     }
   ): Promise<BusinessApplicationDto> {
     const dup = (
-      await client.query(`SELECT 1 FROM sv_data.business_application WHERE tenant_id = $1 AND api_name = $2`, [
-        tenantId,
-        data.apiName
-      ])
+      await client.query(
+        `SELECT 1 FROM sv_data.business_application WHERE tenant_id = $1 AND api_name = $2`,
+        [tenantId, data.apiName]
+      )
     ).rowCount;
     if (dup) throw new ConflictException(`Application API name "${data.apiName}" already exists`);
 
@@ -607,10 +682,10 @@ export class WorkspaceService {
     }
 
     const dup = (
-      await client.query(`SELECT 1 FROM sv_data.dashboard_definition WHERE tenant_id = $1 AND api_name = $2`, [
-        tenantId,
-        data.apiName
-      ])
+      await client.query(
+        `SELECT 1 FROM sv_data.dashboard_definition WHERE tenant_id = $1 AND api_name = $2`,
+        [tenantId, data.apiName]
+      )
     ).rowCount;
     if (dup) throw new ConflictException(`Dashboard API name "${data.apiName}" already exists`);
 
@@ -755,7 +830,11 @@ export class WorkspaceService {
     tenantId: string,
     ctx: VerifiedTenantContext,
     dashboardId: string,
-    options: { previewDraft?: boolean; organizationId?: string | null; branchId?: string | null } = {}
+    options: {
+      previewDraft?: boolean;
+      organizationId?: string | null;
+      branchId?: string | null;
+    } = {}
   ): Promise<DashboardExecutionResultDto> {
     const isAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
     const userProfileId = await this.getUserProfileId(client, tenantId, ctx.userId);
@@ -773,7 +852,10 @@ export class WorkspaceService {
     if (dash.visibility === 'PERSONAL' && dash.owner_user_id !== ctx.userId) {
       throw new ForbiddenException('Access denied to private personal dashboard');
     }
-    if (dash.visibility === 'SHARED' && !this.isProfileAuthorized(ctx, userProfileId, dash.allowed_profile_ids)) {
+    if (
+      dash.visibility === 'SHARED' &&
+      !this.isProfileAuthorized(ctx, userProfileId, dash.allowed_profile_ids)
+    ) {
       throw new ForbiddenException('Your profile is not authorized to view this shared dashboard');
     }
 
@@ -804,7 +886,14 @@ export class WorkspaceService {
             [tenantId, ctx.userId, Math.min(Math.max(w.limit ?? 10, 1), 25)]
           )
         ).rows;
-        results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, kpiValue: rows.length, rows });
+        results.push({
+          widgetId: w.id,
+          type: w.type,
+          title: w.title,
+          allowed: true,
+          kpiValue: rows.length,
+          rows
+        });
         continue;
       }
 
@@ -819,7 +908,14 @@ export class WorkspaceService {
             [tenantId, ctx.userId, Math.min(Math.max(w.limit ?? 10, 1), 25)]
           )
         ).rows;
-        results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, kpiValue: rows.length, rows });
+        results.push({
+          widgetId: w.id,
+          type: w.type,
+          title: w.title,
+          allowed: true,
+          kpiValue: rows.length,
+          rows
+        });
         continue;
       }
 
@@ -835,7 +931,14 @@ export class WorkspaceService {
           )
         ).rows;
         const total = series.reduce((sum, s) => sum + Number(s.value), 0);
-        results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, kpiValue: total, series });
+        results.push({
+          widgetId: w.id,
+          type: w.type,
+          title: w.title,
+          allowed: true,
+          kpiValue: total,
+          series
+        });
         continue;
       }
 
@@ -851,6 +954,13 @@ export class WorkspaceService {
         continue;
       }
 
+      const salesKind = (Object.keys(salesCatalog) as SalesKind[]).find(
+        (k) => salesCatalog[k].object === w.objectApiName
+      );
+      if (salesKind) {
+        results.push(await this.salesWidget(client, tenantId, ctx, salesKind, w));
+        continue;
+      }
       const purchaseKind = purchaseKindForObject(w.objectApiName);
       if (purchaseKind) {
         results.push(await this.purchaseWidget(client, tenantId, ctx, purchaseKind, w));
@@ -893,7 +1003,11 @@ export class WorkspaceService {
         continue;
       }
 
-      if (w.groupByField && w.groupByField !== 'created_at' && !runtime.readableFieldMap.has(w.groupByField)) {
+      if (
+        w.groupByField &&
+        w.groupByField !== 'created_at' &&
+        !runtime.readableFieldMap.has(w.groupByField)
+      ) {
         results.push({
           widgetId: w.id,
           type: w.type,
@@ -909,16 +1023,36 @@ export class WorkspaceService {
       clauses.push(...this.buildScopeSqlPredicates(ctx, params));
 
       if (options.organizationId) {
-        if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedOrganizations.includes(options.organizationId)) {
-          results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: false, denialReason: 'Organization out of scope' });
+        if (
+          ctx.role !== 'OWNER' &&
+          ctx.role !== 'ADMIN' &&
+          !ctx.allowedOrganizations.includes(options.organizationId)
+        ) {
+          results.push({
+            widgetId: w.id,
+            type: w.type,
+            title: w.title,
+            allowed: false,
+            denialReason: 'Organization out of scope'
+          });
           continue;
         }
         params.push(options.organizationId);
         clauses.push(`r.organization_id = $${params.length}`);
       }
       if (options.branchId) {
-        if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedBranches.includes(options.branchId)) {
-          results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: false, denialReason: 'Branch out of scope' });
+        if (
+          ctx.role !== 'OWNER' &&
+          ctx.role !== 'ADMIN' &&
+          !ctx.allowedBranches.includes(options.branchId)
+        ) {
+          results.push({
+            widgetId: w.id,
+            type: w.type,
+            title: w.title,
+            allowed: false,
+            denialReason: 'Branch out of scope'
+          });
           continue;
         }
         params.push(options.branchId);
@@ -938,7 +1072,13 @@ export class WorkspaceService {
         clauses.push(`(r.data_json ->> ${fParam}) = ${vParam}`);
       }
       if (filterDeniedReason) {
-        results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: false, denialReason: filterDeniedReason });
+        results.push({
+          widgetId: w.id,
+          type: w.type,
+          title: w.title,
+          allowed: false,
+          denialReason: filterDeniedReason
+        });
         continue;
       }
 
@@ -953,11 +1093,37 @@ export class WorkspaceService {
             metric === 'SUM'
               ? `COALESCE(SUM(CASE WHEN (r.data_json ->> $${vfIdx}) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (r.data_json ->> $${vfIdx})::numeric ELSE 0 END), 0)::float8`
               : `COALESCE(AVG(CASE WHEN (r.data_json ->> $${vfIdx}) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (r.data_json ->> $${vfIdx})::numeric END), 0)::float8`;
-          const val = (await client.query<{ val: number }>(`SELECT ${expr} AS val FROM sv_data.dynamic_record r WHERE ${whereSql}`, params)).rows[0]?.val ?? 0;
-          results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, kpiValue: Number(val.toFixed(2)), kpiLabel: `${metric}(${w.valueField})` });
+          const val =
+            (
+              await client.query<{ val: number }>(
+                `SELECT ${expr} AS val FROM sv_data.dynamic_record r WHERE ${whereSql}`,
+                params
+              )
+            ).rows[0]?.val ?? 0;
+          results.push({
+            widgetId: w.id,
+            type: w.type,
+            title: w.title,
+            allowed: true,
+            kpiValue: Number(val.toFixed(2)),
+            kpiLabel: `${metric}(${w.valueField})`
+          });
         } else {
-          const val = (await client.query<{ val: number }>(`SELECT count(*)::int AS val FROM sv_data.dynamic_record r WHERE ${whereSql}`, params)).rows[0]?.val ?? 0;
-          results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, kpiValue: val, kpiLabel: 'Total Records' });
+          const val =
+            (
+              await client.query<{ val: number }>(
+                `SELECT count(*)::int AS val FROM sv_data.dynamic_record r WHERE ${whereSql}`,
+                params
+              )
+            ).rows[0]?.val ?? 0;
+          results.push({
+            widgetId: w.id,
+            type: w.type,
+            title: w.title,
+            allowed: true,
+            kpiValue: val,
+            kpiLabel: 'Total Records'
+          });
         }
       } else if (w.type === 'BAR' || w.type === 'LINE' || w.type === 'PIE') {
         const groupExpr =
@@ -991,10 +1157,16 @@ export class WorkspaceService {
         results.push({ widgetId: w.id, type: w.type, title: w.title, allowed: true, series });
       } else {
         // TABLE or RECENT_RECORDS — strictly strip hidden FLS fields from data_json!
-        const listRes = await this.recordsService.listRecords(client, tenantId, ctx, w.objectApiName, {
-          limit: Math.min(Math.max(w.limit ?? 8, 1), 25),
-          offset: 0
-        });
+        const listRes = await this.recordsService.listRecords(
+          client,
+          tenantId,
+          ctx,
+          w.objectApiName,
+          {
+            limit: Math.min(Math.max(w.limit ?? 8, 1), 25),
+            offset: 0
+          }
+        );
         const rows = listRes.items.map((item) => ({
           id: item.id,
           name: item.name,
@@ -1016,54 +1188,191 @@ export class WorkspaceService {
 
   // ---------------- Universal Permission-Aware Search ----------------
 
-  private async purchaseReadMetadata(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, kind: PurchaseKind) {
+  private async purchaseReadMetadata(
+    client: PoolClient,
+    tenantId: string,
+    ctx: VerifiedTenantContext,
+    kind: PurchaseKind
+  ) {
     const entry = purchaseCatalog[kind];
-    if (!ctx.effectivePermissions.includes('purchase.read') || !ctx.allowedModules.includes(entry.feature)) return null;
+    if (
+      !ctx.effectivePermissions.includes('purchase.read') ||
+      !ctx.allowedModules.includes(entry.feature)
+    )
+      return null;
     const enabled = await client.query(
       `SELECT 1 FROM sv_control.entitlement e JOIN sv_control.feature_catalog c ON c.code=e.feature_code
        WHERE e.tenant_id=$1 AND e.feature_code=$2 AND e.enabled AND c.implementation_available
-         AND (e.expires_at IS NULL OR e.expires_at > now())`, [tenantId, entry.feature]
+         AND (e.expires_at IS NULL OR e.expires_at > now())`,
+      [tenantId, entry.feature]
     );
     if (!enabled.rowCount) return null;
-    const meta = await this.standardObjects.resolveStandardMetadata(client, tenantId, entry.object, ctx);
+    const meta = await this.standardObjects.resolveStandardMetadata(
+      client,
+      tenantId,
+      entry.object,
+      ctx
+    );
     return meta.objectOverride && !meta.objectOverride.canRead ? null : meta;
   }
 
   private async purchaseWidget(
-    client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, kind: PurchaseKind, widget: DashboardWidgetDto
+    client: PoolClient,
+    tenantId: string,
+    ctx: VerifiedTenantContext,
+    kind: PurchaseKind,
+    widget: DashboardWidgetDto
   ): Promise<DashboardWidgetResultDto> {
     const common = { widgetId: widget.id, type: widget.type, title: widget.title };
     const meta = await this.purchaseReadMetadata(client, tenantId, ctx, kind);
-    if (!meta) return { ...common, allowed: false, denialReason: 'Purchase document access denied' };
-    const readable = (field: string) => this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, field);
-    if ((widget.metric && widget.metric !== 'COUNT') || widget.valueField || widget.filters?.length ||
-        (widget.groupByField && widget.groupByField !== 'status')) {
-      return { ...common, allowed: false, denialReason: 'Purchase widgets support counts grouped by status and recent documents' };
+    if (!meta)
+      return { ...common, allowed: false, denialReason: 'Purchase document access denied' };
+    const readable = (field: string) =>
+      this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, field);
+    if (
+      (widget.metric && widget.metric !== 'COUNT') ||
+      widget.valueField ||
+      widget.filters?.length ||
+      (widget.groupByField && widget.groupByField !== 'status')
+    ) {
+      return {
+        ...common,
+        allowed: false,
+        denialReason: 'Purchase widgets support counts grouped by status and recent documents'
+      };
     }
     const params = [tenantId, kind, ctx.allowedBranches, ctx.allowedWarehouses];
-    const where = 'tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])';
+    const where =
+      'tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])';
     if (widget.type === 'KPI') {
       const result = await client.query<{ value: number }>(
-        `SELECT count(*)::int AS value FROM sv_data.purchase_document WHERE ${where}`, params
+        `SELECT count(*)::int AS value FROM sv_data.purchase_document WHERE ${where}`,
+        params
       );
       return { ...common, allowed: true, kpiValue: result.rows[0]!.value };
     }
     if (widget.type === 'BAR' || widget.type === 'LINE' || widget.type === 'PIE') {
-      if (!readable('status')) return { ...common, allowed: false, denialReason: 'Purchase status field access denied' };
+      if (!readable('status'))
+        return { ...common, allowed: false, denialReason: 'Purchase status field access denied' };
       const result = await client.query<{ label: string; value: number }>(
-        `SELECT status AS label, count(*)::int AS value FROM sv_data.purchase_document WHERE ${where} GROUP BY status ORDER BY status`, params
+        `SELECT status AS label, count(*)::int AS value FROM sv_data.purchase_document WHERE ${where} GROUP BY status ORDER BY status`,
+        params
       );
       return { ...common, allowed: true, series: result.rows };
     }
-    const result = await client.query<{ id: string; number: string; status: string; document_date: string }>(
+    const result = await client.query<{
+      id: string;
+      number: string;
+      status: string;
+      document_date: string;
+    }>(
       `SELECT id, number, status, document_date::text FROM sv_data.purchase_document WHERE ${where}
-       ORDER BY document_date DESC,id DESC LIMIT $5`, [...params, Math.min(Math.max(widget.limit ?? 8, 1), 25)]
+       ORDER BY document_date DESC,id DESC LIMIT $5`,
+      [...params, Math.min(Math.max(widget.limit ?? 8, 1), 25)]
     );
-    return { ...common, allowed: true, rows: result.rows.map((row) => ({
-      id: row.id, name: readable('number') ? row.number : 'Restricted',
-      ...(readable('status') ? { status: row.status } : {}),
-      ...(readable('document_date') ? { document_date: row.document_date } : {})
-    })) };
+    return {
+      ...common,
+      allowed: true,
+      rows: result.rows.map((row) => ({
+        id: row.id,
+        name: readable('number') ? row.number : 'Restricted',
+        ...(readable('status') ? { status: row.status } : {}),
+        ...(readable('document_date') ? { document_date: row.document_date } : {})
+      }))
+    };
+  }
+
+  private async salesReadMetadata(
+    client: PoolClient,
+    tenantId: string,
+    ctx: VerifiedTenantContext,
+    kind: SalesKind
+  ) {
+    const entry = salesCatalog[kind];
+    if (
+      !ctx.effectivePermissions.includes('sales.read') ||
+      !ctx.allowedModules.includes(entry.feature)
+    )
+      return null;
+    const enabled = await client.query(
+      `SELECT 1 FROM sv_control.entitlement e JOIN sv_control.feature_catalog c ON c.code=e.feature_code
+       WHERE e.tenant_id=$1 AND e.feature_code=$2 AND e.enabled AND c.implementation_available
+         AND (e.expires_at IS NULL OR e.expires_at > now())`,
+      [tenantId, entry.feature]
+    );
+    if (!enabled.rowCount) return null;
+    const meta = await this.standardObjects.resolveStandardMetadata(
+      client,
+      tenantId,
+      entry.object,
+      ctx
+    );
+    return meta.objectOverride && !meta.objectOverride.canRead ? null : meta;
+  }
+
+  private async salesWidget(
+    client: PoolClient,
+    tenantId: string,
+    ctx: VerifiedTenantContext,
+    kind: SalesKind,
+    widget: DashboardWidgetDto
+  ): Promise<DashboardWidgetResultDto> {
+    const common = { widgetId: widget.id, type: widget.type, title: widget.title };
+    const meta = await this.salesReadMetadata(client, tenantId, ctx, kind);
+    if (!meta) return { ...common, allowed: false, denialReason: 'Sales document access denied' };
+    const readable = (field: string) =>
+      this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, field);
+    if (
+      (widget.metric && widget.metric !== 'COUNT') ||
+      widget.valueField ||
+      widget.filters?.length ||
+      (widget.groupByField && widget.groupByField !== 'status')
+    ) {
+      return {
+        ...common,
+        allowed: false,
+        denialReason: 'Sales widgets support counts grouped by status and recent documents'
+      };
+    }
+    const params = [tenantId, kind, ctx.allowedBranches, ctx.allowedWarehouses];
+    const where =
+      'tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])';
+    if (widget.type === 'KPI') {
+      const result = await client.query<{ value: number }>(
+        `SELECT count(*)::int AS value FROM sv_data.sales_document WHERE ${where}`,
+        params
+      );
+      return { ...common, allowed: true, kpiValue: result.rows[0]!.value };
+    }
+    if (widget.type === 'BAR' || widget.type === 'LINE' || widget.type === 'PIE') {
+      if (!readable('status'))
+        return { ...common, allowed: false, denialReason: 'Sales status field access denied' };
+      const result = await client.query<{ label: string; value: number }>(
+        `SELECT status AS label, count(*)::int AS value FROM sv_data.sales_document WHERE ${where} GROUP BY status ORDER BY status`,
+        params
+      );
+      return { ...common, allowed: true, series: result.rows };
+    }
+    const result = await client.query<{
+      id: string;
+      number: string;
+      status: string;
+      document_date: string;
+    }>(
+      `SELECT id, number, status, document_date::text FROM sv_data.sales_document WHERE ${where}
+       ORDER BY document_date DESC,id DESC LIMIT $5`,
+      [...params, Math.min(Math.max(widget.limit ?? 8, 1), 25)]
+    );
+    return {
+      ...common,
+      allowed: true,
+      rows: result.rows.map((row) => ({
+        id: row.id,
+        name: readable('number') ? row.number : 'Restricted',
+        ...(readable('status') ? { status: row.status } : {}),
+        ...(readable('document_date') ? { document_date: row.document_date } : {})
+      }))
+    };
   }
 
   async universalSearch(
@@ -1094,9 +1403,16 @@ export class WorkspaceService {
 
     const visibleApps = await this.listApps(client, tenantId, ctx, false);
     const apps = visibleApps
-      .filter((a) => a.name.toLowerCase().includes(qLower) || a.description.toLowerCase().includes(qLower))
+      .filter(
+        (a) => a.name.toLowerCase().includes(qLower) || a.description.toLowerCase().includes(qLower)
+      )
       .slice(0, safeLimit)
-      .map((a) => ({ id: a.id, name: a.name, description: a.description, defaultRoute: a.default_route }));
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        description: a.description,
+        defaultRoute: a.default_route
+      }));
 
     const navItems = STANDARD_SEARCH_ROUTES.filter(
       (r) => r.label.toLowerCase().includes(qLower) || r.category.toLowerCase().includes(qLower)
@@ -1118,9 +1434,16 @@ export class WorkspaceService {
       )
     ).rows;
 
-    const authorizedObjects: Array<{ id: string; api_name: string; singular_label: string; readableFields: string[] }> = [];
+    const authorizedObjects: Array<{
+      id: string;
+      api_name: string;
+      singular_label: string;
+      readableFields: string[];
+    }> = [];
     for (const obj of publishedObjs) {
-      const rt = await this.recordsService.resolveRuntime(client, tenantId, obj.api_name, ctx).catch(() => null);
+      const rt = await this.recordsService
+        .resolveRuntime(client, tenantId, obj.api_name, ctx)
+        .catch(() => null);
       if (rt && rt.permissions.canRead) {
         authorizedObjects.push({
           ...obj,
@@ -1130,7 +1453,11 @@ export class WorkspaceService {
     }
 
     const objects = authorizedObjects
-      .filter((o) => o.singular_label.toLowerCase().includes(qLower) || o.api_name.toLowerCase().includes(qLower))
+      .filter(
+        (o) =>
+          o.singular_label.toLowerCase().includes(qLower) ||
+          o.api_name.toLowerCase().includes(qLower)
+      )
       .slice(0, safeLimit)
       .map((o) => ({ id: o.id, apiName: o.api_name, label: o.singular_label }));
 
@@ -1172,7 +1499,9 @@ export class WorkspaceService {
           objectLabel: obj.singular_label,
           recordId: r.id,
           title: r.name,
-          subtitle: r.record_number ? `${obj.singular_label} · ${r.record_number}` : obj.singular_label
+          subtitle: r.record_number
+            ? `${obj.singular_label} · ${r.record_number}`
+            : obj.singular_label
         });
       }
     }
@@ -1237,28 +1566,74 @@ export class WorkspaceService {
       await searchStandardTable('price_book', 'code', 'price_book', 'Price Book');
     }
 
+    for (const kind of Object.keys(salesCatalog) as SalesKind[]) {
+      if (records.length >= safeLimit) break;
+      const meta = await this.salesReadMetadata(client, tenantId, ctx, kind);
+      if (!meta || !this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, 'number')) continue;
+      const matches = (
+        await client.query<{ id: string; number: string }>(
+          `SELECT id,number FROM sv_data.sales_document WHERE tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[]) AND strpos(lower(number),lower($5))>0 ORDER BY document_date DESC LIMIT $6`,
+          [
+            tenantId,
+            kind,
+            ctx.allowedBranches,
+            ctx.allowedWarehouses,
+            q,
+            safeLimit - records.length
+          ]
+        )
+      ).rows;
+      for (const match of matches)
+        records.push({
+          objectApiName: salesCatalog[kind].object,
+          objectLabel: kind,
+          recordId: match.id,
+          title: match.number,
+          subtitle: kind
+        });
+    }
     for (const kind of purchaseKinds) {
       if (records.length >= safeLimit) break;
       const meta = await this.purchaseReadMetadata(client, tenantId, ctx, kind);
       if (!meta || !this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, 'number')) continue;
       const reference = this.standardObjects.isCoreFieldReadable(ctx, meta.flsMap, 'reference');
-      const matches = (await client.query<{ id: string; number: string }>(
-        `SELECT id, number FROM sv_data.purchase_document
+      const matches = (
+        await client.query<{ id: string; number: string }>(
+          `SELECT id, number FROM sv_data.purchase_document
          WHERE tenant_id=$1 AND kind=$2 AND branch_id=ANY($3::uuid[]) AND warehouse_id=ANY($4::uuid[])
            AND (strpos(lower(number),lower($5)) > 0 OR ($6 AND strpos(lower(coalesce(reference,'')), lower($5)) > 0))
          ORDER BY document_date DESC,id DESC LIMIT $7`,
-        [tenantId, kind, ctx.allowedBranches, ctx.allowedWarehouses, q, reference, safeLimit - records.length]
-      )).rows;
+          [
+            tenantId,
+            kind,
+            ctx.allowedBranches,
+            ctx.allowedWarehouses,
+            q,
+            reference,
+            safeLimit - records.length
+          ]
+        )
+      ).rows;
       for (const match of matches) {
         records.push({
-          objectApiName: purchaseCatalog[kind].object, objectLabel: purchaseCatalog[kind].label,
-          recordId: match.id, title: match.number, subtitle: purchaseCatalog[kind].label
+          objectApiName: purchaseCatalog[kind].object,
+          objectLabel: purchaseCatalog[kind].label,
+          recordId: match.id,
+          title: match.number,
+          subtitle: purchaseCatalog[kind].label
         });
       }
     }
 
     const tasks = (
-      await client.query<{ id: string; title: string; status: string; priority: string; object_api_name: string | null; record_id: string | null }>(
+      await client.query<{
+        id: string;
+        title: string;
+        status: string;
+        priority: string;
+        object_api_name: string | null;
+        record_id: string | null;
+      }>(
         `SELECT t.id, t.title, t.status, t.priority, co.api_name AS object_api_name, t.record_id
          FROM sv_data.workflow_task t
          LEFT JOIN sv_data.custom_object_definition co ON co.tenant_id = t.tenant_id AND co.id = t.object_id
@@ -1279,7 +1654,13 @@ export class WorkspaceService {
     }));
 
     const approvals = (
-      await client.query<{ id: string; summary: string; status: string; object_api_name: string | null; record_id: string }>(
+      await client.query<{
+        id: string;
+        summary: string;
+        status: string;
+        object_api_name: string | null;
+        record_id: string;
+      }>(
         `SELECT ar.id, ar.summary, ar.status, co.api_name AS object_api_name, ar.record_id
          FROM sv_data.approval_request ar
          JOIN sv_data.custom_object_definition co ON co.tenant_id = ar.tenant_id AND co.id = ar.object_id
@@ -1354,14 +1735,15 @@ export class WorkspaceService {
       defaultDashboardId?: string | null;
     }
   ): Promise<TenantBrandingDto> {
-    const validatedLogo = data.logoUrl === undefined ? undefined : validateTenantLogoValue(data.logoUrl);
+    const validatedLogo =
+      data.logoUrl === undefined ? undefined : validateTenantLogoValue(data.logoUrl);
 
     if (data.defaultDashboardId) {
       const dashExists = (
-        await client.query(`SELECT 1 FROM sv_data.dashboard_definition WHERE tenant_id = $1 AND id = $2`, [
-          tenantId,
-          data.defaultDashboardId
-        ])
+        await client.query(
+          `SELECT 1 FROM sv_data.dashboard_definition WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, data.defaultDashboardId]
+        )
       ).rowCount;
       if (!dashExists) throw new BadRequestException('Invalid defaultDashboardId');
     }
@@ -1397,7 +1779,12 @@ export class WorkspaceService {
     await client.query(
       `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
        VALUES ($1,$2,'TENANT_BRANDING_UPDATED','company_profile',$3,$4::jsonb)`,
-      [tenantId, ctx.userId, tenantId, JSON.stringify({ primaryColor: data.primaryColor, defaultTheme: data.defaultTheme })]
+      [
+        tenantId,
+        ctx.userId,
+        tenantId,
+        JSON.stringify({ primaryColor: data.primaryColor, defaultTheme: data.defaultTheme })
+      ]
     );
 
     return this.getBranding(client, tenantId);
@@ -1496,7 +1883,12 @@ export class WorkspaceService {
       favouriteAppIds: string[];
       favouriteRoutes: string[];
       recentRoutes: string[];
-      recentRecords: Array<{ objectApiName: string; recordId: string; title: string; visitedAt: string }>;
+      recentRecords: Array<{
+        objectApiName: string;
+        recordId: string;
+        title: string;
+        visitedAt: string;
+      }>;
       recentSearches: string[];
       savedNavJson: { collapsedGroups?: string[]; sidebarCollapsed?: boolean };
       openTabsJson: WorkspaceTabDescriptorDto[];
@@ -1570,10 +1962,10 @@ export class WorkspaceService {
     tenantId: string,
     ctx: VerifiedTenantContext
   ): Promise<WorkspacePreferenceDto> {
-    await client.query(`DELETE FROM sv_data.workspace_preference WHERE tenant_id = $1 AND user_id = $2`, [
-      tenantId,
-      ctx.userId
-    ]);
+    await client.query(
+      `DELETE FROM sv_data.workspace_preference WHERE tenant_id = $1 AND user_id = $2`,
+      [tenantId, ctx.userId]
+    );
     return this.getPreferences(client, tenantId, ctx);
   }
 
@@ -1585,11 +1977,23 @@ export class WorkspaceService {
     recordId: string
   ) {
     // Re-verifies object read, record existence, and org/branch/warehouse scope!
-    const detail = await this.recordsService.getRecord(client, tenantId, ctx, objectApiName, recordId);
+    const detail = await this.recordsService.getRecord(
+      client,
+      tenantId,
+      ctx,
+      objectApiName,
+      recordId
+    );
 
     // Related child objects referencing this object via LOOKUP fields
     const childLookupFields = (
-      await client.query<{ object_id: string; object_api_name: string; object_label: string; field_api_name: string; field_label: string }>(
+      await client.query<{
+        object_id: string;
+        object_api_name: string;
+        object_label: string;
+        field_api_name: string;
+        field_label: string;
+      }>(
         `SELECT cf.object_id, co.api_name AS object_api_name, co.plural_label AS object_label,
                 cf.api_name AS field_api_name, cf.label AS field_label
          FROM sv_data.custom_field_definition cf
@@ -1604,13 +2008,20 @@ export class WorkspaceService {
       objectLabel: string;
       lookupFieldApiName: string;
       lookupFieldLabel: string;
-      records: Array<{ id: string; name: string; record_number: string | null; updated_at: string }>;
+      records: Array<{
+        id: string;
+        name: string;
+        record_number: string | null;
+        updated_at: string;
+      }>;
     }> = [];
 
     const isAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
 
     for (const rel of childLookupFields) {
-      const rt = await this.recordsService.resolveRuntime(client, tenantId, rel.object_api_name, ctx).catch(() => null);
+      const rt = await this.recordsService
+        .resolveRuntime(client, tenantId, rel.object_api_name, ctx)
+        .catch(() => null);
       if (!rt || !rt.permissions.canRead) continue;
 
       // Phase 0 M09 FLS Closure: NEVER expose child records linked via an inaccessible lookup field
@@ -1640,7 +2051,12 @@ export class WorkspaceService {
       const scopeParams: unknown[] = [tenantId, rel.object_id, rel.field_api_name, recordId];
       const scopeClauses = this.buildScopeSqlPredicates(ctx, scopeParams);
       const rows = (
-        await client.query<{ id: string; name: string; record_number: string | null; updated_at: string }>(
+        await client.query<{
+          id: string;
+          name: string;
+          record_number: string | null;
+          updated_at: string;
+        }>(
           `SELECT r.id, r.name, r.record_number, r.updated_at
            FROM sv_data.dynamic_record r
            WHERE r.tenant_id = $1 AND r.object_id = $2 AND r.archived = false
