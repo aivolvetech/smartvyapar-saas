@@ -93,9 +93,9 @@ test('M10.5.1 exact purchase, sale, return, settlement and GST reconciliation', 
     assert.equal(at('4000'), '-3750.0000');
     assert.equal(at('5000'), '2500.0000');
     assert.equal(Number(at('4000')) * -1 - Number(at('5000')), 1250);
-    const subledger = (await admin.query(`SELECT party_type,coalesce(sum(CASE WHEN l.debit>0 THEN i.original_amount-i.allocated_amount ELSE -(i.original_amount-i.allocated_amount) END),0)::text AS net
+    const subledger = (await admin.query(`SELECT i.party_type,coalesce(sum(CASE WHEN l.debit>0 THEN i.original_amount-i.allocated_amount ELSE -(i.original_amount-i.allocated_amount) END),0)::text AS net
       FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id
-      WHERE i.tenant_id=$1 GROUP BY party_type`, [f.tenant])).rows;
+      WHERE i.tenant_id=$1 GROUP BY i.party_type`, [f.tenant])).rows;
     assert.equal(subledger.find((row) => row.party_type === 'CUSTOMER').net, '2425.0000');
     assert.equal(subledger.find((row) => row.party_type === 'SUPPLIER').net, '-6800.0000');
     const totals = (await admin.query(`SELECT sum(l.debit)::text debit,sum(l.credit)::text credit FROM sv_data.journal_entry_line l
