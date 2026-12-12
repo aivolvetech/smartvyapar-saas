@@ -187,6 +187,8 @@ export function AccountingWorkspace({
                                 ? api.accountingBankBook(tenantId, book.id)
                                 : route === 'bank-accounts'
                                   ? api.accountingBankAccounts(tenantId, book.id)
+                                  : route === 'bank-import'
+                                    ? api.accountingBankAccounts(tenantId, book.id)
                                   : route === 'bank-reconciliation'
                                     ? api.listAccountingBankTransactions(tenantId, book.id)
                                     : route === 'financial-periods'
