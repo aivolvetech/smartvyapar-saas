@@ -57,12 +57,25 @@ try {
 
   await page.getByText('Payment Vouchers', { exact: true }).click();
   await page.getByLabel('Accounting period').selectOption({ index: 1 });
-  await page.getByLabel('Debit account').selectOption({ index: 1 });
-  await page.getByLabel('Credit account').selectOption({ index: 2 });
+  await page.getByLabel('Party type').selectOption('SUPPLIER');
+  const supplierValue = await page.locator('#accounting-parties option').evaluateAll((options) =>
+    options.find((option) => option.textContent?.toLowerCase().includes('supplier'))?.getAttribute('value')
+  );
+  if (!supplierValue) throw new Error('Synthetic supplier was not available to the voucher form');
+  await page.getByLabel('Search customer or supplier').fill(supplierValue);
+  const accountValue = async (label, code) => {
+    const value = await page.getByLabel(label).locator('option').evaluateAll((options) =>
+      options.find((option) => option.textContent?.trim().startsWith(code))?.getAttribute('value')
+    );
+    if (!value) throw new Error(`Accounting account ${code} was not available`);
+    await page.getByLabel(label).selectOption(value);
+  };
+  await accountValue('Debit account', '1000');
+  await accountValue('Credit account', '2000');
   await page.getByPlaceholder('Amount').fill('10.0000');
   await page.getByPlaceholder('Narration').fill('Browser accounting voucher');
   await page.getByRole('button', { name: 'Submit for approval' }).click();
-  await page.getByText('Server-enforced lifecycle', { exact: false }).waitFor();
+  await page.getByText('Voucher submitted for approval.', { exact: true }).waitFor();
   await page.screenshot({ path: path.join(artifactDir, 'voucher-created.png'), fullPage: true });
 
   const approver = await browser.newContext({
