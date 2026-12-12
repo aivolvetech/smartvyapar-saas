@@ -290,11 +290,11 @@ export class DistributionService {
     return this.salesDocs.lines(client, ctx.tenantId, id);
   }
 
-  private async transitionSalesOrder(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'CONFIRM') {
+  private async transitionSalesOrder(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'CONFIRM' | 'CANCEL', reason?: string) {
     const d = await this.salesOrder(client, ctx, id, true);
     const permission = action === 'APPROVE' ? 'sales.approve' : 'sales.order.edit';
     await this.requireSalesPermission(ctx, permission);
-    await this.salesPosting.action(client, ctx, d.id, action, d.version);
+    await this.salesPosting.action(client, ctx, d.id, action, d.version, reason);
     return this.salesDocs.document(client, ctx, d.id, true);
   }
 
@@ -338,7 +338,7 @@ export class DistributionService {
     return { delivery: postedDelivery, invoice: postedInvoice };
   }
 
-  async transitionOrder(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'DISPATCH' | 'FULFILL' | 'CANCEL') {
+  async transitionOrder(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'DISPATCH' | 'FULFILL' | 'CANCEL', reason = 'Distribution order cancelled') {
     const row = (await client.query('SELECT * FROM sv_data.distribution_order WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, id])).rows[0];
     if (!row) throw new NotFoundException('Distribution order not found');
     this.assertOrgBranch(ctx, row.organization_id, row.branch_id); this.assertWarehouse(ctx, row.warehouse_id);
@@ -349,7 +349,7 @@ export class DistributionService {
     if (action === 'APPROVE') await this.transitionSalesOrder(client, ctx, id, 'APPROVE');
     if (action === 'DISPATCH') {
       await this.transitionSalesOrder(client, ctx, id, 'CONFIRM');
-      await this.reserveSalesOrder(client, ctx, row.sales_document_id);
+      await this.reserveSalesOrder(client, ctx, id);
     }
     if (action === 'FULFILL') {
       const result = await this.fulfilSalesOrder(client, ctx, id, row);
@@ -359,6 +359,7 @@ export class DistributionService {
         [ctx.tenantId, id, result.delivery.id, result.invoice.id, ctx.userId]
       )).rows[0];
     }
+    if (action === 'CANCEL') await this.transitionSalesOrder(client, ctx, id, 'CANCEL', reason);
     const next = action === 'SUBMIT' ? 'SUBMITTED' : action === 'APPROVE' ? 'APPROVED' : action === 'DISPATCH' ? 'DISPATCH_READY' : 'CANCELLED';
     return (await client.query('UPDATE sv_data.distribution_order SET status=$3,updated_by=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *', [ctx.tenantId, id, next, ctx.userId])).rows[0];
   }
@@ -471,7 +472,7 @@ export class DistributionService {
       [ctx.tenantId, voucherId]
     )).rows[0];
     const target = (await client.query<{ id: string }>(
-      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='INVOICE' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.created_at DESC LIMIT 1`,
+      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='INVOICE_POSTED' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.created_at DESC LIMIT 1`,
       [ctx.tenantId, invoiceId]
     )).rows[0];
     if (!source || !target) throw new ConflictException('Process the sales invoice accounting event before allocating this collection');
@@ -500,7 +501,7 @@ export class DistributionService {
 
   private async allocateCollectionByAmount(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string, invoiceId: string, amount: string) {
     const source = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='RECEIPT' AND document_id=$2 AND status <> 'REVERSED' ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, voucherId])).rows[0];
-    const target = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='INVOICE' AND document_id=$2 AND status <> 'REVERSED' ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, invoiceId])).rows[0];
+    const target = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='INVOICE_POSTED' AND document_id=$2 AND status <> 'REVERSED' ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, invoiceId])).rows[0];
     if (!source || !target) throw new ConflictException('Process the sales invoice accounting event before allocating this collection');
     const allocation = await this.accounting.allocate(client, ctx, source.id, target.id, amount, 'Distribution collection allocation');
     if (!allocation) throw new ConflictException('Accounting allocation was not created');

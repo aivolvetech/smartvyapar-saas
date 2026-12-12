@@ -64,7 +64,7 @@ export class DistributionController {
   @Post('orders/:id/:action') transitionOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Param('action') action: string) {
     const id = validateInput(uuidSchema, rawId); const a = validateInput(z.enum(['SUBMIT','APPROVE','DISPATCH','FULFILL','CANCEL']), action);
     const permission = a === 'APPROVE' ? 'distribution.order.approve' : a === 'DISPATCH' || a === 'FULFILL' ? 'distribution.order.dispatch' : 'distribution.order.create';
-    return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionOrder(c, x, id, a));
+    return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionOrder(c, x, id, a, a === 'CANCEL' ? 'Distribution order cancelled by authorized operator' : undefined));
   }
   @Post('orders/:id/return') returnOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
     const id = validateInput(uuidSchema, rawId); const data = validateInput(returnSchema, body);
