@@ -70,7 +70,15 @@ const workspaceReady = async (page) => {
   if (await picker.count()) await picker.click();
   await page.getByRole('button', { name: 'Distribution Dashboard', exact: true }).waitFor();
 };
-const distribution = (page) => page.locator('[data-testid="distribution-workspace"]');
+const distribution = (page) => page.locator('[data-testid="distribution-workspace"]:visible').last();
+const waitFor = async (read, predicate, label) => {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const value = await read();
+    if (predicate(value)) return value;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+};
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
 try {
@@ -79,7 +87,7 @@ try {
   const page = await owner.newPage();
   await workspaceReady(page);
   await page.getByRole('button', { name: 'Distribution Dashboard', exact: true }).click();
-  await page.getByRole('heading', { name: 'Distribution Dashboard', exact: true }).waitFor();
+  await distribution(page).getByRole('heading', { name: 'Distribution Dashboard', exact: true }).waitFor();
   await page.screenshot({ path: path.join(artifactDir, 'distribution-dashboard-desktop.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'Territories', exact: true }).click();
@@ -125,7 +133,11 @@ try {
   assert.equal(order?.tax_total, '18.0000');
   assert.equal(order?.total, '118.0000');
   await distribution(page).getByRole('button', { name: 'Submit', exact: true }).click();
-  await page.getByText('Order submitted.', { exact: true }).waitFor();
+  await waitFor(
+    () => apiJson(ownerCookie, `/tenants/${tenantId}/distribution/orders`),
+    (items) => items.some((row) => row.id === order.id && row.status === 'SUBMITTED'),
+    'order submission'
+  );
 
   const approver = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
   await approver.addCookies([cookie(approverCookie)]);
@@ -133,14 +145,28 @@ try {
   await workspaceReady(approvalPage);
   await approvalPage.getByRole('button', { name: 'Secondary Sales Orders', exact: true }).click();
   await approvalPage.getByRole('button', { name: 'Approve', exact: true }).click();
-  await approvalPage.getByText('Order approved.', { exact: true }).waitFor();
+  await waitFor(
+    () => apiJson(approverCookie, `/tenants/${tenantId}/distribution/orders`),
+    (items) => items.some((row) => row.id === order.id && row.status === 'APPROVED'),
+    'order approval'
+  );
   await approvalPage.getByRole('button', { name: 'Ready for dispatch', exact: true }).click();
-  await approvalPage.getByText('Order ready for dispatch.', { exact: true }).waitFor();
+  await waitFor(
+    () => apiJson(approverCookie, `/tenants/${tenantId}/distribution/orders`),
+    (items) => items.some((row) => row.id === order.id && row.status === 'DISPATCH_READY'),
+    'order dispatch'
+  );
   await approvalPage.getByRole('button', { name: 'Fulfill', exact: true }).click();
-  await approvalPage.getByText('Order fulfill.', { exact: true }).waitFor().catch(() => undefined);
+  await waitFor(
+    () => apiJson(approverCookie, `/tenants/${tenantId}/distribution/orders`),
+    (items) => items.some((row) => row.id === order.id && row.status === 'FULFILLED'),
+    'order fulfilment'
+  );
   await approvalPage.screenshot({ path: path.join(artifactDir, 'distribution-orders-mobile-dark.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'Collections', exact: true }).click();
+  await distribution(page).getByLabel('Organization').selectOption(organizationId);
+  await distribution(page).getByLabel('Branch').selectOption(branchId);
   await distribution(page).getByLabel('Retailer').selectOption(customerId);
   await distribution(page).getByPlaceholder('Collection amount').fill('25.1250');
   await distribution(page).getByRole('button', { name: 'Record collection' }).click();
