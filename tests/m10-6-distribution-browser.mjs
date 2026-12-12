@@ -81,6 +81,11 @@ const waitFor = async (read, predicate, label) => {
   }
   throw new Error(`Timed out waiting for ${label}`);
 };
+const waitForVoucherStatus = (voucherId, status) => waitFor(
+  async () => (await admin.query('SELECT status FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2', [tenantId, voucherId])).rows[0]?.status,
+  (value) => value === status,
+  `voucher ${status.toLowerCase()}`
+);
 const request = async (cookieValue, module, route, body, method = body === undefined ? 'GET' : 'POST') => apiJson(cookieValue, `/tenants/${tenantId}${module}${route}`, method, body);
 
 await request(synthetic.owner.cookie, '/purchase', '/direct', {
@@ -147,7 +152,9 @@ try {
   await approvalPage.getByRole('button', { name: 'Collections', exact: true }).click();
   const collectionApprovalPanel = distribution(approvalPage);
   await collectionApprovalPanel.getByRole('button', { name: 'Approve voucher', exact: true }).click();
+  await waitForVoucherStatus(collection.accounting_voucher_id, 'APPROVED');
   await collectionApprovalPanel.getByRole('button', { name: 'Post voucher', exact: true }).click();
+  await waitForVoucherStatus(collection.accounting_voucher_id, 'POSTED');
   collections = await waitFor(() => request(synthetic.approver.cookie, '/distribution', '/collections'), (rows) => rows.filter((row) => row.id === collection.id && row.status === 'POSTED').length > 0, 'collection posting');
   await request(synthetic.approver.cookie, '/accounting', '/events/process', { limit: 200 });
   await request(synthetic.approver.cookie, '/distribution', `/collections/${collection.id}/allocate`, { invoiceId: fulfilled.invoice_document_id, amount: '2000.0000' });
