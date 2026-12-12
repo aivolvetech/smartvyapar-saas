@@ -11,4 +11,18 @@
 .accounting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .accounting-grid table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .accounting-grid th, .accounting-grid td { padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.accounting-form { display: grid; gap: 12px; }
+.accounting-form h3 { margin: 0; }
+.accounting-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.accounting-form-grid input, .accounting-form-grid select, .accounting-form textarea { min-height: 36px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 9px; background: inherit; color: inherit; }
+.accounting-form textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.accounting-muted { color: #64748b; font-size: 13px; margin: 0; }
+.accounting-table-wrap { overflow-x: auto; }
+.accounting-toolbar { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: #64748b; }
+.accounting-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 680px; }
+.accounting-table th, .accounting-table td { padding: 9px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+.accounting-table th { text-transform: capitalize; color: #475569; background: #f8fafc; }
+.accounting-table button { min-height: 28px; }
+@media print { .accounting-actions, .accounting-form, .accounting-toolbar span { display: none !important; } .accounting-workspace { color: #111827; } }
 @media (max-width: 850px) { .accounting-heading, .accounting-grid { grid-template-columns: 1fr; display: grid; } .accounting-summary { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .accounting-form-grid { grid-template-columns: 1fr; } .accounting-heading { gap: 10px; } .accounting-heading h2 { font-size: 20px; } }

@@ -1,11 +1,12 @@
 # Engineering Memory
 
 ## Current Milestone
-- **Milestone**: 10.5 — Accounting & Banking Engine (`v0.1.0`)
+- **Milestone**: 10.5.1 — Accounting Completion & Integrity (`v0.1.0`)
 - **Date**: 2026-12-11
 
 ## Implemented Functionality (M01 – M10.5 checkpoint)
 - **M10.5 Accounting & Banking (`035`–`038`)**: Tenant-scoped accounting books, starter chart of accounts, open financial periods, exact balanced journals, immutable posted entries and reversals, source-event processing for purchase/sales deltas, trial balance APIs, forced RLS and responsive Accounting workspace. See the M10.5 implementation, architecture, security and test reports. This is not a statutory GST or bank-provider certification.
+- **M10.5.1 Accounting Completion (`039` + additive closure `040`)**: Corrected event mappings and fail-closed imbalance handling; corrected posted-only trial balance and P&L/Balance Sheet reports; added organization/branch/account scope checks, customer/supplier ledgers, open-item allocations, vouchers, bank statement import/reconciliation and period close actions; closed posted-line immutability, atomic reversal, branch-filter, voucher SoD and concurrent event defects. Disposable PostgreSQL 18, Chromium and existing invoice/thermal PDF acceptance passed. Statutory/provider verification remains unavailable. Frontend completion tasks remain for voucher, allocation/reversal and bank reconciliation authoring flows.
 - **M10.4 Sales, GST Billing & POS (`032`–`034`)**: Relational orders, quotations, delivery, invoices, returns and credit notes; shared pricing/GST snapshots; M08 approvals; reservation/partial fulfilment and single stock deduction; original-cost returns; partial credit allocation/reversal; register/session cash declarations; responsive sales/POS portal and browser print/PDF. M07 extensions/FLS and M09 dashboard/search/navigation are integrated.
   - Added current scope checks on purchase replay and preserved fractional session-revocation timestamps discovered in regression. Generic standard-object shadow writes are blocked.
   - Verification: 90 unit and 25 live tests passed on disposable local PostgreSQL 18 (no Neon claim). Browser purchase→POS→return/PDF evidence and final gate details are in `M10.4-IMPLEMENTATION-REPORT.md`. Prisma WASM schema validation passed; normal CLI download was blocked by network HTTP 403.
@@ -62,3 +63,6 @@
 ## Planned (Next: Milestone 10+)
 - **Upcoming ERP/RDMS business modules**: Sales transactions, Financial AR/AP Accounting & GST return compliance (M10.4+), formula/roll-up summary/master-detail fields, billing automation & real payment gateway integration, real Email/SMS/WhatsApp notification providers, and runtime metering for remaining reserved quotas (`api_requests`, `file_storage_mb`).
 - Full external OWASP ASVS Level 2 penetration test and production deployment approval.
+### M10.5.1 UI note
+
+Accounting UI routes must continue to call centralized accounting APIs. Never calculate or mutate financial balances in React; bank imports remain review-only until server reconciliation. Preserve tenant, organization, branch, MFA, separation-of-duties and period controls.

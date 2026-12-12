@@ -3276,24 +3276,195 @@ export function createApiClient(config: ApiClientConfig) {
         {}
       ),
     initializeAccounting: (tenantId: string, organizationId: string) =>
-      request<{ book: { id: string; name: string; base_currency: string; organization_id: string }; accounts: Array<Record<string, unknown>>; periods: Array<Record<string, unknown>> }>(
-        `/tenants/${encodeURIComponent(tenantId)}/accounting/initialize`, 'POST', { organizationId }
-      ),
+      request<{
+        book: { id: string; name: string; base_currency: string; organization_id: string };
+        accounts: Array<Record<string, unknown>>;
+        periods: Array<Record<string, unknown>>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/accounting/initialize`, 'POST', {
+        organizationId
+      }),
     listAccountingAccounts: (tenantId: string, bookId: string) =>
-      request<Array<{ id: string; code: string; name: string; classification: string; normal_balance: string; control_type: string | null }>>(
+      request<
+        Array<{
+          id: string;
+          code: string;
+          name: string;
+          classification: string;
+          normal_balance: string;
+          control_type: string | null;
+        }>
+      >(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/accounts?bookId=${encodeURIComponent(bookId)}`
       ),
     listAccountingJournals: (tenantId: string, bookId: string) =>
-      request<Array<{ id: string; journal_number: string; entry_date: string; status: string; narration: string; total_debit: string; total_credit: string }>>(
+      request<
+        Array<{
+          id: string;
+          journal_number: string;
+          entry_date: string;
+          status: string;
+          narration: string;
+          total_debit: string;
+          total_credit: string;
+        }>
+      >(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/journals?bookId=${encodeURIComponent(bookId)}`
       ),
     accountingTrialBalance: (tenantId: string, bookId: string, periodId?: string) =>
-      request<Array<{ id: string; code: string; name: string; classification: string; debit: string; credit: string; balance: string }>>(
+      request<
+        Array<{
+          id: string;
+          code: string;
+          name: string;
+          classification: string;
+          debit: string;
+          credit: string;
+          balance: string;
+        }>
+      >(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/trial-balance?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`
       ),
     processAccountingEvents: (tenantId: string, limit = 100) =>
-      request<{ processed: number; results: Array<{ sourceEventId: string; status: string; journalId?: string }> }>(
-        `/tenants/${encodeURIComponent(tenantId)}/accounting/events/process`, 'POST', { limit }
+      request<{
+        processed: number;
+        results: Array<{ sourceEventId: string; status: string; journalId?: string }>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/accounting/events/process`, 'POST', { limit }),
+    accountingProfitAndLoss: (tenantId: string, bookId: string, periodId?: string) =>
+      request<Array<Record<string, string>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/profit-and-loss?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`
+      ),
+    accountingBalanceSheet: (tenantId: string, bookId: string, periodId?: string) =>
+      request<Array<Record<string, string>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/balance-sheet?bookId=${encodeURIComponent(bookId)}${periodId ? `&periodId=${encodeURIComponent(periodId)}` : ''}`
+      ),
+    accountingCustomerLedger: (tenantId: string, bookId: string, partyId: string) =>
+      request<Array<Record<string, string>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/ledgers/customer?bookId=${encodeURIComponent(bookId)}&partyId=${encodeURIComponent(partyId)}`
+      ),
+    accountingSupplierLedger: (tenantId: string, bookId: string, partyId: string) =>
+      request<Array<Record<string, string>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/ledgers/supplier?bookId=${encodeURIComponent(bookId)}&partyId=${encodeURIComponent(partyId)}`
+      ),
+    accountingBankAccounts: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, string>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks?bookId=${encodeURIComponent(bookId)}`
+      ),
+    createAccountingBankAccount: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks`,
+        'POST',
+        body
+      ),
+    listAccountingVouchers: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers?bookId=${encodeURIComponent(bookId)}`
+      ),
+    getAccountingVoucher: (tenantId: string, voucherId: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers/${encodeURIComponent(voucherId)}`
+      ),
+    createAccountingVoucher: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers`,
+        'POST',
+        body
+      ),
+    approveAccountingVoucher: (tenantId: string, voucherId: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers/${encodeURIComponent(voucherId)}/approve`,
+        'POST',
+        {}
+      ),
+    postAccountingVoucher: (tenantId: string, voucherId: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers/${encodeURIComponent(voucherId)}/post`,
+        'POST',
+        {}
+      ),
+    listAccountingOpenItems: (
+      tenantId: string,
+      bookId: string,
+      partyType?: 'CUSTOMER' | 'SUPPLIER'
+    ) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/open-items?bookId=${encodeURIComponent(bookId)}${partyType ? `&partyType=${partyType}` : ''}`
+      ),
+    listAccountingAllocations: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/allocations?bookId=${encodeURIComponent(bookId)}`
+      ),
+    createAccountingAllocation: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/allocations`,
+        'POST',
+        body
+      ),
+    reverseAccountingAllocation: (tenantId: string, allocationId: string, reason: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/allocations/${encodeURIComponent(allocationId)}/reverse`,
+        'POST',
+        { reason }
+      ),
+    listAccountingPeriods: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/periods?bookId=${encodeURIComponent(bookId)}`
+      ),
+    accountingPeriodAction: (tenantId: string, periodId: string, action: string, reason: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/periods/${encodeURIComponent(periodId)}/actions`,
+        'POST',
+        { action, reason }
+      ),
+    listAccountingEvents: (tenantId: string, organizationId?: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/events${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''}`
+      ),
+    listAccountingBankTransactions: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks/transactions?bookId=${encodeURIComponent(bookId)}`
+      ),
+    importAccountingBankStatement: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks/import`,
+        'POST',
+        body
+      ),
+    reconcileAccountingBank: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks/reconcile`,
+        'POST',
+        body
+      ),
+    listAccountingBankReconciliations: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks/reconciliations?bookId=${encodeURIComponent(bookId)}`
+      ),
+    reverseAccountingBankReconciliation: (
+      tenantId: string,
+      reconciliationId: string,
+      reason: string
+    ) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/banks/reconciliations/${encodeURIComponent(reconciliationId)}/reverse`,
+        'POST',
+        { reason }
+      ),
+    accountingCashBook: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/cash-book?bookId=${encodeURIComponent(bookId)}`
+      ),
+    accountingBankBook: (tenantId: string, bookId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/bank-book?bookId=${encodeURIComponent(bookId)}`
+      ),
+    accountingAging: (
+      tenantId: string,
+      bookId: string,
+      partyType: 'CUSTOMER' | 'SUPPLIER',
+      asOf?: string
+    ) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/aging?bookId=${encodeURIComponent(bookId)}&partyType=${partyType}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`
       )
   };
 }
