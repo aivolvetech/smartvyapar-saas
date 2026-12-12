@@ -83,7 +83,13 @@ try {
   const workspace = page.locator('.workspace-picker-list button').first();
   if (await workspace.count()) await workspace.click();
   await page.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
-  await page.getByRole('button', { name: /Initialize book|Reload book/ }).click();
+  const initializeButton = page.getByRole('button', { name: /Initialize book|Reload book/ });
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('button')).some(
+      (button) => /Initialize book|Reload book/.test(button.textContent ?? '') && !button.disabled
+    )
+  );
+  if (await initializeButton.isVisible().catch(() => false)) await initializeButton.click();
   await page.getByRole('heading', { name: 'Accounting Dashboard', exact: true }).waitFor();
   await page.screenshot({
     path: path.join(artifactDir, 'accounting-dashboard-desktop.png'),
@@ -124,6 +130,20 @@ try {
     })
   ]);
   await page.screenshot({ path: path.join(artifactDir, 'voucher-created.png'), fullPage: true });
+  const ownerBook = await apiJson(
+    ownerCookie,
+    `/tenants/${tenantId}/accounting/initialize`,
+    'POST',
+    { organizationId }
+  );
+  const ownerVouchers = await apiJson(
+    ownerCookie,
+    `/tenants/${tenantId}/accounting/vouchers?bookId=${ownerBook.book.id}`
+  );
+  const browserVoucher = ownerVouchers.find(
+    (voucher) => voucher.narration === 'Browser accounting voucher' && voucher.status === 'PENDING_APPROVAL'
+  );
+  if (!browserVoucher?.id) throw new Error('Pending browser voucher was not returned by the API');
 
   const approver = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -134,11 +154,35 @@ try {
   await approvalPage.goto(baseUrl, { waitUntil: 'networkidle' });
   const approverWorkspace = approvalPage.locator('.workspace-picker-list button').first();
   if (await approverWorkspace.count()) await approverWorkspace.click();
+  await approvalPage.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
+  await approvalPage.getByRole('heading', { name: 'Accounting Dashboard', exact: true }).waitFor();
   await approvalPage.getByText('Pending Approvals', { exact: true }).click();
   await approvalPage.getByRole('button', { name: 'Approve' }).first().click();
-  await approvalPage.getByText('APPROVED', { exact: true }).waitFor();
+  let approvedVoucher;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const vouchers = await apiJson(
+      approverCookie,
+      `/tenants/${tenantId}/accounting/vouchers?bookId=${ownerBook.book.id}`
+    );
+    approvedVoucher = vouchers.find((voucher) => voucher.id === browserVoucher.id);
+    if (approvedVoucher?.status === 'APPROVED') break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (approvedVoucher?.status !== 'APPROVED')
+    throw new Error(`Voucher approval did not complete (status=${approvedVoucher?.status ?? 'missing'})`);
   await approvalPage.getByRole('button', { name: 'Post' }).first().click();
-  await approvalPage.getByText('POSTED', { exact: true }).waitFor();
+  let postedVoucherStatus;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const vouchers = await apiJson(
+      approverCookie,
+      `/tenants/${tenantId}/accounting/vouchers?bookId=${ownerBook.book.id}`
+    );
+    postedVoucherStatus = vouchers.find((voucher) => voucher.id === browserVoucher.id);
+    if (postedVoucherStatus?.status === 'POSTED') break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (postedVoucherStatus?.status !== 'POSTED')
+    throw new Error(`Voucher posting did not complete (status=${postedVoucherStatus?.status ?? 'missing'})`);
   const initialized = await apiJson(
     approverCookie,
     `/tenants/${tenantId}/accounting/initialize`,
@@ -153,9 +197,7 @@ try {
     approverCookie,
     `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
   );
-  const postedVoucher = vouchers.find(
-    (voucher) => voucher.narration === 'Browser accounting voucher' && voucher.status === 'POSTED'
-  );
+  const postedVoucher = vouchers.find((voucher) => voucher.id === browserVoucher.id && voucher.status === 'POSTED');
   if (!postedVoucher?.journal_id) throw new Error('Posted browser voucher was not returned by the API');
   const postedJournal = await apiJson(
     approverCookie,
