@@ -4,14 +4,16 @@ import test from 'node:test';
 import { listOrderedMigrations } from '../scripts/db-migrate.mjs';
 
 const migrationPath = 'packages/database/migrations/041_m10_6_distribution_management.sql';
+const integrationMigrationPath = 'packages/database/migrations/042_m10_6_distribution_domain_integrations.sql';
 const servicePath = 'apps/api/src/distribution/distribution.service.ts';
 const controllerPath = 'apps/api/src/distribution/distribution.controller.ts';
 
 test('M10.6 migration is additive and follows the accounting baseline', () => {
   const names = listOrderedMigrations().map((migration) => migration.file);
   assert.ok(names.includes('040_m10_5_1_accounting_integrity_closure.sql'));
-  assert.equal(names.at(-1), '041_m10_6_distribution_management.sql');
+  assert.equal(names.at(-1), '042_m10_6_distribution_domain_integrations.sql');
   assert.equal(names.filter((name) => name === '041_m10_6_distribution_management.sql').length, 1);
+  assert.equal(names.filter((name) => name === '042_m10_6_distribution_domain_integrations.sql').length, 1);
 });
 
 test('distribution migration defines scoped tables, permissions and forced RLS', () => {
@@ -63,4 +65,18 @@ test('distribution orders protect approved totals and lines at the database boun
   assert.match(sql, /DISTRIBUTION_ORDER_INVALID_STATUS_TRANSITION/);
   assert.match(sql, /guard_distribution_order_line/);
   assert.match(sql, /DISTRIBUTION_ORDER_LINES_IMMUTABLE/);
+});
+
+test('distribution integration migration links authoritative sales and accounting records', () => {
+  const sql = fs.readFileSync(integrationMigrationPath, 'utf8');
+  assert.match(sql, /delivery_document_id/);
+  assert.match(sql, /invoice_document_id/);
+  assert.match(sql, /accounting_voucher_id/);
+  assert.match(sql, /DISTRIBUTION_COLLECTION_REQUIRES_POSTED_VOUCHER/);
+  assert.match(sql, /DISTRIBUTION_ORDER_REQUIRES_POSTED_SALES_DOCUMENTS/);
+});
+
+test('distribution service delegates posting, reservation, invoice, return and voucher lifecycle to domain services', () => {
+  const source = fs.readFileSync(servicePath, 'utf8');
+  for (const token of ['salesDocs.prepare', 'salesPosting.reserve', 'salesPosting.derive', 'salesPosting.post', 'accounting.createVoucher', 'accounting.postVoucher', 'accounting.reverseVoucher']) assert.match(source, new RegExp(token.replace('.', '\\.')));
 });

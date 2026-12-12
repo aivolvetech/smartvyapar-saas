@@ -993,6 +993,27 @@ export class AccountingService {
     return { voucherId, journalId: journal.id, status: 'POSTED' };
   }
 
+  async reverseVoucher(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string, reason: string) {
+    const voucher = (await client.query<{ journal_id: string | null; status: string }>(
+      'SELECT journal_id,status FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [ctx.tenantId, voucherId]
+    )).rows[0];
+    if (!voucher?.journal_id) throw new NotFoundException('Voucher not found');
+    if (voucher.status !== 'POSTED') throw new ConflictException('Only a posted voucher can be reversed');
+    const reversal = await this.reverseJournal(client, ctx, voucher.journal_id, reason);
+    await client.query(
+      "UPDATE sv_data.accounting_voucher SET status='REVERSED' WHERE tenant_id=$1 AND id=$2",
+      [ctx.tenantId, voucherId]
+    );
+    await client.query(
+      `UPDATE sv_data.accounting_open_item SET status='REVERSED'
+       WHERE tenant_id=$1 AND document_type IN ('RECEIPT','PAYMENT') AND document_id=$2
+         AND status <> 'SETTLED'`,
+      [ctx.tenantId, voucherId]
+    );
+    return { voucherId, journalId: voucher.journal_id, reversalJournalId: reversal.id, status: 'REVERSED' };
+  }
+
   async listVouchers(client: PoolClient, ctx: VerifiedTenantContext, bookId: string) {
     await this.assertBookScope(client, ctx, bookId);
     return (

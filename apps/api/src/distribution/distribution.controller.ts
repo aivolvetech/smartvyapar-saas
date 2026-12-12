@@ -13,9 +13,11 @@ const decimal6 = z.string().trim().regex(/^\d+(\.\d{1,6})?$/, 'Quantity must be 
 const territorySchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160), description: z.string().trim().max(500).optional() });
 const routeSchema = z.object({ territoryId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160), dayOfWeek: z.number().int().min(0).max(6).optional(), assignedUserId: uuidSchema.nullable().optional() });
 const stopSchema = z.object({ routeId: uuidSchema, customerId: uuidSchema, stopSequence: z.number().int().positive(), visitFrequencyDays: z.number().int().min(1).max(365).optional() });
-const lineSchema = z.object({ productId: uuidSchema, uomId: uuidSchema, quantity: decimal6, unitPrice: decimal4, discount: decimal4.optional(), taxRate: decimal4.optional() });
+const lineSchema = z.object({ productId: uuidSchema, uomId: uuidSchema, quantity: decimal6, unitPrice: decimal4.optional(), discount: decimal4.optional(), taxRate: decimal4.optional() });
 const orderSchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, warehouseId: uuidSchema, retailerId: uuidSchema, distributorId: uuidSchema.nullable().optional(), routeId: uuidSchema.nullable().optional(), orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), requestedDeliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: z.string().trim().max(500).optional(), lines: z.array(lineSchema).min(1).max(200) });
-const collectionSchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, retailerId: uuidSchema, distributorId: uuidSchema.nullable().optional(), amount: decimal4, method: z.enum(['CASH','BANK_TRANSFER','UPI_REFERENCE','CHEQUE','OTHER']), reference: z.string().trim().max(160).optional(), collectionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const collectionSchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, retailerId: uuidSchema, distributorId: uuidSchema.nullable().optional(), invoiceId: uuidSchema.nullable().optional(), amount: decimal4, method: z.enum(['CASH','BANK_TRANSFER','UPI_REFERENCE','CHEQUE','OTHER']), reference: z.string().trim().max(160).optional(), collectionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const returnSchema = z.object({ documentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), idempotencyKey: z.string().trim().min(8).max(96), reason: z.string().trim().min(3).max(300), lines: z.array(z.object({ sourceLineId: uuidSchema, quantity: decimal6, locationId: uuidSchema.optional(), batchId: uuidSchema.optional() })).min(1).max(200) });
+const allocationSchema = z.object({ invoiceId: uuidSchema, amount: decimal4 });
 const reasonSchema = z.object({ reason: z.string().trim().min(3).max(300) });
 
 @ApiTags('Distribution Management')
@@ -64,11 +66,25 @@ export class DistributionController {
     const permission = a === 'APPROVE' ? 'distribution.order.approve' : a === 'DISPATCH' || a === 'FULFILL' ? 'distribution.order.dispatch' : 'distribution.order.create';
     return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionOrder(c, x, id, a));
   }
+  @Post('orders/:id/return') returnOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const id = validateInput(uuidSchema, rawId); const data = validateInput(returnSchema, body);
+    return this.run(req, tenantId, 'distribution.order.dispatch', true, (c, x) => this.service.returnOrder(c, x, id, data));
+  }
   @Get('collections') collections(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listCollections(c, x)); }
   @Post('collections') createCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
     const data = validateInput(collectionSchema, body); return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.createCollection(c, x, data), data);
   }
   @Post('collections/:id/reverse') reverseCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
     const id = validateInput(uuidSchema, rawId); const data = validateInput(reasonSchema, body); return this.run(req, tenantId, 'distribution.collection.reverse', true, (c, x) => this.service.reverseCollection(c, x, id, data.reason));
+  }
+  @Post('collections/:id/approve') approveCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.approveCollection(c, x, validateInput(uuidSchema, rawId)));
+  }
+  @Post('collections/:id/post') postCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.postCollection(c, x, validateInput(uuidSchema, rawId)));
+  }
+  @Post('collections/:id/allocate') allocateCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const data = validateInput(allocationSchema, body);
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.allocateCollection(c, x, validateInput(uuidSchema, rawId), data.invoiceId, data.amount));
   }
 }
