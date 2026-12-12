@@ -468,11 +468,11 @@ export class DistributionService {
 
   private async allocateCollectionInternal(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string, invoiceId: string) {
     const source = (await client.query<{ id: string }>(
-      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='RECEIPT' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.created_at DESC LIMIT 1`,
+      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='RECEIPT' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.id DESC LIMIT 1`,
       [ctx.tenantId, voucherId]
     )).rows[0];
     const target = (await client.query<{ id: string }>(
-      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='INVOICE_POSTED' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.created_at DESC LIMIT 1`,
+      `SELECT i.id FROM sv_data.accounting_open_item i WHERE i.tenant_id=$1 AND i.document_type='INVOICE_POSTED' AND i.document_id=$2 AND i.status <> 'REVERSED' ORDER BY i.id DESC LIMIT 1`,
       [ctx.tenantId, invoiceId]
     )).rows[0];
     if (!source || !target) throw new ConflictException('Process the sales invoice accounting event before allocating this collection');
@@ -500,8 +500,8 @@ export class DistributionService {
   }
 
   private async allocateCollectionByAmount(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string, invoiceId: string, amount: string) {
-    const source = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='RECEIPT' AND document_id=$2 AND status <> 'REVERSED' ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, voucherId])).rows[0];
-    const target = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='INVOICE_POSTED' AND document_id=$2 AND status <> 'REVERSED' ORDER BY created_at DESC LIMIT 1`, [ctx.tenantId, invoiceId])).rows[0];
+    const source = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='RECEIPT' AND document_id=$2 AND status <> 'REVERSED' ORDER BY id DESC LIMIT 1`, [ctx.tenantId, voucherId])).rows[0];
+    const target = (await client.query<{ id: string }>(`SELECT id FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type='INVOICE_POSTED' AND document_id=$2 AND status <> 'REVERSED' ORDER BY id DESC LIMIT 1`, [ctx.tenantId, invoiceId])).rows[0];
     if (!source || !target) throw new ConflictException('Process the sales invoice accounting event before allocating this collection');
     const allocation = await this.accounting.allocate(client, ctx, source.id, target.id, amount, 'Distribution collection allocation');
     if (!allocation) throw new ConflictException('Accounting allocation was not created');
@@ -522,20 +522,52 @@ export class DistributionService {
     const returnInput = { idempotencyKey: input.idempotencyKey, documentDate: input.documentDate, remarks: input.reason, lines: input.lines };
     const returnId = await this.salesPosting.derive(client, ctx, row.invoice_document_id, 'RETURN', returnInput as DeriveInput, 'SELLABLE');
     const returnDraft = await this.salesDocs.document(client, ctx, returnId, true);
-    await this.salesPosting.post(client, ctx, returnId, { version: returnDraft.version, payments: [] });
-    const creditInput: DeriveInput = {
-      idempotencyKey: `${input.idempotencyKey}:credit`,
-      documentDate: input.documentDate,
-      remarks: `Credit note for ${input.reason}`,
-      lines: (await this.salesLines(client, ctx, returnId)).map((line) => ({ sourceLineId: line.id, quantity: line.quantity }))
-    };
-    const creditId = await this.salesPosting.derive(client, ctx, returnId, 'CREDIT_NOTE', creditInput);
-    const creditDraft = await this.salesDocs.document(client, ctx, creditId, true);
-    await this.salesPosting.post(client, ctx, creditId, { version: creditDraft.version, payments: [] });
+    await this.salesPosting.action(client, ctx, returnId, 'SUBMIT', returnDraft.version);
     return (await client.query(
-      `UPDATE sv_data.distribution_order SET return_document_id=$3,credit_note_id=$4,updated_by=$5,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-      [ctx.tenantId, id, returnId, creditId, ctx.userId]
+      `UPDATE sv_data.distribution_order SET return_document_id=$3,updated_by=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [ctx.tenantId, id, returnId, ctx.userId]
     )).rows[0];
+  }
+
+  async completeReturn(client: PoolClient, ctx: VerifiedTenantContext, id: string) {
+    const row = (await client.query<{ organization_id: string; branch_id: string; status: string; return_document_id: string | null; credit_note_id: string | null }>(
+      'SELECT organization_id,branch_id,status,return_document_id,credit_note_id FROM sv_data.distribution_order WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [ctx.tenantId, id]
+    )).rows[0];
+    if (!row) throw new NotFoundException('Distribution order not found');
+    this.assertOrgBranch(ctx, row.organization_id, row.branch_id);
+    if (row.status !== 'FULFILLED' || !row.return_document_id)
+      throw new ConflictException('Prepare the distribution return before approval and posting');
+    this.requirePermission(ctx, 'sales.return');
+    const returnDraft = await this.salesDocs.document(client, ctx, row.return_document_id, true);
+    if (returnDraft.status === 'PENDING_APPROVAL') {
+      await this.salesPosting.action(client, ctx, row.return_document_id, 'APPROVE', returnDraft.version);
+      const returnApproved = await this.salesDocs.document(client, ctx, row.return_document_id, true);
+      await this.salesPosting.post(client, ctx, row.return_document_id, { version: returnApproved.version, payments: [] });
+    } else if (returnDraft.status !== 'POSTED') {
+      throw new ConflictException(`Return is ${returnDraft.status}; approval is required before posting`);
+    }
+    let creditId = row.credit_note_id;
+    if (!creditId) {
+      const creditInput: DeriveInput = {
+        idempotencyKey: `distribution-credit:${id}`,
+        documentDate: returnDraft.document_date,
+        remarks: 'Distribution return credit note',
+        lines: (await this.salesLines(client, ctx, row.return_document_id)).map((line) => ({ sourceLineId: line.id, quantity: line.quantity }))
+      };
+      creditId = await this.salesPosting.derive(client, ctx, row.return_document_id, 'CREDIT_NOTE', creditInput);
+      const creditDraft = await this.salesDocs.document(client, ctx, creditId, true);
+      await this.salesPosting.action(client, ctx, creditId, 'SUBMIT', creditDraft.version);
+      await client.query('UPDATE sv_data.distribution_order SET credit_note_id=$3,updated_by=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, id, creditId, ctx.userId]);
+      return this.salesDocs.document(client, ctx, creditId, false);
+    }
+    const creditDraft = await this.salesDocs.document(client, ctx, creditId, true);
+    if (creditDraft.status === 'PENDING_APPROVAL') {
+      await this.salesPosting.action(client, ctx, creditId, 'APPROVE', creditDraft.version);
+      const creditApproved = await this.salesDocs.document(client, ctx, creditId, true);
+      await this.salesPosting.post(client, ctx, creditId, { version: creditApproved.version, payments: [] });
+    }
+    return this.salesDocs.document(client, ctx, creditId, false);
   }
 
   async reverseCollection(client: PoolClient, ctx: VerifiedTenantContext, id: string, reason: string) {

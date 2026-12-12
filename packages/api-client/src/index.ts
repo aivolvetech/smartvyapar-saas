@@ -3489,6 +3489,8 @@ export function createApiClient(config: ApiClientConfig) {
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/${encodeURIComponent(action)}`, 'POST'),
     returnDistributionOrder: (tenantId: string, orderId: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/return`, 'POST', body),
+    completeDistributionReturn: (tenantId: string, orderId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/return/complete`, 'POST'),
     listDistributionCollections: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections`),
     createDistributionCollection: (tenantId: string, body: Record<string, unknown>) =>

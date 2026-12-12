@@ -61,14 +61,18 @@ export class DistributionController {
   @Post('orders') createOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
     const data = validateInput(orderSchema, body); return this.run(req, tenantId, 'distribution.order.create', true, (c, x) => this.service.createOrder(c, x, data), data);
   }
+  @Post('orders/:id/return') returnOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const id = validateInput(uuidSchema, rawId); const data = validateInput(returnSchema, body);
+    return this.run(req, tenantId, 'distribution.order.dispatch', true, (c, x) => this.service.returnOrder(c, x, id, data));
+  }
+  @Post('orders/:id/return/complete') completeReturn(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(req, tenantId, 'distribution.order.dispatch', true, (c, x) => this.service.completeReturn(c, x, id));
+  }
   @Post('orders/:id/:action') transitionOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Param('action') action: string) {
     const id = validateInput(uuidSchema, rawId); const a = validateInput(z.enum(['SUBMIT','APPROVE','DISPATCH','FULFILL','CANCEL']), action);
     const permission = a === 'APPROVE' ? 'distribution.order.approve' : a === 'DISPATCH' || a === 'FULFILL' ? 'distribution.order.dispatch' : 'distribution.order.create';
     return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionOrder(c, x, id, a, a === 'CANCEL' ? 'Distribution order cancelled by authorized operator' : undefined));
-  }
-  @Post('orders/:id/return') returnOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
-    const id = validateInput(uuidSchema, rawId); const data = validateInput(returnSchema, body);
-    return this.run(req, tenantId, 'distribution.order.dispatch', true, (c, x) => this.service.returnOrder(c, x, id, data));
   }
   @Get('collections') collections(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listCollections(c, x)); }
   @Post('collections') createCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
