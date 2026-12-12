@@ -54,22 +54,6 @@ function money(value: bigint): string {
   return `${negative ? '-' : ''}${whole}.${fraction}`;
 }
 
-function roundDiv(numerator: bigint, denominator: bigint): bigint {
-  return (numerator + denominator / 2n) / denominator;
-}
-
-function computeLine(quantity: string, unitPrice: string, discount: string, taxRate: string) {
-  const qty = scaled(quantity, 6);
-  const price = scaled(unitPrice, 4);
-  const discountValue = scaled(discount || '0', 4);
-  const tax = scaled(taxRate || '0', 4);
-  const gross = roundDiv(qty * price, 1_000_000n);
-  if (discountValue > gross) throw new BadRequestException('Line discount cannot exceed gross amount');
-  const net = gross - discountValue;
-  const taxAmount = roundDiv(net * tax, 100n * 10000n);
-  return { quantity, unitPrice, discount: money(discountValue), lineTotal: money(net + taxAmount), gross, discountValue, net, taxAmount };
-}
-
 @Injectable()
 export class DistributionService {
   constructor(
@@ -222,6 +206,7 @@ export class DistributionService {
         throw new BadRequestException('Route is outside the order organization or branch');
     }
     if (!data.lines.length) throw new BadRequestException('At least one order line is required');
+    for (const line of data.lines) scaled(line.quantity, 6);
     const orderNumber = `DO-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const customerAddress = (await client.query<{ state_code: string }>(
       `SELECT state_code FROM sv_data.customer_address WHERE tenant_id=$1 AND customer_id=$2 AND active AND is_default ORDER BY address_type='SHIPPING' DESC LIMIT 1`,
@@ -386,7 +371,7 @@ export class DistributionService {
         throw new BadRequestException('Distributor is outside the collection organization or branch');
       if (retailer.parent_distributor_id && retailer.parent_distributor_id !== data.distributorId) throw new BadRequestException('Retailer is assigned to a different distributor');
     }
-    let invoiceId = data.invoiceId ?? null;
+    const invoiceId = data.invoiceId ?? null;
     if (invoiceId) {
       const invoice = await this.salesDocs.document(client, ctx, invoiceId, false);
       if (invoice.kind !== 'INVOICE' || invoice.status !== 'POSTED' || invoice.customer_id !== data.retailerId || invoice.organization_id !== data.organizationId || invoice.branch_id !== data.branchId)
