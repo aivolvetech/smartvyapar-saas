@@ -1124,7 +1124,7 @@ export class AccountingService {
     await this.assertBookScope(client, ctx, bookId);
     return (
       await client.query(
-        `SELECT t.*,b.bank_name,b.account_name,b.account_number_last4 FROM sv_data.bank_statement_transaction t JOIN sv_data.bank_account b ON b.tenant_id=t.tenant_id AND b.id=t.bank_account_id WHERE t.tenant_id=$1 AND b.book_id=$2 ORDER BY t.transaction_date DESC,t.created_at DESC LIMIT 1000`,
+        `SELECT t.*,b.bank_name,b.account_name,b.account_number_last4 FROM sv_data.bank_statement_transaction t JOIN sv_data.bank_account b ON b.tenant_id=t.tenant_id AND b.id=t.bank_account_id WHERE t.tenant_id=$1 AND b.book_id=$2 ORDER BY t.transaction_date DESC,t.id DESC LIMIT 1000`,
         [ctx.tenantId, bookId]
       )
     ).rows;

@@ -289,7 +289,13 @@ export function AccountingWorkspace({
         .slice(1)
         .map((line) => {
           const [date, debit, credit, reference, description] = line.split(',');
-          return { transactionDate: date, debit, credit, reference, description };
+          return {
+            transactionDate: date,
+            debit: debit?.trim() || '0',
+            credit: credit?.trim() || '0',
+            reference,
+            description
+          };
         });
       const bankAccountId = String(text(rows[0] ?? {}, 'id', 'bank_account_id') ?? '');
       if (!bankAccountId) throw new Error('Select or create a bank account first.');

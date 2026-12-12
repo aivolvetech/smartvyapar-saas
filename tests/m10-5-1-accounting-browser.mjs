@@ -38,6 +38,7 @@ if (!tenantId || !ownerCookie || !approverCookie) {
         'accounting.journal.approve',
         'accounting.voucher.post',
         'accounting.bank.read',
+        'accounting.bank.manage',
         'accounting.bank.import',
         'accounting.bank.reconcile',
         'accounting.period.manage'
@@ -67,6 +68,13 @@ async function apiJson(cookieValue, route, method = 'GET', body) {
 const cookie = (value) => {
   const [name, ...rest] = value.split('=');
   return { name, value: rest.join('='), url: baseUrl };
+};
+const openModule = async (targetPage, label) => {
+  await targetPage
+    .locator('nav[aria-label="Modules"] button')
+    .filter({ hasText: label })
+    .first()
+    .click();
 };
 const browser = await chromium.launch({
   headless: true,
@@ -101,7 +109,7 @@ try {
     fullPage: true
   });
 
-  await page.getByText('Payment Vouchers', { exact: true }).click();
+  await openModule(page, 'Payment Vouchers');
   await page.getByLabel('Accounting period').selectOption({ index: 1 });
   await page.getByLabel('Party type').selectOption('SUPPLIER');
   const supplierValue = await page.locator('#accounting-parties option').evaluateAll((options) =>
@@ -165,9 +173,17 @@ try {
     ]);
   }
   await approvalPage.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
+  const approverInitializeButton = approvalPage.getByRole('button', { name: /Initialize book|Reload book/ });
+  await approvalPage.waitForFunction(() =>
+    Array.from(document.querySelectorAll('button')).some(
+      (button) => /Initialize book|Reload book/.test(button.textContent ?? '') && !button.disabled
+    )
+  );
+  if (await approverInitializeButton.isVisible().catch(() => false)) await approverInitializeButton.click();
   await approvalPage.getByRole('heading', { name: 'Accounting Dashboard', exact: true }).waitFor();
-  await approvalPage.getByText('Pending Approvals', { exact: true }).click();
-  await approvalPage.getByRole('button', { name: 'Approve' }).first().click();
+  await openModule(approvalPage, 'Pending Approvals');
+  const browserVoucherRow = approvalPage.locator('table:visible tbody tr').first();
+  await browserVoucherRow.getByRole('button', { name: 'Approve' }).click();
   let approvedVoucher;
   for (let attempt = 0; attempt < 20; attempt++) {
     const vouchers = await apiJson(
@@ -180,7 +196,7 @@ try {
   }
   if (approvedVoucher?.status !== 'APPROVED')
     throw new Error(`Voucher approval did not complete (status=${approvedVoucher?.status ?? 'missing'})`);
-  await approvalPage.getByRole('button', { name: 'Post' }).first().click();
+  await browserVoucherRow.getByRole('button', { name: 'Post' }).click();
   let postedVoucherStatus;
   for (let attempt = 0; attempt < 20; attempt++) {
     const vouchers = await apiJson(
@@ -221,31 +237,47 @@ try {
     fullPage: true
   });
 
-  await approvalPage.getByText('Bank Accounts', { exact: true }).click();
+  await openModule(approvalPage, 'Bank Accounts');
   await approvalPage.getByLabel('Bank GL account').selectOption(bankAccount.id);
   await approvalPage.getByPlaceholder('Bank name').fill('Synthetic QA Bank');
   await approvalPage.getByPlaceholder('Account name').fill('Synthetic Operating Account');
   await approvalPage.getByPlaceholder('Last 4 digits').fill('4242');
   await approvalPage.getByRole('button', { name: 'Save bank account' }).click();
-  await approvalPage.getByText('Bank account created.', { exact: true }).waitFor();
+  await Promise.race([
+    approvalPage.getByText('Bank account created.', { exact: true }).waitFor(),
+    approvalPage.getByRole('alert').waitFor().then(async () => {
+      throw new Error(`Bank account setup failed: ${await approvalPage.getByRole('alert').innerText()}`);
+    })
+  ]);
 
-  await approvalPage.getByText('Bank Statement Import', { exact: true }).click();
+  await openModule(approvalPage, 'Bank Statement Import');
   await approvalPage.getByText('Validated CSV import', { exact: false }).waitFor();
   await approvalPage
     .locator('textarea')
     .fill('date,debit,credit,reference,description\n2026-01-01,10,,BROWSER-BANK-1,Payment');
   await approvalPage.getByRole('button', { name: 'Import for review' }).waitFor();
   await approvalPage.getByRole('button', { name: 'Import for review' }).click();
-  await approvalPage.getByText('Statement imported for review; no journal was created.', { exact: true }).waitFor();
+  await Promise.race([
+    approvalPage.getByText('Statement imported for review; no journal was created.', { exact: true }).waitFor(),
+    approvalPage.getByRole('alert').waitFor().then(async () => {
+      throw new Error(`Bank statement import failed: ${await approvalPage.getByRole('alert').innerText()}`);
+    })
+  ]);
 
-  await approvalPage.getByText('Bank Reconciliation', { exact: true }).click();
+  await openModule(approvalPage, 'Bank Reconciliation');
   await approvalPage.getByText('Match eligible bank transaction', { exact: false }).waitFor();
-  await approvalPage.getByLabel('Bank transaction').selectOption({ index: 1 });
+  const bankTransactionSelect = approvalPage.locator('select[aria-label="Bank transaction"]:visible');
+  await approvalPage.waitForFunction(() => {
+    return Array.from(document.querySelectorAll('select[aria-label="Bank transaction"]')).some(
+      (select) => select.getBoundingClientRect().width > 0 && select.options.length > 1
+    );
+  });
+  await bankTransactionSelect.selectOption({ index: 1 });
   await approvalPage.getByLabel('Eligible posted journal').fill(postedVoucher.journal_id);
   await approvalPage.getByLabel('Reconciliation amount').fill('5');
   await approvalPage.getByRole('button', { name: 'Match transaction' }).click();
   await approvalPage.getByText('Bank transaction reconciled.', { exact: true }).waitFor();
-  await approvalPage.getByLabel('Bank transaction').selectOption({ index: 1 });
+  await bankTransactionSelect.selectOption({ index: 1 });
   await approvalPage.getByLabel('Eligible posted journal').fill(postedVoucher.journal_id);
   await approvalPage.getByLabel('Reconciliation amount').fill('5');
   await approvalPage.getByRole('button', { name: 'Match transaction' }).click();
@@ -253,9 +285,9 @@ try {
   approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA reversal'));
   await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
   await approvalPage.getByText('Reconciliation reversed.', { exact: true }).waitFor();
-  await approvalPage.getByText('Financial Periods', { exact: true }).click();
+  await openModule(approvalPage, 'Financial Periods');
   await approvalPage.getByRole('button', { name: 'Soft close' }).first().waitFor();
-  await approvalPage.getByText('Profit & Loss', { exact: true }).click();
+  await openModule(approvalPage, 'Profit & Loss');
   await approvalPage.getByRole('button', { name: 'Print' }).click();
   await approvalPage.getByRole('button', { name: 'Export CSV' }).click();
 
