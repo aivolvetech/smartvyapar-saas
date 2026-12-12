@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
@@ -16,7 +17,20 @@ fs.mkdirSync(artifactDir, { recursive: true });
 
 const admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
 const auth = createBetterAuthInstance(parseEnv({ ...process.env, BETTER_AUTH_URL: apiOrigin }));
-const synthetic = await fixture(admin, auth);
+let synthetic;
+let fixtureError;
+for (let attempt = 0; attempt < 4; attempt += 1) {
+  try {
+    synthetic = await fixture(admin, auth);
+    fixtureError = undefined;
+    break;
+  } catch (error) {
+    fixtureError = error;
+    if (attempt === 3) break;
+    await sleep(2000 * (attempt + 1));
+  }
+}
+if (!synthetic) throw fixtureError;
 const tenantId = synthetic.tenant;
 const { organization: organizationId, branch: branchId, warehouse: warehouseId, customer: customerId, product: productId, uom: uomId } = synthetic;
 const date = new Date().toISOString().slice(0, 10);
