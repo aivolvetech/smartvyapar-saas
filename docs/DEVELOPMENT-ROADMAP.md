@@ -8,7 +8,7 @@ M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse
 - M10.3: Purchase Management merged at `9da45e16f28559203fc74696af178ad29e5faf15`.
 - M10.4: Sales/POS implementation and local verification; see the implementation report for supported operations, delivery status and limitations.
 - M10.5: accounting foundation merged into the foundation branch.
-- M10.5.1: accounting integrity completion on `feature/m10-5-1-accounting-completion`; source-event rules, ledgers, vouchers, allocations, banking controls, reports and period actions are implemented, with browser/PDF/provider/statutory verification still gated.
+- M10.5.1: accounting integrity completion on `feature/m10-5-1-accounting-completion`; additive migration 040, corrected source-event rules, ledgers, vouchers, allocations, banking controls, reports and period actions are implemented and verified against disposable PostgreSQL 18 with Chromium/PDF evidence. Bank-provider and statutory verification remain unavailable, and full accounting authoring UI remains limited.
 - Later: authorized payment integrations and independently verified statutory GST/e-invoice/e-way workflows.
 
 ## Original milestone plan (historical, superseded by engineering memory)
