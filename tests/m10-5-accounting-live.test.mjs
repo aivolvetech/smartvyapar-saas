@@ -24,7 +24,7 @@ test('M10.5 local PostgreSQL accounting book, balanced journal and immutability'
     };
     const initialized = await call('/initialize', { organizationId: f.organization });
     assert.equal(initialized.book.base_currency, 'INR');
-    const cash = initialized.accounts.find((account) => account.code === '1000');
+    const cash = initialized.accounts.find((account) => account.code === '5000');
     const revenue = initialized.accounts.find((account) => account.code === '4000');
     const period = initialized.periods.find((item) => item.status === 'OPEN');
     assert.ok(cash && revenue && period);
@@ -39,11 +39,24 @@ test('M10.5 local PostgreSQL accounting book, balanced journal and immutability'
     });
     await call(`/journals/${journal.id}/post`, {});
     const balance = await call(`/reports/trial-balance?bookId=${initialized.book.id}`);
-    assert.equal(balance.find((row) => row.code === '1000').debit, '100.0000');
+    assert.equal(balance.find((row) => row.code === '5000').debit, '100.0000');
     await assert.rejects(
       admin.query(`UPDATE sv_data.journal_entry SET narration='tamper' WHERE tenant_id=$1 AND id=$2`, [f.tenant, journal.id]),
       /immutable|Posted accounting records/i
     );
+    await assert.rejects(
+      admin.query(`INSERT INTO sv_data.journal_entry_line(tenant_id,journal_id,line_number,account_id,debit) VALUES($1,$2,99,$3,1)`, [f.tenant, journal.id, cash.id]),
+      /immutable|posted accounting journal/i
+    );
+    await assert.rejects(
+      admin.query(`DELETE FROM sv_data.journal_entry_line WHERE tenant_id=$1 AND journal_id=$2`, [f.tenant, journal.id]),
+      /immutable|posted accounting lines/i
+    );
+    const reversed = await call(`/journals/${journal.id}/reverse`, { reason: 'Verified reversal acceptance' });
+    assert.equal(reversed.status, 'POSTED');
+    assert.equal(reversed.reversal_of_id, journal.id);
+    const afterReversal = await call(`/reports/trial-balance?bookId=${initialized.book.id}`);
+    assert.equal(afterReversal.find((row) => row.code === '5000').balance, '0.0000');
     const processing = await call('/events/process', { limit: 50 });
     assert.ok(Number.isInteger(processing.processed));
   } finally {

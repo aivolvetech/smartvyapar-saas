@@ -7,7 +7,8 @@ M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse
 - M01–M10.2: existing foundation, security, customization, automation, workspace, masters and inventory preserved.
 - M10.3: Purchase Management merged at `9da45e16f28559203fc74696af178ad29e5faf15`.
 - M10.4: Sales/POS implementation and local verification; see the implementation report for supported operations, delivery status and limitations.
-- M10.5: accounting foundation checkpoint delivered on `feature/m10-5-accounting-banking`; source-event posting and trial balance are implemented, while provider banking, ageing, settlement allocation and statutory compliance remain gated follow-up work.
+- M10.5: accounting foundation merged into the foundation branch.
+- M10.5.1: accounting integrity completion on `feature/m10-5-1-accounting-completion`; additive migration 040, corrected source-event rules, branch-scoped ledgers/reports, voucher approval/posting SoD, allocations, banking controls, reports and period actions are implemented and verified against disposable PostgreSQL 18 with Chromium/PDF evidence. Bank-provider and statutory verification remain unavailable. Frontend completion tasks remain for voucher, allocation/reversal and bank reconciliation authoring workflows.
 - Later: authorized payment integrations and independently verified statutory GST/e-invoice/e-way workflows.
 
 ## Original milestone plan (historical, superseded by engineering memory)
@@ -22,3 +23,6 @@ M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse
 | **M06 — Sales, Purchases, Inventory & POS** | Atomic, idempotent order/invoice/stock posting with desktop parity tests | Planned |
 | **M07 — Accounting, Banking, GST & Compliance** | Ledgers, banking, GST, E-Invoice, E-Way Bill, financial reports | Planned |
 | **M08 — Hardening, Penetration Test & Phase 2 Mobile/Desktop** | OWASP ASVS L2 audit, load/DR tests, Phase 2 native clients | Planned |
+### M10.5.1 UI completion checkpoint
+
+Accounting and Banking API-backed screens are now wired into the shared Classic/Modern workspace. Dedicated Chromium/Playwright acceptance for every new voucher, allocation and reconciliation interaction remains a release gate; no M10.6 work is included.

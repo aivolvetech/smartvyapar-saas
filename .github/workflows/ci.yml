@@ -60,3 +60,57 @@ jobs:
 
       - name: Full dependency audit (high/critical)
         run: npm audit --audit-level=high
+
+  accounting-browser:
+    name: Accounting browser acceptance (Chromium)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes chromium
+          echo "CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)" >> "$GITHUB_ENV"
+      - name: Create disposable PostgreSQL 18 QA environment
+        run: node scripts/setup-local-qa.mjs
+        env:
+          SMARTVYAPAR_QA_DIR: ${{ runner.temp }}/smartvyapar-qa
+      - name: Build API and web applications
+        run: npm run build
+      - name: Start API and web applications
+        run: |
+          PORT=3344 BETTER_AUTH_URL=http://127.0.0.1:3344 VITE_API_URL=http://127.0.0.1:3344/v1 VITE_BETTER_AUTH_URL=http://127.0.0.1:3344 node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" scripts/dev-all.mjs > "$RUNNER_TEMP/accounting-browser.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/accounting-browser.pid"
+      - name: Wait for browser targets
+        run: |
+          node --input-type=module -e 'for (const url of ["http://127.0.0.1:3344/v1/health/ready","http://127.0.0.1:5173"]) { let ok=false; for(let i=0;i<120;i++){try{const r=await fetch(url); if(r.ok){ok=true;break;}}catch{} await new Promise(r=>setTimeout(r,500));} if(!ok) throw new Error(`Target not ready: ${url}`); }'
+      - name: Run real accounting browser workflows
+        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/m10-5-1-accounting-browser.mjs
+        env:
+          CLIENT_URL: http://127.0.0.1:5173
+          SCREENSHOT_DIR: ${{ runner.temp }}/m10-5-1-browser-evidence
+          ACCOUNTING_BROWSER_TENANT_ID: ${{ secrets.ACCOUNTING_BROWSER_TENANT_ID }}
+          ACCOUNTING_BROWSER_OWNER_COOKIE: ${{ secrets.ACCOUNTING_BROWSER_OWNER_COOKIE }}
+          ACCOUNTING_BROWSER_APPROVER_COOKIE: ${{ secrets.ACCOUNTING_BROWSER_APPROVER_COOKIE }}
+      - name: Upload sanitized browser evidence and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m10-5-1-accounting-browser-evidence
+          path: |
+            ${{ runner.temp }}/m10-5-1-browser-evidence
+            ${{ runner.temp }}/accounting-browser.log
+          if-no-files-found: warn
+      - name: Stop local services
+        if: always()
+        run: if [ -f "$RUNNER_TEMP/accounting-browser.pid" ]; then kill "$(cat "$RUNNER_TEMP/accounting-browser.pid")" || true; fi
