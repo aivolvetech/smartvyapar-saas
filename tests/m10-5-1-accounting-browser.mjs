@@ -45,9 +45,11 @@ try {
   await owner.addCookies([cookie(ownerCookie)]);
   const page = await owner.newPage();
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
-  await page.getByText('Accounting Dashboard', { exact: true }).click();
+  const workspace = page.locator('.workspace-picker-list button').first();
+  if (await workspace.count()) await workspace.click();
+  await page.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
   await page.getByRole('button', { name: /Initialize book|Reload book/ }).click();
-  await page.getByText('Accounting Dashboard', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Accounting Dashboard', exact: true }).waitFor();
   await page.screenshot({
     path: path.join(artifactDir, 'accounting-dashboard-desktop.png'),
     fullPage: true
