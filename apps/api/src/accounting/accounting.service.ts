@@ -240,12 +240,14 @@ export class AccountingService {
     return { ...journal.rows[0], lines: lines.rows };
   }
 
-  async listJournals(client: PoolClient, tenantId: string, bookId: string, limit = 100) {
+  async listJournals(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, limit = 100) {
     return (await client.query(
       `SELECT j.id,j.journal_number,j.entry_date,j.status,j.narration,j.source_type,j.posted_at,
               coalesce(sum(l.debit),0)::text AS total_debit, coalesce(sum(l.credit),0)::text AS total_credit
        FROM sv_data.journal_entry j LEFT JOIN sv_data.journal_entry_line l ON l.tenant_id=j.tenant_id AND l.journal_id=j.id
-       WHERE j.tenant_id=$1 AND j.book_id=$2 GROUP BY j.id ORDER BY j.entry_date DESC,j.created_at DESC LIMIT $3`, [tenantId, bookId, Math.min(limit, 500)]
+       WHERE j.tenant_id=$1 AND j.book_id=$2
+         AND (j.branch_id IS NULL OR j.branch_id = ANY($3::uuid[]))
+       GROUP BY j.id ORDER BY j.entry_date DESC,j.created_at DESC LIMIT $4`, [ctx.tenantId, bookId, ctx.allowedBranches, Math.min(limit, 500)]
     )).rows;
   }
 
@@ -254,7 +256,7 @@ export class AccountingService {
     const current = await client.query<{ status: string; period_id: string }>('SELECT status,period_id FROM sv_data.journal_entry WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, id]);
     if (!current.rows[0]) throw new NotFoundException('Journal not found');
     if (!['DRAFT', 'APPROVED'].includes(current.rows[0].status)) throw new ConflictException('Only draft or approved journals can be posted');
-    const period = await client.query<{ status: string }>('SELECT status FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, current.rows[0].period_id]);
+    const period = await client.query<{ status: string }>('SELECT status FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, current.rows[0].period_id]);
     if (period.rows[0]?.status !== 'OPEN') throw new ConflictException('Accounting period is closed');
     const result = await client.query('UPDATE sv_data.journal_entry SET status=\'POSTED\',posted_at=now(),posted_by=$3,version=version+1 WHERE tenant_id=$1 AND id=$2 RETURNING id,status,posted_at', [ctx.tenantId, id, ctx.userId]);
     await client.query('INSERT INTO sv_data.accounting_audit_history(tenant_id,entity_type,entity_id,action,after_json,actor_user_id) VALUES($1,\'JOURNAL\',$2,\'POST\',$3::jsonb,$4)', [ctx.tenantId, id, JSON.stringify(result.rows[0]), ctx.userId]);
@@ -273,7 +275,7 @@ export class AccountingService {
     return this.journal(client, ctx.tenantId, reversed.id);
   }
 
-  async trialBalance(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
+  async trialBalance(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, periodId?: string) {
     return (await client.query(
       `SELECT a.id,a.code,a.name,a.classification,a.normal_balance,
               coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::text AS debit,
@@ -281,16 +283,17 @@ export class AccountingService {
               (coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)-coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0))::text AS balance
        FROM sv_data.account a LEFT JOIN sv_data.journal_entry_line l ON l.tenant_id=a.tenant_id AND l.account_id=a.id
        LEFT JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id AND j.status IN ('POSTED','REVERSED')
-       WHERE a.tenant_id=$1 AND a.book_id=$2 ${periodId ? 'AND j.period_id=$3' : ''}
-       GROUP BY a.id ORDER BY a.code`, periodId ? [tenantId, bookId, periodId] : [tenantId, bookId]
+         AND (j.branch_id IS NULL OR j.branch_id = ANY($3::uuid[]))
+       WHERE a.tenant_id=$1 AND a.book_id=$2 AND ($4::uuid IS NULL OR j.period_id=$4)
+       GROUP BY a.id ORDER BY a.code`, [ctx.tenantId, bookId, ctx.allowedBranches, periodId ?? null]
     )).rows;
   }
 
-  async profitAndLoss(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
-    return (await this.trialBalance(client, tenantId, bookId, periodId)).filter((row) => ['INCOME', 'EXPENSE'].includes(row.classification));
+  async profitAndLoss(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, periodId?: string) {
+    return (await this.trialBalance(client, ctx, bookId, periodId)).filter((row) => ['INCOME', 'EXPENSE'].includes(row.classification));
   }
 
-  async balanceSheet(client: PoolClient, tenantId: string, bookId: string, periodId?: string) {
+  async balanceSheet(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, periodId?: string) {
     const rows = (await client.query<{ id: string; code: string; name: string; classification: string; debit: string; credit: string; balance: string }>(
       `SELECT a.id,a.code,a.name,a.classification,
               coalesce(sum(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::text AS debit,
@@ -300,9 +303,10 @@ export class AccountingService {
        LEFT JOIN sv_data.journal_entry_line l ON l.tenant_id=a.tenant_id AND l.account_id=a.id
        LEFT JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id
           AND j.status IN ('POSTED','REVERSED')
-          AND ($3::uuid IS NULL OR j.entry_date <= (SELECT ends_on FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$3 AND book_id=$2))
+          AND (j.branch_id IS NULL OR j.branch_id = ANY($3::uuid[]))
+          AND ($4::uuid IS NULL OR j.entry_date <= (SELECT ends_on FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$4 AND book_id=$2))
        WHERE a.tenant_id=$1 AND a.book_id=$2
-       GROUP BY a.id ORDER BY a.code`, [tenantId, bookId, periodId ?? null]
+       GROUP BY a.id ORDER BY a.code`, [ctx.tenantId, bookId, ctx.allowedBranches, periodId ?? null]
     )).rows;
     const profit = rows.filter((row) => ['INCOME','EXPENSE'].includes(row.classification))
       .reduce((sum, row) => sum + money(row.balance), 0n);
@@ -311,15 +315,16 @@ export class AccountingService {
         debit: '0.0000', credit: '0.0000', balance: formatScaledDecimal(profit, 4, 4) }];
   }
 
-  async ledger(client: PoolClient, tenantId: string, bookId: string, partyType: 'CUSTOMER' | 'SUPPLIER', partyId: string) {
+  async ledger(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, partyType: 'CUSTOMER' | 'SUPPLIER', partyId: string) {
     return (await client.query(
       `SELECT j.id,j.journal_number,j.entry_date,j.status,l.account_id,a.code AS account_code,
               l.description,l.debit::text,l.credit::text,l.party_type,l.party_id
        FROM sv_data.journal_entry_line l
        JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id AND j.status IN ('POSTED','REVERSED')
        JOIN sv_data.account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
-       WHERE l.tenant_id=$1 AND j.book_id=$2 AND l.party_type=$3 AND l.party_id=$4
-       ORDER BY j.entry_date,j.created_at,l.line_number`, [tenantId, bookId, partyType, partyId]
+       WHERE l.tenant_id=$1 AND j.book_id=$2 AND (j.branch_id IS NULL OR j.branch_id = ANY($3::uuid[]))
+         AND l.party_type=$4 AND l.party_id=$5
+       ORDER BY j.entry_date,j.created_at,l.line_number`, [ctx.tenantId, bookId, ctx.allowedBranches, partyType, partyId]
     )).rows;
   }
 
@@ -330,7 +335,10 @@ export class AccountingService {
     const items = (await client.query<{ id: string; book_id: string; organization_id: string; party_type: string; party_id: string; currency: string; original_amount: string; allocated_amount: string; status: string; debit: string; credit: string }>(
       `SELECT i.id,i.book_id,i.organization_id,i.party_type,i.party_id,i.currency,i.original_amount::text,i.allocated_amount::text,i.status,l.debit::text,l.credit::text
        FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id
-       WHERE i.tenant_id=$1 AND i.id=ANY($2::uuid[]) ORDER BY i.id FOR UPDATE OF i`, [ctx.tenantId, ids]
+       JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id
+       WHERE i.tenant_id=$1 AND i.id=ANY($2::uuid[])
+         AND (j.branch_id IS NULL OR j.branch_id = ANY($3::uuid[]))
+       ORDER BY i.id FOR UPDATE OF i`, [ctx.tenantId, ids, ctx.allowedBranches]
     )).rows;
     if (items.length !== 2 || items[0]!.book_id !== items[1]!.book_id || items[0]!.organization_id !== items[1]!.organization_id || items[0]!.currency !== items[1]!.currency || items[0]!.party_type !== items[1]!.party_type || items[0]!.party_id !== items[1]!.party_id || items.some((item) => item.status === 'REVERSED' || item.status === 'SETTLED') || (money(items[0]!.debit) > 0n) === (money(items[1]!.debit) > 0n)) {
       throw new ConflictException('Allocation requires two open items for the same party and book');
@@ -385,30 +393,76 @@ export class AccountingService {
     return { periodId, status };
   }
 
+  private validateVoucherAccounts(input: { voucherType: string; partyType?: string; partyId?: string; lines: JournalLineInput[] }, accounts: Array<{ id: string; control_type: string | null }>) {
+    const controls = new Set(accounts.map((account) => account.control_type).filter((control): control is string => Boolean(control)));
+    const has = (control: string) => controls.has(control);
+    if (input.voucherType === 'PAYMENT' && (!has('AP') || (!has('CASH') && !has('BANK'))))
+      throw new ConflictException('Payment voucher requires supplier payable and cash or bank control accounts');
+    if (input.voucherType === 'RECEIPT' && (!has('AR') || (!has('CASH') && !has('BANK'))))
+      throw new ConflictException('Receipt voucher requires customer receivable and cash or bank control accounts');
+    if (input.voucherType === 'CONTRA' && [...controls].some((control) => !['CASH', 'BANK'].includes(control)))
+      throw new ConflictException('Contra voucher may use only cash and bank control accounts');
+    if (input.voucherType === 'EXPENSE' && [...controls].some((control) => ['AR', 'AP', 'GRNI', 'INVENTORY', 'TAX_OUTPUT'].includes(control)))
+      throw new ConflictException('Expense voucher cannot post receivable, payable, GRNI or inventory control accounts');
+    if (input.voucherType === 'PAYMENT' && input.partyType !== 'SUPPLIER') throw new ConflictException('Payment voucher requires a supplier party');
+    if (input.voucherType === 'RECEIPT' && input.partyType !== 'CUSTOMER') throw new ConflictException('Receipt voucher requires a customer party');
+    if (['PAYMENT', 'RECEIPT'].includes(input.voucherType) && !input.partyId) throw new ConflictException('Settlement vouchers require a party');
+  }
+
   async createVoucher(client: PoolClient, ctx: VerifiedTenantContext, input: { bookId: string; organizationId: string; branchId?: string | null; periodId: string; voucherType: 'PAYMENT' | 'RECEIPT' | 'CONTRA' | 'JOURNAL' | 'EXPENSE' | 'OPENING_BALANCE'; voucherDate: string; partyType?: string; partyId?: string; paymentMethod?: string; referenceNumber?: string; narration?: string; lines: JournalLineInput[] }) {
     assertBalanced(input.lines);
+    const accounts = (await client.query<{ id: string; control_type: string | null }>(
+      'SELECT id,control_type FROM sv_data.account WHERE tenant_id=$1 AND book_id=$2 AND id=ANY($3::uuid[]) AND active',
+      [ctx.tenantId, input.bookId, input.lines.map((line) => line.accountId)]
+    )).rows;
+    if (accounts.length !== new Set(input.lines.map((line) => line.accountId)).size) throw new ConflictException('Voucher account is outside the selected book');
+    this.validateVoucherAccounts(input, accounts);
     const number = `V-${input.voucherDate.replaceAll('-', '')}-${Date.now().toString(36).toUpperCase()}`;
     const voucher = await client.query<{ id: string }>(
-      `INSERT INTO sv_data.accounting_voucher(tenant_id,book_id,organization_id,branch_id,voucher_type,voucher_number,voucher_date,party_type,party_id,payment_method,reference_number,narration,owner_user_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      `INSERT INTO sv_data.accounting_voucher(tenant_id,book_id,organization_id,branch_id,voucher_type,voucher_number,voucher_date,party_type,party_id,payment_method,reference_number,narration,owner_user_id,status)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'PENDING_APPROVAL') RETURNING id`,
       [ctx.tenantId, input.bookId, input.organizationId, input.branchId ?? null, input.voucherType, number, input.voucherDate, input.partyType ?? null, input.partyId ?? null, input.paymentMethod ?? null, input.referenceNumber ?? null, input.narration ?? '', ctx.userId]
     );
     const voucherId = voucher.rows[0]?.id;
     if (!voucherId) throw new BadRequestException('Unable to create voucher');
     const journal = await this.createJournal(client, ctx, { bookId: input.bookId, organizationId: input.organizationId, branchId: input.branchId, periodId: input.periodId, entryDate: input.voucherDate, narration: input.narration ?? input.voucherType, sourceType: 'VOUCHER', sourceId: voucherId, lines: input.lines });
-    await this.postJournal(client, ctx, journal.id);
-    await client.query('UPDATE sv_data.accounting_voucher SET journal_id=$3,status=\'POSTED\' WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, voucherId, journal.id]);
+    await client.query(`UPDATE sv_data.journal_entry SET status='PENDING_APPROVAL' WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, journal.id]);
     for (const [index, line] of input.lines.entries()) {
       await client.query(`INSERT INTO sv_data.accounting_voucher_line(tenant_id,voucher_id,line_number,account_id,party_type,party_id,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.tenantId, voucherId, index + 1, line.accountId, line.partyType ?? input.partyType ?? null, line.partyId ?? input.partyId ?? null, line.description ?? '', line.debit ?? '0', line.credit ?? '0']);
-      if (['PAYMENT','RECEIPT'].includes(input.voucherType)) {
-        const account = await client.query<{ control_type: string | null }>('SELECT control_type FROM sv_data.account WHERE tenant_id=$1 AND id=$2 AND book_id=$3', [ctx.tenantId, line.accountId, input.bookId]);
-        const partyType = account.rows[0]?.control_type === 'AR' ? 'CUSTOMER' : account.rows[0]?.control_type === 'AP' ? 'SUPPLIER' : null;
-        const partyId = line.partyId ?? input.partyId;
+    }
+    await client.query('UPDATE sv_data.accounting_voucher SET journal_id=$3 WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, voucherId, journal.id]);
+    return { voucherId, journalId: journal.id, status: 'PENDING_APPROVAL' };
+  }
+
+  async approveVoucher(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string) {
+    const voucher = await client.query<{ owner_user_id: string; journal_id: string | null; status: string }>('SELECT owner_user_id,journal_id,status FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, voucherId]);
+    if (!voucher.rows[0] || !voucher.rows[0].journal_id) throw new NotFoundException('Voucher not found');
+    await this.assertJournalScope(client, ctx, voucher.rows[0].journal_id);
+    if (voucher.rows[0].owner_user_id === ctx.userId) throw new ConflictException('Voucher creator cannot approve the same voucher');
+    if (voucher.rows[0].status !== 'PENDING_APPROVAL') throw new ConflictException('Only pending vouchers can be approved');
+    await client.query(`UPDATE sv_data.accounting_voucher SET status='APPROVED' WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, voucherId]);
+    await client.query(`UPDATE sv_data.journal_entry SET status='APPROVED' WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, voucher.rows[0].journal_id]);
+    return { voucherId, journalId: voucher.rows[0].journal_id, status: 'APPROVED' };
+  }
+
+  async postVoucher(client: PoolClient, ctx: VerifiedTenantContext, voucherId: string) {
+    const voucher = await client.query<{ owner_user_id: string; journal_id: string | null; status: string; voucher_type: string }>('SELECT owner_user_id,journal_id,status,voucher_type FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, voucherId]);
+    if (!voucher.rows[0] || !voucher.rows[0].journal_id) throw new NotFoundException('Voucher not found');
+    await this.assertJournalScope(client, ctx, voucher.rows[0].journal_id);
+    if (voucher.rows[0].owner_user_id === ctx.userId) throw new ConflictException('Voucher creator cannot post the same voucher');
+    if (voucher.rows[0].status !== 'APPROVED') throw new ConflictException('Voucher approval is required before posting');
+    const journal = await this.postJournal(client, ctx, voucher.rows[0].journal_id);
+    await client.query(`UPDATE sv_data.accounting_voucher SET status='POSTED' WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, voucherId]);
+    if (['PAYMENT', 'RECEIPT'].includes(voucher.rows[0].voucher_type)) {
+      const lines = (await client.query<{ line_number: number; account_id: string; party_type: string | null; party_id: string | null; debit: string; credit: string }>('SELECT line_number,account_id,party_type,party_id,debit::text,credit::text FROM sv_data.accounting_voucher_line WHERE tenant_id=$1 AND voucher_id=$2 ORDER BY line_number', [ctx.tenantId, voucherId])).rows;
+      for (const line of lines) {
+        const account = (await client.query<{ control_type: string | null }>('SELECT control_type FROM sv_data.account WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, line.account_id])).rows[0];
+        const partyType = account?.control_type === 'AR' ? 'CUSTOMER' : account?.control_type === 'AP' ? 'SUPPLIER' : null;
+        const partyId = line.party_id;
         if (partyType && partyId) {
-          const journalLine = await client.query<{ id: string }>('SELECT id FROM sv_data.journal_entry_line WHERE tenant_id=$1 AND journal_id=$2 AND line_number=$3', [ctx.tenantId, journal.id, index + 1]);
-          const amount = money(line.debit) + money(line.credit);
-          await client.query(`INSERT INTO sv_data.accounting_open_item(tenant_id,book_id,organization_id,party_type,party_id,journal_line_id,document_type,document_id,original_amount,currency)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'INR')`, [ctx.tenantId, input.bookId, input.organizationId, partyType, partyId, journalLine.rows[0]!.id, input.voucherType, voucherId, formatScaledDecimal(amount, 4, 4)]);
+          const journalLine = (await client.query<{ id: string }>('SELECT id FROM sv_data.journal_entry_line WHERE tenant_id=$1 AND journal_id=$2 AND line_number=$3', [ctx.tenantId, voucher.rows[0].journal_id, line.line_number])).rows[0];
+          const exists = await client.query('SELECT 1 FROM sv_data.accounting_open_item WHERE tenant_id=$1 AND document_type=$2 AND document_id=$3 AND journal_line_id=$4', [ctx.tenantId, voucher.rows[0].voucher_type, voucherId, journalLine?.id]);
+          if (journalLine && !exists.rows[0]) await client.query(`INSERT INTO sv_data.accounting_open_item(tenant_id,book_id,organization_id,party_type,party_id,journal_line_id,document_type,document_id,original_amount,currency) SELECT $1,j.book_id,j.organization_id,$2,$3,$4,$5,$6,$7,j.currency FROM sv_data.journal_entry j WHERE j.tenant_id=$1 AND j.id=$8`, [ctx.tenantId, partyType, partyId, journalLine.id, voucher.rows[0].voucher_type, voucherId, formatScaledDecimal(money(line.debit) + money(line.credit), 4, 4), voucher.rows[0].journal_id]);
         }
       }
     }
@@ -439,6 +493,7 @@ export class AccountingService {
   async reconcileBank(client: PoolClient, ctx: VerifiedTenantContext, input: { bankTransactionId: string; journalId: string; amount: string }) {
     const amount = money(input.amount);
     if (amount <= 0n) throw new BadRequestException('Reconciliation amount must be positive');
+    await this.assertJournalScope(client, ctx, input.journalId);
     const row = await client.query<{ debit: string; credit: string; status: string; account_id: string; book_id: string; organization_id: string }>(`SELECT t.debit::text,t.credit::text,t.status,b.account_id,b.book_id,b.organization_id FROM sv_data.bank_statement_transaction t JOIN sv_data.bank_account b ON b.tenant_id=t.tenant_id AND b.id=t.bank_account_id WHERE t.tenant_id=$1 AND t.id=$2 AND b.active FOR UPDATE OF t`, [ctx.tenantId, input.bankTransactionId]);
     const journal = await client.query<{ status: string; book_id: string; organization_id: string }>('SELECT status,book_id,organization_id FROM sv_data.journal_entry WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, input.journalId]);
     if (!row.rows[0] || !journal.rows[0] || journal.rows[0].status !== 'POSTED' || row.rows[0].book_id !== journal.rows[0].book_id || row.rows[0].organization_id !== journal.rows[0].organization_id) throw new ConflictException('Bank transaction and posted journal in the same book are required');

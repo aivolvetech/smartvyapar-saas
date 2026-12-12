@@ -2,10 +2,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-test('M10.5.1 adds only additive migration 039 and preserves prior migration files', () => {
+test('M10.5.1 preserves migrations 000-040 without requiring a corrective migration', () => {
   const files = fs.readdirSync('packages/database/migrations').filter((file) => /^0(3[5-9]|40)_.*\.sql$/.test(file)).sort();
   assert.deepEqual(files.map((file) => file.slice(0, 3)), ['035', '036', '037', '038', '039', '040']);
   assert.match(fs.readFileSync('packages/database/migrations/039_m10_5_1_integrity_foundations.sql', 'utf8'), /accounting_voucher_line/);
+});
+
+test('accounting security gate keeps branch filters and voucher approval separate from posting', () => {
+  const service = fs.readFileSync('apps/api/src/accounting/accounting.service.ts', 'utf8');
+  const controller = fs.readFileSync('apps/api/src/accounting/accounting.controller.ts', 'utf8');
+  const processor = fs.readFileSync('apps/api/src/accounting/financial-event-processor.service.ts', 'utf8');
+  assert.match(service, /j\.branch_id = ANY\(\$3::uuid\[\]\)/);
+  assert.match(service, /Voucher approval is required before posting/);
+  assert.match(service, /Voucher creator cannot post the same voucher/);
+  assert.match(controller, /accounting\.voucher\.post/);
+  assert.match(controller, /vouchers\/:id\/approve/);
+  assert.match(processor, /pg_advisory_xact_lock/);
+  assert.match(processor, /successful event cannot be processed again/);
 });
 
 test('financial events cannot manufacture balancing revenue or inventory', () => {

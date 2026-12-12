@@ -54,6 +54,18 @@ export class FinancialEventProcessorService {
     );
     const results: Array<{ sourceEventId: string; status: string; journalId?: string }> = [];
     for (const event of events.rows) {
+      // Serialize processors per source event. The second worker re-checks the durable
+      // state after waiting, so a successful event cannot be processed again or
+      // overwritten as FAILED by a stale concurrent attempt.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${event.source}:${event.id}`]);
+      const existing = await client.query<{ status: string; journal_id: string | null }>(
+        'SELECT status,journal_id FROM sv_data.accounting_event_processing WHERE tenant_id=$1 AND event_source=$2 AND source_event_id=$3 FOR UPDATE',
+        [ctx.tenantId, event.source, event.id]
+      );
+      if (['PROCESSED', 'SKIPPED'].includes(existing.rows[0]?.status ?? '')) {
+        results.push({ sourceEventId: event.id, status: existing.rows[0]!.status, ...(existing.rows[0]!.journal_id ? { journalId: existing.rows[0]!.journal_id! } : {}) });
+        continue;
+      }
       await client.query('SAVEPOINT accounting_event_attempt');
       try {
         const journalId = await this.processOne(client, ctx, event);
@@ -61,13 +73,21 @@ export class FinancialEventProcessorService {
         results.push({ sourceEventId: event.id, status: journalId ? 'PROCESSED' : 'SKIPPED', ...(journalId ? { journalId } : {}) });
       } catch (error) {
         await client.query('ROLLBACK TO SAVEPOINT accounting_event_attempt');
-        await client.query(
-          `INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,failure_reason,attempts,last_attempt_at)
-           VALUES($1,$2,$3,$4,'FAILED',$5,1,now()) ON CONFLICT(tenant_id,event_source,source_event_id) DO UPDATE SET status='FAILED',failure_reason=excluded.failure_reason,attempts=accounting_event_processing.attempts+1,last_attempt_at=now()`,
-          [ctx.tenantId, event.source, event.id, event.organizationId, error instanceof Error ? error.message.slice(0, 500) : 'Unknown accounting processing error']
+        const durable = await client.query<{ status: string; journal_id: string | null }>(
+          'SELECT status,journal_id FROM sv_data.accounting_event_processing WHERE tenant_id=$1 AND event_source=$2 AND source_event_id=$3 FOR UPDATE',
+          [ctx.tenantId, event.source, event.id]
         );
+        if (!['PROCESSED', 'SKIPPED'].includes(durable.rows[0]?.status ?? '')) {
+          await client.query(
+            `INSERT INTO sv_data.accounting_event_processing(tenant_id,event_source,source_event_id,organization_id,status,failure_reason,attempts,last_attempt_at)
+             VALUES($1,$2,$3,$4,'FAILED',$5,1,now()) ON CONFLICT(tenant_id,event_source,source_event_id) DO UPDATE SET status='FAILED',failure_reason=excluded.failure_reason,attempts=accounting_event_processing.attempts+1,last_attempt_at=now()`,
+            [ctx.tenantId, event.source, event.id, event.organizationId, error instanceof Error ? error.message.slice(0, 500) : 'Unknown accounting processing error']
+          );
+          results.push({ sourceEventId: event.id, status: 'FAILED' });
+        } else {
+          results.push({ sourceEventId: event.id, status: durable.rows[0]!.status, ...(durable.rows[0]!.journal_id ? { journalId: durable.rows[0]!.journal_id! } : {}) });
+        }
         await client.query('RELEASE SAVEPOINT accounting_event_attempt');
-        results.push({ sourceEventId: event.id, status: 'FAILED' });
       }
     }
     return { processed: results.filter((result) => result.status === 'PROCESSED').length, results };
@@ -129,7 +149,7 @@ export class FinancialEventProcessorService {
     }
     const journal = await this.accounting.createJournal(client, ctx, {
       bookId, organizationId: event.organizationId, branchId: event.branchId, periodId: period.id, entryDate: event.eventDate,
-      sourceType: `${event.source}_${event.eventType}`, sourceId: event.documentId, sourceEventId: event.id,
+      sourceType: `${event.source}_${event.eventType}`, sourceId: event.id, sourceEventId: event.id,
       narration: `${event.source} ${event.eventType} ${event.documentId}`,
       lines: nonZero.map((line) => line.value > 0n ? { accountId: line.accountId, debit: text(line.value), description: line.description, partyType: line.partyType, partyId: line.partyId } : { accountId: line.accountId, credit: text(-line.value), description: line.description, partyType: line.partyType, partyId: line.partyId })
     });

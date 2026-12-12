@@ -21,7 +21,7 @@ test('M10.5.1 exact purchase, sale, return, settlement and GST reconciliation', 
     await admin.query("UPDATE sv_data.organization SET gstin='27AAPFU0939F1ZV' WHERE tenant_id=$1 AND id=$2", [f.tenant, f.organization]);
     await admin.query("UPDATE sv_data.supplier SET gstin='27AAPFU0939F1ZV' WHERE tenant_id=$1 AND id=$2", [f.tenant, f.supplier]);
     await admin.query("UPDATE sv_data.customer SET gstin='27AAPFU0939F1ZV' WHERE tenant_id=$1 AND id=$2", [f.tenant, f.customer]);
-    await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY['accounting.voucher.create','accounting.allocation.create']::text[] WHERE tenant_id=$1 AND user_id=$2`, [f.tenant, f.owner.id]);
+    await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY['accounting.voucher.create','accounting.voucher.post','accounting.journal.approve','accounting.allocation.create']::text[] WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`, [f.tenant, [f.owner.id, f.approver.id]]);
     const request = async (module, path, body, actor = f.owner, method = body === undefined ? 'GET' : 'POST') => {
       const response = await fetch(`${baseUrl}/v1/tenants/${f.tenant}${module}${path}`, {
         method,
@@ -40,10 +40,14 @@ test('M10.5.1 exact purchase, sale, return, settlement and GST reconciliation', 
     const setup = await accounting('/initialize', { organizationId: f.organization });
     const account = (code) => setup.accounts.find((row) => row.code === code).id;
     const periodId = setup.periods.find((row) => row.status === 'OPEN').id;
-    const voucher = (voucherType, lines, partyType, partyId) => accounting('/vouchers', {
-      bookId: setup.book.id, organizationId: f.organization, branchId: f.branch, periodId, voucherType,
-      voucherDate: today, partyType, partyId, lines
-    });
+    const voucher = async (voucherType, lines, partyType, partyId) => {
+      const created = await request('/accounting', '/vouchers', {
+        bookId: setup.book.id, organizationId: f.organization, branchId: f.branch, periodId, voucherType,
+        voucherDate: today, partyType, partyId, lines
+      }, f.owner);
+      await request('/accounting', `/vouchers/${created.voucherId}/approve`, {}, f.approver);
+      return request('/accounting', `/vouchers/${created.voucherId}/post`, {}, f.approver);
+    };
     await voucher('OPENING_BALANCE', [{ accountId: account('1000'), debit: '10000' }, { accountId: account('3000'), credit: '10000' }]);
     await voucher('PAYMENT', [{ accountId: account('2000'), debit: '5000', partyType: 'SUPPLIER', partyId: f.supplier }, { accountId: account('1000'), credit: '5000' }], 'SUPPLIER', f.supplier);
     const sales = (path, body, actor) => request('/sales', path, body, actor);
