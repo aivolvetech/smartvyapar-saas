@@ -18,7 +18,10 @@ const cookie = (value) => {
   const [name, ...rest] = value.split('=');
   return { name, value: rest.join('='), url: baseUrl };
 };
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined
+});
 try {
   const owner = await browser.newContext({
     viewport: { width: 1440, height: 1000 },

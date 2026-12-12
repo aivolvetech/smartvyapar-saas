@@ -76,8 +76,11 @@ jobs:
           cache: 'npm'
       - name: Install locked dependencies
         run: npm ci
-      - name: Install pinned Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes chromium
+          echo "CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)" >> "$GITHUB_ENV"
       - name: Create disposable PostgreSQL 18 QA environment
         run: node scripts/setup-local-qa.mjs
         env:
