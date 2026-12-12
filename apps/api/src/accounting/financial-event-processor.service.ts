@@ -35,22 +35,22 @@ const absolute = (value: bigint): bigint => value < 0n ? -value : value;
 export class FinancialEventProcessorService {
   constructor(@Inject(AccountingService) private readonly accounting: AccountingService) {}
 
-  async processPending(client: PoolClient, ctx: VerifiedTenantContext, limit = 100) {
+  async processPending(client: PoolClient, ctx: VerifiedTenantContext, limit = 100, documentId?: string) {
     const events: QueryResult<SourceEvent> = await client.query<SourceEvent>(
       `SELECT 'SALES'::text AS source,e.id,e.document_id AS "documentId",d.organization_id AS "organizationId",d.branch_id AS "branchId",d.financial_year_id AS "financialYearId",d.customer_id AS "partyId",
               d.document_date::text AS "eventDate",e.event_type AS "eventType",e.currency,e.receivable_delta::text AS receivable,
               e.revenue_delta::text AS revenue,e.output_tax_delta::text AS tax,e.inventory_value_delta::text AS inventory,
               e.payment_delta::text AS payment,NULL::text AS payable,NULL::text AS "inputTax",NULL::text AS freight,NULL::text AS charges,e.payload
        FROM sv_data.customer_receivable_event e JOIN sv_data.sales_document d ON d.tenant_id=e.tenant_id AND d.id=e.document_id
-       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='SALES' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
+       WHERE e.tenant_id=$1 AND ($3::uuid IS NULL OR e.document_id=$3) AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='SALES' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
        UNION ALL
        SELECT 'PURCHASE'::text,e.id,e.document_id AS "documentId",d.organization_id AS "organizationId",d.branch_id AS "branchId",d.financial_year_id AS "financialYearId",d.supplier_id AS "partyId",
               d.document_date::text AS "eventDate",e.event_type AS "eventType",e.currency,NULL,NULL,NULL,e.inventory_value_delta::text,NULL,
               e.payable_delta::text,e.input_tax_delta::text AS "inputTax",e.freight_delta::text AS freight,e.additional_charges_delta::text AS charges,NULL::jsonb AS payload
        FROM sv_data.supplier_payable_event e JOIN sv_data.purchase_document d ON d.tenant_id=e.tenant_id AND d.id=e.document_id
-       WHERE e.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
+       WHERE e.tenant_id=$1 AND ($3::uuid IS NULL OR e.document_id=$3) AND NOT EXISTS (SELECT 1 FROM sv_data.accounting_event_processing p WHERE p.tenant_id=e.tenant_id AND p.event_source='PURCHASE' AND p.source_event_id=e.id AND p.status IN ('PROCESSED','SKIPPED'))
        ORDER BY "eventDate",id LIMIT $2`,
-      [ctx.tenantId, Math.min(Math.max(limit, 1), 500)]
+      [ctx.tenantId, Math.min(Math.max(limit, 1), 500), documentId ?? null]
     );
     const results: Array<{ sourceEventId: string; status: string; journalId?: string }> = [];
     for (const event of events.rows) {

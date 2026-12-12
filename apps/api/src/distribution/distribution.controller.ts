@@ -30,7 +30,7 @@ export class DistributionController {
     @Inject(DistributionService) private readonly service: DistributionService
   ) {}
 
-  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }) {
+  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean }) {
     const t = validateInput(uuidSchema, tenantId); const identity = await this.auth.verifyRequest(req);
     return this.db.withTenant(identity.id, t, async (client) => {
       const ctx = await verifyTenantContext(client, identity, t, {
@@ -38,6 +38,28 @@ export class DistributionController {
         requiredPermission: permission, write, admin: false, declaredChannel: extractDeclaredChannel(req),
         targetOrganizationId: scope?.organizationId ?? null, targetBranchId: scope?.branchId ?? null, targetWarehouseId: scope?.warehouseId ?? null
       });
+      if (accounting) {
+        await verifyTenantContext(client, identity, t, {
+          category: 'COMMERCIAL_MODULE', featureCode: 'accounting', moduleCode: 'accounting', requireModuleImplemented: true,
+          requiredPermission: accounting.permission, write: true, admin: accounting.admin ?? false,
+          declaredChannel: extractDeclaredChannel(req),
+          targetOrganizationId: scope?.organizationId ?? null, targetBranchId: scope?.branchId ?? null
+        });
+        if (accounting.allocation) {
+          await verifyTenantContext(client, identity, t, {
+            category: 'COMMERCIAL_MODULE', featureCode: 'accounting', moduleCode: 'accounting', requireModuleImplemented: true,
+            requiredPermission: 'accounting.allocation.create', write: true, admin: false,
+            declaredChannel: extractDeclaredChannel(req)
+          });
+        }
+        if (accounting.event) {
+          await verifyTenantContext(client, identity, t, {
+            category: 'COMMERCIAL_MODULE', featureCode: 'accounting', moduleCode: 'accounting', requireModuleImplemented: true,
+            requiredPermission: 'accounting.journal.post', write: true, admin: false,
+            declaredChannel: extractDeclaredChannel(req)
+          });
+        }
+      }
       return work(client, ctx);
     });
   }
@@ -76,19 +98,19 @@ export class DistributionController {
   }
   @Get('collections') collections(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listCollections(c, x)); }
   @Post('collections') createCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
-    const data = validateInput(collectionSchema, body); return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.createCollection(c, x, data), data);
+    const data = validateInput(collectionSchema, body); return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.createCollection(c, x, data), data, { permission: 'accounting.voucher.create' });
   }
   @Post('collections/:id/reverse') reverseCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
-    const id = validateInput(uuidSchema, rawId); const data = validateInput(reasonSchema, body); return this.run(req, tenantId, 'distribution.collection.reverse', true, (c, x) => this.service.reverseCollection(c, x, id, data.reason));
+    const id = validateInput(uuidSchema, rawId); const data = validateInput(reasonSchema, body); return this.run(req, tenantId, 'distribution.collection.reverse', true, (c, x) => this.service.reverseCollection(c, x, id, data.reason), undefined, { permission: 'accounting.journal.reverse', allocation: true });
   }
   @Post('collections/:id/approve') approveCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
-    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.approveCollection(c, x, validateInput(uuidSchema, rawId)));
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.approveCollection(c, x, validateInput(uuidSchema, rawId)), undefined, { permission: 'accounting.journal.approve', admin: true });
   }
   @Post('collections/:id/post') postCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
-    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.postCollection(c, x, validateInput(uuidSchema, rawId)));
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.postCollection(c, x, validateInput(uuidSchema, rawId)), undefined, { permission: 'accounting.voucher.post', admin: true, allocation: true, event: true });
   }
   @Post('collections/:id/allocate') allocateCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
     const data = validateInput(allocationSchema, body);
-    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.allocateCollection(c, x, validateInput(uuidSchema, rawId), data.invoiceId, data.amount));
+    return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.allocateCollection(c, x, validateInput(uuidSchema, rawId), data.invoiceId, data.amount), undefined, { permission: 'accounting.allocation.create' });
   }
 }

@@ -18,7 +18,9 @@ const localQa = keys.every((key) => {
   const { hostname, pathname } = new URL(process.env[key]);
   return ['127.0.0.1', 'localhost'].includes(hostname) && pathname === '/smartvyapar_m103_qa';
 });
-const baseUrl = 'http://127.0.0.1:3344';
+const apiPort = process.env.SV_TEST_API_PORT ?? '3344';
+if (!/^3[0-9]{3}$/.test(apiPort)) throw new Error('Invalid QA API port');
+const baseUrl = `http://127.0.0.1:${apiPort}`;
 const origin = 'http://127.0.0.1:5173';
 const features = [
   'sales_orders',
@@ -92,7 +94,7 @@ const grants = [
 
 async function startApi() {
   const api = spawn(process.execPath, ['apps/api/dist/main.js'], {
-    env: { ...process.env, PORT: '3344', BETTER_AUTH_URL: baseUrl },
+    env: { ...process.env, PORT: apiPort, BETTER_AUTH_URL: baseUrl },
     stdio: ['ignore', 'inherit', 'inherit']
   });
   for (let attempt = 0; attempt < 75 && api.exitCode === null; attempt++) {

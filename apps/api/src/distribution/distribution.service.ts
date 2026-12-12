@@ -74,18 +74,23 @@ export class DistributionService {
   }
   private assertOrgBranch(ctx: VerifiedTenantContext, organizationId: string, branchId: string) {
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') return;
-    if (ctx.allowedOrganizations.length && !ctx.allowedOrganizations.includes(organizationId))
+    if (!ctx.allowedOrganizations.includes(organizationId))
       throw new ForbiddenException('Organization scope denied');
-    if (ctx.allowedBranches.length && !ctx.allowedBranches.includes(branchId))
+    if (!ctx.allowedBranches.includes(branchId))
       throw new ForbiddenException('Branch scope denied');
   }
 
   private assertWarehouse(ctx: VerifiedTenantContext, warehouseId: string) {
-    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedWarehouses.length && !ctx.allowedWarehouses.includes(warehouseId))
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedWarehouses.includes(warehouseId))
       throw new ForbiddenException('Warehouse scope denied');
   }
 
+  private emptyBranchScope(ctx: VerifiedTenantContext) {
+    return ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length === 0;
+  }
+
   async listTerritories(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['t.tenant_id=$1', 't.active=true'];
     if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
@@ -110,6 +115,7 @@ export class DistributionService {
   }
 
   async listRoutes(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['r.tenant_id=$1', 'r.active=true'];
     if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
@@ -135,6 +141,7 @@ export class DistributionService {
   }
 
   async listStops(client: PoolClient, ctx: VerifiedTenantContext, routeId?: string) {
+    if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['s.tenant_id=$1', 's.active=true'];
     if (routeId) { params.push(routeId); clauses.push(`s.route_id=$${params.length}`); }
@@ -166,6 +173,7 @@ export class DistributionService {
   }
 
   async listOrders(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx) || (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedWarehouses.length)) return [];
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['o.tenant_id=$1'];
     if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
@@ -351,6 +359,7 @@ export class DistributionService {
   }
 
   async listCollections(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId]; const clauses = ['tenant_id=$1'];
     if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
       if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`organization_id=ANY($${params.length}::uuid[])`); }
@@ -378,6 +387,15 @@ export class DistributionService {
       if (invoice.kind !== 'INVOICE' || invoice.status !== 'POSTED' || invoice.customer_id !== data.retailerId || invoice.organization_id !== data.organizationId || invoice.branch_id !== data.branchId)
         throw new ConflictException('Collection invoice must be a posted invoice for the selected retailer and branch');
     }
+    if (data.method !== 'CASH') {
+      // A manual UPI, cheque or transfer reference is evidence of a claim, not
+      // verified bank settlement. Keep it visible and pending without a GL entry.
+      return (await client.query(
+        `INSERT INTO sv_data.distribution_collection(tenant_id,organization_id,branch_id,distributor_id,retailer_id,sales_invoice_id,amount,method,reference,collection_date,status,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PENDING_ACCOUNTING',$11) RETURNING *`,
+        [ctx.tenantId, data.organizationId, data.branchId, data.distributorId ?? null, data.retailerId, invoiceId, money(amount), data.method, data.reference ?? '', data.collectionDate ?? new Date().toISOString().slice(0, 10), ctx.userId]
+      )).rows[0];
+    }
     const accounting = (await client.query<{ book_id: string; period_id: string }>(
       `SELECT b.id book_id,p.id period_id FROM sv_data.accounting_book b JOIN sv_data.accounting_period p ON(p.tenant_id=b.tenant_id AND p.book_id=b.id AND p.status='OPEN' AND $3::date BETWEEN p.starts_on AND p.ends_on)
        WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.active ORDER BY p.starts_on DESC LIMIT 1`,
@@ -389,7 +407,7 @@ export class DistributionService {
       [ctx.tenantId, accounting.book_id]
     )).rows;
     const ar = accounts.find((a) => a.control_type === 'AR')?.id;
-    const cashOrBank = accounts.find((a) => a.control_type === (data.method === 'CASH' ? 'CASH' : 'BANK'))?.id;
+    const cashOrBank = accounts.find((a) => a.control_type === 'CASH')?.id;
     if (!ar || !cashOrBank) throw new ConflictException('Accounting chart is missing the required AR and cash/bank control accounts');
     const voucher = await this.accounting.createVoucher(client, ctx, {
       bookId: accounting.book_id,
@@ -421,7 +439,7 @@ export class DistributionService {
     )).rows[0];
     if (!row) throw new NotFoundException('Collection not found');
     this.assertOrgBranch(ctx, row.organization_id, row.branch_id);
-    if (!row.accounting_voucher_id || row.status !== 'PENDING_ACCOUNTING') throw new ConflictException('Collection is not awaiting accounting approval');
+    if (!row.accounting_voucher_id || row.status !== 'PENDING_ACCOUNTING') throw new ConflictException('Collection has no verified cash receipt voucher to approve');
     this.requirePermission(ctx, 'accounting.journal.approve');
     return this.accounting.approveVoucher(client, ctx, row.accounting_voucher_id);
   }
@@ -433,7 +451,7 @@ export class DistributionService {
     )).rows[0];
     if (!row) throw new NotFoundException('Collection not found');
     this.assertOrgBranch(ctx, row.organization_id, row.branch_id);
-    if (!row.accounting_voucher_id || row.status !== 'PENDING_ACCOUNTING') throw new ConflictException('Collection is not awaiting accounting posting');
+    if (!row.accounting_voucher_id || row.status !== 'PENDING_ACCOUNTING') throw new ConflictException('Collection has no verified cash receipt voucher to post');
     this.requirePermission(ctx, 'accounting.voucher.post');
     const posted = await this.accounting.postVoucher(client, ctx, row.accounting_voucher_id);
     let allocationId: string | null = null;
@@ -442,7 +460,7 @@ export class DistributionService {
       // the worker. Process them in the same transaction before creating the
       // receipt allocation, so a collection never becomes POSTED without an
       // authoritative invoice open item.
-      await this.eventProcessor.processPending(client, ctx);
+      await this.eventProcessor.processPending(client, ctx, 100, row.sales_invoice_id);
       allocationId = await this.allocateCollectionInternal(client, ctx, row.accounting_voucher_id, row.sales_invoice_id);
     }
     const updated = (await client.query(
@@ -566,7 +584,14 @@ export class DistributionService {
     if (row.status !== 'POSTED' || !row.accounting_voucher_id) throw new ConflictException('Only an accounting-posted collection can be reversed');
     this.assertOrgBranch(ctx, row.organization_id, row.branch_id);
     this.requirePermission(ctx, 'accounting.journal.reverse');
-    if (row.accounting_allocation_id) await this.accounting.reverseAllocation(client, ctx, row.accounting_allocation_id, reason);
+    const allocations = (await client.query<{ id: string }>(
+      `SELECT a.id FROM sv_data.accounting_allocation a
+       JOIN sv_data.accounting_open_item i ON i.tenant_id=a.tenant_id AND i.id=a.source_open_item_id
+       WHERE a.tenant_id=$1 AND i.document_type='RECEIPT' AND i.document_id=$2 AND a.status='POSTED'
+       ORDER BY a.id FOR UPDATE OF a`,
+      [ctx.tenantId, row.accounting_voucher_id]
+    )).rows;
+    for (const allocation of allocations) await this.accounting.reverseAllocation(client, ctx, allocation.id, reason);
     const reversal = await this.accounting.reverseVoucher(client, ctx, row.accounting_voucher_id, reason);
     return (await client.query(
       `UPDATE sv_data.distribution_collection SET status='REVERSED',reversal_reason=$3,reversed_by=$4,reversed_at=now(),reversal_journal_id=$5 WHERE tenant_id=$1 AND id=$2 RETURNING *`,
@@ -575,16 +600,16 @@ export class DistributionService {
   }
 
   async dashboard(client: PoolClient, ctx: VerifiedTenantContext) {
-    const params: unknown[] = [ctx.tenantId]; const clauses = ['tenant_id=$1'];
-    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
-      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`organization_id=ANY($${params.length}::uuid[])`); }
-      if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`branch_id=ANY($${params.length}::uuid[])`); }
-    }
-    const scope = clauses.join(' AND ');
+    if (this.emptyBranchScope(ctx)) return { orders: [], collections: [], activeRoutes: 0, decimalScale: 4 };
+    const restricted = ctx.role !== 'OWNER' && ctx.role !== 'ADMIN';
+    const params: unknown[] = restricted ? [ctx.tenantId, ctx.allowedOrganizations, ctx.allowedBranches] : [ctx.tenantId];
+    const branchScope = restricted ? ' AND organization_id=ANY($2::uuid[]) AND branch_id=ANY($3::uuid[])' : '';
+    const orderScope = restricted ? `${branchScope} AND warehouse_id=ANY($4::uuid[])` : '';
+    const orderParams = restricted ? [...params, ctx.allowedWarehouses] : params;
     const [orders, collections, routes] = await Promise.all([
-      client.query(`SELECT status,count(*)::int count,coalesce(sum(total),0)::text total FROM sv_data.distribution_order WHERE ${scope} GROUP BY status ORDER BY status`, params),
-      client.query(`SELECT status,count(*)::int count,coalesce(sum(amount),0)::text total FROM sv_data.distribution_collection WHERE ${scope} GROUP BY status ORDER BY status`, params),
-      client.query(`SELECT count(*)::int count FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id WHERE r.tenant_id=$1 AND r.active=true ${ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedOrganizations.length ? `AND t.organization_id=ANY($2::uuid[])` : ''} ${ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length ? `AND t.branch_id=ANY($${ctx.allowedOrganizations.length ? 3 : 2}::uuid[])` : ''}`, [ctx.tenantId, ...(ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedOrganizations.length ? [ctx.allowedOrganizations] : []), ...(ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length ? [ctx.allowedBranches] : [])])
+      client.query(`SELECT status,count(*)::int count,coalesce(sum(total),0)::text total FROM sv_data.distribution_order WHERE tenant_id=$1${orderScope} GROUP BY status ORDER BY status`, orderParams),
+      client.query(`SELECT status,count(*)::int count,coalesce(sum(amount),0)::text total FROM sv_data.distribution_collection WHERE tenant_id=$1${branchScope} GROUP BY status ORDER BY status`, params),
+      client.query(`SELECT count(*)::int count FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id WHERE r.tenant_id=$1 AND r.active=true${restricted ? ' AND t.organization_id=ANY($2::uuid[]) AND t.branch_id=ANY($3::uuid[])' : ''}`, params)
     ]);
     return { orders: orders.rows, collections: collections.rows, activeRoutes: routes.rows[0]?.count ?? 0, decimalScale: 4 };
   }

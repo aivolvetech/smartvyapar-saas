@@ -39,7 +39,7 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
       `UPDATE sv_control.membership SET grants=grants || ARRAY[
         'distribution.read','distribution.report.read','distribution.order.create','distribution.order.approve','distribution.order.dispatch',
         'distribution.collection.create','distribution.collection.reverse','accounting.voucher.create','accounting.voucher.post',
-        'accounting.journal.approve','accounting.allocation.create','accounting.read'
+        'accounting.journal.approve','accounting.journal.reverse','accounting.allocation.create','accounting.read'
       ]::text[] WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`,
       [f.tenant, [f.owner.id, f.approver.id]]
     );
@@ -52,6 +52,14 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
       const payload = await response.json();
       assert.ok(response.ok, `${module}${path}: ${response.status} ${JSON.stringify(payload)}`);
       return payload;
+    };
+    const reject = async (module, path, body, status, actor = f.owner) => {
+      const response = await fetch(`${baseUrl}/v1/tenants/${f.tenant}${module}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { Cookie: actor.cookie, Origin: origin, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      assert.equal(response.status, status, `${module}${path}: ${JSON.stringify(await response.json())}`);
     };
     const stock = async () => {
       const row = (await admin.query(
@@ -75,6 +83,7 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
     });
     assert.equal(order.total, '5310.0000');
     await request('/distribution', `/orders/${order.id}/SUBMIT`, {}, f.owner);
+    await reject('/distribution', `/orders/${order.id}/SUBMIT`, {}, 409, f.owner);
     await request('/distribution', `/orders/${order.id}/APPROVE`, {}, f.approver);
     await request('/distribution', `/orders/${order.id}/DISPATCH`, {}, f.approver);
     const fulfilled = await request('/distribution', `/orders/${order.id}/FULFILL`, {}, f.approver);
@@ -83,12 +92,45 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
     assert.deepEqual(await stock(), { quantity: 70, value: 7000 });
 
     await request('/accounting', '/initialize', { organizationId: f.organization });
+    await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY['distribution.read','distribution.report.read','distribution.order.create','distribution.collection.create']::text[] WHERE tenant_id=$1 AND user_id=$2`, [f.tenant, f.outsider.id]);
+    const scopedDashboard = await request('/distribution', '/dashboard', undefined, f.outsider);
+    assert.equal(scopedDashboard.orders.length, 0, 'warehouse-restricted dashboard leaked an order');
+    await admin.query('UPDATE sv_data.user_branch_assignment SET active=false WHERE tenant_id=$1 AND user_id=$2', [f.tenant, f.outsider.id]);
+    const emptyDashboard = await request('/distribution', '/dashboard', undefined, f.outsider);
+    assert.deepEqual(emptyDashboard, { orders: [], collections: [], activeRoutes: 0, decimalScale: 4 });
+    await reject('/distribution', '/orders', {
+      organizationId: f.organization, branchId: f.branch, warehouseId: f.warehouse, retailerId: f.customer,
+      lines: [{ productId: f.product, uomId: f.uom, quantity: '1' }]
+    }, 403, f.outsider);
+    await reject('/distribution', '/collections', {
+      organizationId: f.organization, branchId: f.branch, retailerId: f.customer,
+      amount: '1', method: 'CASH'
+    }, 403, f.outsider);
+    await admin.query("UPDATE sv_control.entitlement SET enabled=false WHERE tenant_id=$1 AND feature_code='accounting'", [f.tenant]);
+    await reject('/distribution', '/collections', {
+      organizationId: f.organization, branchId: f.branch, retailerId: f.customer,
+      amount: '1', method: 'CASH'
+    }, 403);
+    await admin.query("UPDATE sv_control.entitlement SET enabled=true WHERE tenant_id=$1 AND feature_code='accounting'", [f.tenant]);
+    const unverified = await request('/distribution', '/collections', {
+      organizationId: f.organization, branchId: f.branch, retailerId: f.customer,
+      amount: '25', method: 'UPI_REFERENCE', reference: 'unverified-demo-reference'
+    });
+    assert.equal(unverified.status, 'PENDING_ACCOUNTING');
+    assert.equal(unverified.accounting_voucher_id, null);
+    await reject('/distribution', `/collections/${unverified.id}/post`, {}, 409, f.approver);
     const collection = await request('/distribution', '/collections', {
       organizationId: f.organization, branchId: f.branch, retailerId: f.customer,
       invoiceId: fulfilled.invoice_document_id, amount: '2000', method: 'CASH', reference: 'M106-RECEIPT'
     });
     assert.equal(collection.status, 'PENDING_ACCOUNTING');
+    await admin.query(`UPDATE sv_auth.ba_session SET "aal"='aal1',"mfaVerifiedAt"=NULL WHERE "userId"=$1`, [f.approver.id]);
+    await reject('/distribution', `/collections/${collection.id}/approve`, {}, 403, f.approver);
+    await admin.query(`UPDATE sv_auth.ba_session SET "aal"='aal2',"mfaVerifiedAt"=now() WHERE "userId"=$1`, [f.approver.id]);
     await request('/distribution', `/collections/${collection.id}/approve`, {}, f.approver);
+    await admin.query(`UPDATE sv_control.membership SET grants=array_remove(grants,'accounting.journal.post') WHERE tenant_id=$1 AND user_id=$2`, [f.tenant, f.approver.id]);
+    await reject('/distribution', `/collections/${collection.id}/post`, {}, 403, f.approver);
+    await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY['accounting.journal.post']::text[] WHERE tenant_id=$1 AND user_id=$2`, [f.tenant, f.approver.id]);
     const postedCollection = await request('/distribution', `/collections/${collection.id}/post`, {}, f.approver);
     assert.equal(postedCollection.status, 'POSTED');
     assert.ok(postedCollection.accounting_allocation_id);
@@ -128,6 +170,29 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
        JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id WHERE l.tenant_id=$1 AND j.status='POSTED'`, [f.tenant]
     )).rows[0];
     assert.equal(totals.debit, totals.credit);
+
+    const extra = await request('/distribution', '/collections', {
+      organizationId: f.organization, branchId: f.branch, retailerId: f.customer,
+      amount: '1500', method: 'CASH', reference: 'M106-MULTI-ALLOCATION'
+    });
+    await request('/distribution', `/collections/${extra.id}/approve`, {}, f.approver);
+    await request('/distribution', `/collections/${extra.id}/post`, {}, f.approver);
+    const first = await request('/distribution', `/collections/${extra.id}/allocate`, { invoiceId: fulfilled.invoice_document_id, amount: '1000' });
+    const second = await request('/distribution', `/collections/${extra.id}/allocate`, { invoiceId: fulfilled.invoice_document_id, amount: '500' });
+    assert.notEqual(first.id, second.id);
+    await request('/distribution', `/collections/${extra.id}/reverse`, { reason: 'Reverse all receipt allocations' });
+    const allocationRows = (await admin.query('SELECT id,status FROM sv_data.accounting_allocation WHERE tenant_id=$1 AND id=ANY($2::uuid[])', [f.tenant, [first.id, second.id]])).rows;
+    assert.deepEqual(allocationRows.map((row) => row.status), ['REVERSED', 'REVERSED']);
+    const reversedVoucher = (await admin.query('SELECT status FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2', [f.tenant, extra.accounting_voucher_id])).rows[0];
+    assert.equal(reversedVoucher.status, 'REVERSED');
+    const afterReversal = (await admin.query(
+      `SELECT a.control_type,coalesce(sum(l.debit-l.credit),0)::text balance FROM sv_data.journal_entry_line l
+       JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id
+       JOIN sv_data.account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+       WHERE l.tenant_id=$1 AND j.status IN ('POSTED','REVERSED') AND a.control_type IN ('AR','CASH') GROUP BY a.control_type`, [f.tenant]
+    )).rows;
+    assert.equal(Number(afterReversal.find((row) => row.control_type === 'AR')?.balance), 2425);
+    assert.equal(Number(afterReversal.find((row) => row.control_type === 'CASH')?.balance), 2000);
   } finally {
     await stopApi(api);
     await admin.end();
