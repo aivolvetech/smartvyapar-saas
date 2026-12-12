@@ -145,7 +145,7 @@ try {
   await collectionPanel.getByLabel('Branch').selectOption(branchId);
   await collectionPanel.getByLabel('Retailer').selectOption(customerId);
   await collectionPanel.getByPlaceholder('Collection amount').fill('2000.0000');
-  await collectionPanel.getByRole('button', { name: 'Create receipt voucher', exact: true }).click();
+  await collectionPanel.getByRole('button', { name: 'Create cash receipt voucher', exact: true }).click();
   let collections = await waitFor(() => request(synthetic.owner.cookie, '/distribution', '/collections'), (rows) => rows.some((row) => row.status === 'PENDING_ACCOUNTING' && row.retailer_id === customerId), 'browser collection creation');
   const collection = collections.find((row) => row.status === 'PENDING_ACCOUNTING' && row.retailer_id === customerId);
   assert.ok(collection, 'browser collection was not persisted as pending accounting');
