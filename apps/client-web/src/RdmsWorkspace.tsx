@@ -74,6 +74,30 @@ type StandardRoute =
   | 'payments'
   | 'receipts'
   | 'outstanding'
+  | 'accounting-dashboard'
+  | 'chart-of-accounts'
+  | 'general-ledger'
+  | 'journal-entries'
+  | 'receipt-vouchers'
+  | 'payment-vouchers'
+  | 'contra-vouchers'
+  | 'journal-vouchers'
+  | 'expense-vouchers'
+  | 'opening-balances'
+  | 'pending-approvals'
+  | 'receivable-aging'
+  | 'payable-aging'
+  | 'allocations'
+  | 'cash-book'
+  | 'bank-book'
+  | 'bank-accounts'
+  | 'bank-import'
+  | 'bank-reconciliation'
+  | 'trial-balance'
+  | 'profit-loss'
+  | 'balance-sheet'
+  | 'financial-periods'
+  | 'accounting-events'
   | 'approvals'
   | 'administration'
   | 'reports';
@@ -169,8 +193,32 @@ const NAVIGATION: NavGroup[] = [
   {
     label: 'Accounting',
     items: [
+      { route: 'accounting-dashboard', label: 'Accounting Dashboard' },
+      { route: 'chart-of-accounts', label: 'Chart of Accounts' },
+      { route: 'general-ledger', label: 'General Ledger' },
+      { route: 'journal-entries', label: 'Journal Entries' },
+      { route: 'receipt-vouchers', label: 'Receipt Vouchers' },
+      { route: 'payment-vouchers', label: 'Payment Vouchers' },
+      { route: 'contra-vouchers', label: 'Contra Vouchers' },
+      { route: 'journal-vouchers', label: 'Journal Vouchers' },
+      { route: 'expense-vouchers', label: 'Expense Vouchers' },
+      { route: 'opening-balances', label: 'Opening Balances' },
+      { route: 'pending-approvals', label: 'Pending Approvals' },
       { route: 'customer-ledger', label: 'Customer Ledger' },
       { route: 'supplier-ledger', label: 'Supplier Ledger' },
+      { route: 'receivable-aging', label: 'Receivable Aging' },
+      { route: 'payable-aging', label: 'Payable Aging' },
+      { route: 'allocations', label: 'Payment & Credit Allocations' },
+      { route: 'cash-book', label: 'Cash Book' },
+      { route: 'bank-book', label: 'Bank Book' },
+      { route: 'bank-accounts', label: 'Bank Accounts' },
+      { route: 'bank-import', label: 'Bank Statement Import' },
+      { route: 'bank-reconciliation', label: 'Bank Reconciliation' },
+      { route: 'trial-balance', label: 'Trial Balance' },
+      { route: 'profit-loss', label: 'Profit & Loss' },
+      { route: 'balance-sheet', label: 'Balance Sheet' },
+      { route: 'financial-periods', label: 'Financial Periods' },
+      { route: 'accounting-events', label: 'Accounting Event Monitor' },
       { route: 'banking', label: 'Banking' },
       { route: 'payments', label: 'Payments' },
       { route: 'receipts', label: 'Receipts' },
@@ -184,7 +232,7 @@ const NAVIGATION: NavGroup[] = [
   { label: 'Reports', items: [{ route: 'reports', label: 'Business Reports' }] }
 ];
 
-const DETAIL: Record<StandardRoute, { title: string; description: string }> = {
+const DETAIL: Partial<Record<StandardRoute, { title: string; description: string }>> = {
   dashboard: {
     title: 'Executive Dashboard',
     description: 'A secure, entitlement-aware view of your distribution workspace.'
@@ -913,7 +961,7 @@ export function RdmsWorkspace({
       const apiName = r.slice('custom:'.length);
       return customTabs.find((t) => t.object_api_name === apiName)?.label ?? apiName;
     }
-    return DETAIL[r as StandardRoute].title;
+    return DETAIL[r as StandardRoute]?.title ?? r;
   };
   const results = useMemo(
     () =>
@@ -938,7 +986,7 @@ export function RdmsWorkspace({
         title: activeCustomTab?.label ?? route.slice('custom:'.length),
         description: `Dynamic M07 business object (${route.slice('custom:'.length)})`
       }
-    : DETAIL[route as StandardRoute];
+    : (DETAIL[route as StandardRoute] ?? { title: route, description: 'Accounting workspace' });
   const visibleBranches = selectedOrgId
     ? branches.filter((b) => b.organization_id === selectedOrgId)
     : branches;
@@ -1714,11 +1762,12 @@ export function RdmsWorkspace({
                               : 'ORDER'
                     }
                   />
-                ) : ['customer-ledger', 'supplier-ledger', 'banking', 'payments', 'receipts', 'outstanding'].includes(tab.route) ? (
+                ) : ['customer-ledger', 'supplier-ledger', 'banking', 'payments', 'receipts', 'outstanding', 'accounting-dashboard', 'chart-of-accounts', 'general-ledger', 'journal-entries', 'receipt-vouchers', 'payment-vouchers', 'contra-vouchers', 'journal-vouchers', 'expense-vouchers', 'opening-balances', 'pending-approvals', 'receivable-aging', 'payable-aging', 'allocations', 'cash-book', 'bank-book', 'bank-accounts', 'bank-import', 'bank-reconciliation', 'trial-balance', 'profit-loss', 'balance-sheet', 'financial-periods', 'accounting-events'].includes(tab.route) ? (
                   <AccountingWorkspace
                     api={api}
                     tenantId={tenantId}
                     organizations={orgs}
+                    route={tab.route}
                     onMessage={onMessage}
                   />
                 ) : tab.route === 'stock-overview' ? (

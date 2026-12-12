@@ -469,6 +469,68 @@ export class AccountingService {
     return { voucherId, journalId: journal.id, status: 'POSTED' };
   }
 
+  async listVouchers(client: PoolClient, ctx: VerifiedTenantContext, bookId: string) {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT v.id,v.book_id,v.organization_id,v.branch_id,v.voucher_type,v.voucher_number,v.voucher_date,v.party_type,v.party_id,v.payment_method,v.reference_number,v.narration,v.journal_id,v.status,v.owner_user_id FROM sv_data.accounting_voucher v WHERE v.tenant_id=$1 AND v.book_id=$2 AND (v.branch_id IS NULL OR v.branch_id=ANY($3::uuid[])) ORDER BY v.voucher_date DESC,v.created_at DESC LIMIT 500`, [ctx.tenantId, bookId, ctx.allowedBranches])).rows;
+  }
+
+  async voucher(client: PoolClient, ctx: VerifiedTenantContext, id: string) {
+    const row = (await client.query(`SELECT * FROM sv_data.accounting_voucher WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, id])).rows[0];
+    if (!row) throw new NotFoundException('Voucher not found');
+    await this.assertJournalScope(client, ctx, row.journal_id);
+    const lines = (await client.query(`SELECT * FROM sv_data.accounting_voucher_line WHERE tenant_id=$1 AND voucher_id=$2 ORDER BY line_number`, [ctx.tenantId, id])).rows;
+    return { ...row, lines };
+  }
+
+  async listOpenItems(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, partyType?: 'CUSTOMER' | 'SUPPLIER') {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT i.*,j.branch_id,l.debit::text,l.credit::text FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id WHERE i.tenant_id=$1 AND i.book_id=$2 AND ($4::text IS NULL OR i.party_type=$4) AND (j.branch_id IS NULL OR j.branch_id=ANY($3::uuid[])) ORDER BY i.created_at DESC`, [ctx.tenantId, bookId, ctx.allowedBranches, partyType ?? null])).rows;
+  }
+
+  async listAllocations(client: PoolClient, ctx: VerifiedTenantContext, bookId: string) {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT a.*,s.party_type,s.party_id,s.document_type source_document,t.document_type target_document FROM sv_data.accounting_allocation a JOIN sv_data.accounting_open_item s ON s.tenant_id=a.tenant_id AND s.id=a.source_open_item_id JOIN sv_data.accounting_open_item t ON t.tenant_id=a.tenant_id AND t.id=a.target_open_item_id JOIN sv_data.journal_entry_line sl ON sl.tenant_id=s.tenant_id AND sl.id=s.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=sl.tenant_id AND j.id=sl.journal_id WHERE a.tenant_id=$1 AND a.book_id=$2 AND (j.branch_id IS NULL OR j.branch_id=ANY($3::uuid[])) ORDER BY a.created_at DESC`, [ctx.tenantId, bookId, ctx.allowedBranches])).rows;
+  }
+
+  async reverseAllocation(client: PoolClient, ctx: VerifiedTenantContext, id: string, reason: string) {
+    const row = (await client.query<{ source_open_item_id: string; target_open_item_id: string; amount: string; status: string; book_id: string }>('SELECT source_open_item_id,target_open_item_id,amount::text,status,book_id FROM sv_data.accounting_allocation WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, id])).rows[0];
+    if (!row) throw new NotFoundException('Allocation not found');
+    await this.assertBookScope(client, ctx, row.book_id);
+    if (row.status !== 'POSTED') throw new ConflictException('Only posted allocations can be reversed');
+    const amount = formatScaledDecimal(money(row.amount), 4, 4);
+    await client.query(`UPDATE sv_data.accounting_allocation SET status='REVERSED',reversed_at=now(),reason=reason || $3 WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, id, `; Reversal: ${reason}`]);
+    for (const itemId of [row.source_open_item_id, row.target_open_item_id]) await client.query(`UPDATE sv_data.accounting_open_item SET allocated_amount=GREATEST(allocated_amount-$3,0),status=CASE WHEN allocated_amount-$3<=0 THEN 'OPEN' ELSE 'PARTIALLY_ALLOCATED' END WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, itemId, amount]);
+    return { allocationId: id, status: 'REVERSED' };
+  }
+
+  async listPeriods(client: PoolClient, ctx: VerifiedTenantContext, bookId: string) {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT p.* FROM sv_data.accounting_period p WHERE p.tenant_id=$1 AND p.book_id=$2 ORDER BY p.starts_on DESC`, [ctx.tenantId, bookId])).rows;
+  }
+
+  async listEvents(client: PoolClient, ctx: VerifiedTenantContext, organizationId?: string) {
+    const params: unknown[] = [ctx.tenantId, ctx.allowedOrganizations];
+    const filter = organizationId ? ' AND p.organization_id=$3' : '';
+    if (organizationId) params.push(organizationId);
+    return (await client.query(`SELECT p.* FROM sv_data.accounting_event_processing p WHERE p.tenant_id=$1 AND p.organization_id=ANY($2::uuid[])${filter} ORDER BY p.last_attempt_at DESC NULLS LAST,p.created_at DESC LIMIT 500`, params)).rows;
+  }
+
+  async listBankTransactions(client: PoolClient, ctx: VerifiedTenantContext, bookId: string) {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT t.*,b.bank_name,b.account_name,b.account_number_last4 FROM sv_data.bank_statement_transaction t JOIN sv_data.bank_account b ON b.tenant_id=t.tenant_id AND b.id=t.bank_account_id WHERE t.tenant_id=$1 AND b.book_id=$2 ORDER BY t.transaction_date DESC,t.created_at DESC LIMIT 1000`, [ctx.tenantId, bookId])).rows;
+  }
+
+  async cashBook(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, controlType: 'CASH' | 'BANK') {
+    await this.assertBookScope(client, ctx, bookId);
+    return (await client.query(`SELECT j.id,j.journal_number,j.entry_date,j.narration,j.status,a.code,a.name,l.debit::text,l.credit::text FROM sv_data.journal_entry_line l JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id JOIN sv_data.account a ON a.tenant_id=l.tenant_id AND a.id=l.account_id WHERE j.tenant_id=$1 AND j.book_id=$2 AND j.status IN ('POSTED','REVERSED') AND a.control_type=$3 AND (j.branch_id IS NULL OR j.branch_id=ANY($4::uuid[])) ORDER BY j.entry_date,j.created_at,l.line_number`, [ctx.tenantId, bookId, controlType, ctx.allowedBranches])).rows;
+  }
+
+  async aging(client: PoolClient, ctx: VerifiedTenantContext, bookId: string, partyType: 'CUSTOMER' | 'SUPPLIER', asOf?: string) {
+    const items = await this.listOpenItems(client, ctx, bookId, partyType);
+    const cutoff = asOf ? Date.parse(`${asOf}T23:59:59Z`) : Date.now();
+    return items.filter((item) => Date.parse(item.created_at) <= cutoff).map((item) => ({ ...item, outstanding_amount: (money(item.original_amount) - money(item.allocated_amount)).toString(), aging_bucket: 'CURRENT' }));
+  }
+
   async bankAccounts(client: PoolClient, tenantId: string, bookId: string) {
     return (await client.query(`SELECT id,book_id,organization_id,account_id,bank_name,account_name,account_number_last4,ifsc_masked,active FROM sv_data.bank_account WHERE tenant_id=$1 AND book_id=$2 ORDER BY bank_name,account_name`, [tenantId, bookId])).rows;
   }

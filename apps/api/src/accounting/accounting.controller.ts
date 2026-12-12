@@ -43,7 +43,7 @@ export class AccountingController {
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
-    @Inject(FinancialEventProcessorService) private readonly events: FinancialEventProcessorService
+    @Inject(FinancialEventProcessorService) private readonly eventProcessor: FinancialEventProcessorService
   ) {}
 
   private async run<T>(request: Request, rawTenantId: string, permission: string, write: boolean, work: (client: PoolClient, ctx: VerifiedTenantContext) => Promise<T>, admin = false): Promise<T> {
@@ -164,10 +164,52 @@ export class AccountingController {
     return this.run(req, tenantId, 'accounting.voucher.post', true, (c, x) => this.accounting.postVoucher(c, x, validateInput(uuidSchema, id)), true);
   }
 
+  @Get('vouchers')
+  vouchers(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.listVouchers(c, x, bookId));
+  }
+
+  @Get('vouchers/:id')
+  voucherDetail(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') id: string) {
+    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.voucher(c, x, validateInput(uuidSchema, id)));
+  }
+
+  @Get('open-items')
+  openItems(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string, @Query('partyType') partyType?: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    const type = partyType === 'CUSTOMER' || partyType === 'SUPPLIER' ? partyType : undefined;
+    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.listOpenItems(c, x, bookId, type));
+  }
+
+  @Get('allocations')
+  allocations(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    return this.run(req, tenantId, 'accounting.ledger.read', false, (c, x) => this.accounting.listAllocations(c, x, bookId));
+  }
+
+  @Post('allocations/:id/reverse')
+  reverseAllocation(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') id: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ reason: z.string().min(3).max(500) }), raw);
+    return this.run(req, tenantId, 'accounting.allocation.create', true, (c, x) => this.accounting.reverseAllocation(c, x, validateInput(uuidSchema, id), input.reason));
+  }
+
   @Post('periods/:id/actions')
   periodAction(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') id: string, @Body() raw: unknown) {
     const input = validateInput(z.strictObject({ action: z.enum(['SOFT_CLOSE', 'HARD_CLOSE', 'REOPEN']), reason: z.string().min(3).max(500) }), raw);
     return this.run(req, tenantId, 'accounting.period.manage', true, (c, x) => this.accounting.periodControl(c, x, validateInput(uuidSchema, id), input.action, input.reason));
+  }
+
+  @Get('periods')
+  periods(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.listPeriods(c, x, bookId));
+  }
+
+  @Get('events')
+  events(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') organizationId?: string) {
+    const org = organizationId ? validateInput(uuidSchema, organizationId) : undefined;
+    return this.run(req, tenantId, 'accounting.read', false, (c, x) => this.accounting.listEvents(c, x, org));
   }
 
   @Get('banks')
@@ -193,9 +235,35 @@ export class AccountingController {
     return this.run(req, tenantId, 'accounting.bank.reconcile', true, (c, x) => this.accounting.reconcileBank(c, x, input));
   }
 
+  @Get('banks/transactions')
+  bankTransactions(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    return this.run(req, tenantId, 'accounting.bank.read', false, (c, x) => this.accounting.listBankTransactions(c, x, bookId));
+  }
+
+  @Get('reports/cash-book')
+  cashBook(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; controlType?: string }) {
+    const bookId = validateInput(uuidSchema, query.bookId ?? '');
+    const control = query.controlType === 'BANK' ? 'BANK' : 'CASH';
+    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.cashBook(c, x, bookId, control));
+  }
+
+  @Get('reports/bank-book')
+  bankBook(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('bookId') rawBookId: string) {
+    const bookId = validateInput(uuidSchema, rawBookId);
+    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.cashBook(c, x, bookId, 'BANK'));
+  }
+
+  @Get('reports/aging')
+  aging(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() query: { bookId?: string; partyType?: string; asOf?: string }) {
+    const bookId = validateInput(uuidSchema, query.bookId ?? '');
+    const partyType = query.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER';
+    return this.run(req, tenantId, 'accounting.reports.read', false, (c, x) => this.accounting.aging(c, x, bookId, partyType, query.asOf));
+  }
+
   @Post('events/process')
   processEvents(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
     const input = validateInput(z.strictObject({ limit: z.number().int().min(1).max(500).optional() }), raw ?? {});
-    return this.run(req, tenantId, 'accounting.journal.post', true, (c, x) => this.events.processPending(c, x, input.limit ?? 100));
+    return this.run(req, tenantId, 'accounting.journal.post', true, (c, x) => this.eventProcessor.processPending(c, x, input.limit ?? 100));
   }
 }
