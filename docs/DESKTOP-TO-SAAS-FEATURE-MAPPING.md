@@ -57,3 +57,4 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 | Accounting handoff | Immutable financial domain events | Authoritative double-entry ledger is future M10.5 |
 
 See `M10.4-IMPLEMENTATION-REPORT.md` for executed tests and remaining limitations.
+| Desktop accounting workspaces | SaaS M10.5.1 | Shared Accounting navigation now covers vouchers, ledgers, allocations, cash/bank books and reports; live bank-provider connectivity remains out of scope. |

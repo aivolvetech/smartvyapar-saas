@@ -23,3 +23,6 @@ M10.1 delivered master data and pricing. M10.2 delivered inventory and warehouse
 | **M06 — Sales, Purchases, Inventory & POS** | Atomic, idempotent order/invoice/stock posting with desktop parity tests | Planned |
 | **M07 — Accounting, Banking, GST & Compliance** | Ledgers, banking, GST, E-Invoice, E-Way Bill, financial reports | Planned |
 | **M08 — Hardening, Penetration Test & Phase 2 Mobile/Desktop** | OWASP ASVS L2 audit, load/DR tests, Phase 2 native clients | Planned |
+### M10.5.1 UI completion checkpoint
+
+Accounting and Banking API-backed screens are now wired into the shared Classic/Modern workspace. Dedicated Chromium/Playwright acceptance for every new voucher, allocation and reconciliation interaction remains a release gate; no M10.6 work is included.

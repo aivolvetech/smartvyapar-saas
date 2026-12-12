@@ -63,3 +63,6 @@
 ## Planned (Next: Milestone 10+)
 - **Upcoming ERP/RDMS business modules**: Sales transactions, Financial AR/AP Accounting & GST return compliance (M10.4+), formula/roll-up summary/master-detail fields, billing automation & real payment gateway integration, real Email/SMS/WhatsApp notification providers, and runtime metering for remaining reserved quotas (`api_requests`, `file_storage_mb`).
 - Full external OWASP ASVS Level 2 penetration test and production deployment approval.
+### M10.5.1 UI note
+
+Accounting UI routes must continue to call centralized accounting APIs. Never calculate or mutate financial balances in React; bank imports remain review-only until server reconciliation. Preserve tenant, organization, branch, MFA, separation-of-duties and period controls.
