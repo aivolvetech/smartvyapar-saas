@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { chromium } from 'playwright';
 import { parseEnv } from '../apps/api/dist/config/env.js';
@@ -18,12 +19,14 @@ fs.mkdirSync(artifactDir, { recursive: true });
 // supplied. This keeps browser acceptance synthetic and isolated from secrets.
 let admin;
 let auth;
+let syntheticFixture;
 if (!tenantId || !ownerCookie || !approverCookie) {
   admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
   auth = createBetterAuthInstance(
     parseEnv({ ...process.env, BETTER_AUTH_URL: 'http://127.0.0.1:3344' })
   );
   const synthetic = await fixture(admin, auth);
+  syntheticFixture = synthetic;
   tenantId = synthetic.tenant;
   organizationId = synthetic.organization;
   ownerCookie = synthetic.owner.cookie;
@@ -35,6 +38,8 @@ if (!tenantId || !ownerCookie || !approverCookie) {
     [
       [
         'accounting.voucher.create',
+        'accounting.ledger.read',
+        'accounting.allocation.create',
         'accounting.journal.approve',
         'accounting.voucher.post',
         'accounting.bank.read',
@@ -158,6 +163,80 @@ try {
   );
   if (!browserVoucher?.id) throw new Error('Pending browser voucher was not returned by the API');
 
+  // Seed two posted invoices only in the disposable synthetic QA database so
+  // the browser can exercise real payment/receipt allocations and reversals.
+  let seededPayableId;
+  let seededReceivableId;
+  if (admin && syntheticFixture) {
+    const account = (code) => ownerBook.accounts.find((row) => row.code === code)?.id;
+    const inventoryAccount = account('1200');
+    const payableAccount = account('2000');
+    const receivableAccount = account('1100');
+    const revenueAccount = account('4000');
+    const periodId = ownerBook.periods.find((period) => period.status === 'OPEN')?.id;
+    if (!inventoryAccount || !payableAccount || !receivableAccount || !revenueAccount || !periodId)
+      throw new Error('Required control accounts were not initialized for allocation QA');
+    const seedJournal = async ({ partyType, partyId, debitAccount, creditAccount, narration }) => {
+      const journalId = randomUUID();
+      const sourceId = randomUUID();
+      const number = `BROWSER-SEED-${sourceId.slice(0, 8)}`;
+      await admin.query(
+        `INSERT INTO sv_data.journal_entry
+         (id,tenant_id,book_id,organization_id,branch_id,period_id,journal_number,entry_date,status,source_type,source_id,narration,owner_user_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,current_date,'DRAFT','BROWSER_QA',$8,$9,$10)`,
+        [journalId, tenantId, ownerBook.book.id, organizationId, syntheticFixture.branch, periodId, number, sourceId, narration, syntheticFixture.owner.id]
+      );
+      const debitLine = randomUUID();
+      const creditLine = randomUUID();
+      await admin.query(
+        `INSERT INTO sv_data.journal_entry_line
+         (id,tenant_id,journal_id,line_number,account_id,party_type,party_id,debit,credit,description)
+         VALUES($1,$2,$3,1,$4,$5,$6,100,0,$7),($8,$2,$3,2,$9,NULL,NULL,0,100,$7)`,
+        [debitLine, tenantId, journalId, debitAccount, partyType, partyId, narration, creditLine, creditAccount]
+      );
+      await admin.query(
+        `UPDATE sv_data.journal_entry SET status='POSTED',posted_at=now(),posted_by=$2 WHERE tenant_id=$1 AND id=$3`,
+        [tenantId, syntheticFixture.owner.id, journalId]
+      );
+      return { journalId, debitLine, creditLine };
+    };
+    const payableJournal = await seedJournal({
+      partyType: 'SUPPLIER',
+      partyId: syntheticFixture.supplier,
+      debitAccount: inventoryAccount,
+      creditAccount: payableAccount,
+      narration: 'Browser QA supplier invoice'
+    });
+    const receivableJournal = await seedJournal({
+      partyType: 'CUSTOMER',
+      partyId: syntheticFixture.customer,
+      debitAccount: receivableAccount,
+      creditAccount: revenueAccount,
+      narration: 'Browser QA customer invoice'
+    });
+    seededPayableId = randomUUID();
+    seededReceivableId = randomUUID();
+    await admin.query(
+      `INSERT INTO sv_data.accounting_open_item
+       (id,tenant_id,book_id,organization_id,party_type,party_id,journal_line_id,document_type,document_id,original_amount,due_date)
+       VALUES($1,$2,$3,$4,'SUPPLIER',$5,$6,'BROWSER_QA_INVOICE',$7,100,current_date),
+             ($8,$2,$3,$4,'CUSTOMER',$9,$10,'BROWSER_QA_INVOICE',$11,100,current_date)`,
+      [
+        seededPayableId,
+        tenantId,
+        ownerBook.book.id,
+        organizationId,
+        syntheticFixture.supplier,
+        payableJournal.creditLine,
+        randomUUID(),
+        seededReceivableId,
+        syntheticFixture.customer,
+        receivableJournal.debitLine,
+        randomUUID()
+      ]
+    );
+  }
+
   const approver = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     colorScheme: 'dark'
@@ -232,6 +311,87 @@ try {
   const bankLine = postedJournal.lines?.find((line) => line.account_id === bankAccount.id);
   if (!bankLine || Number(bankLine.credit) !== 10)
     throw new Error('Posted payment did not credit the BANK ledger by INR 10');
+
+  if (seededPayableId && seededReceivableId) {
+    const openItems = await apiJson(
+      approverCookie,
+      `/tenants/${tenantId}/accounting/open-items?bookId=${bookId}`
+    );
+    const paymentItem = openItems.find((item) => item.document_type === 'PAYMENT');
+    if (!paymentItem?.id) throw new Error('Posted payment open item was not returned for allocation QA');
+    await openModule(approvalPage, 'Payment & Credit Allocations');
+    await approvalPage.getByPlaceholder('Source open item ID').fill(paymentItem.id);
+    await approvalPage.getByPlaceholder('Target open item ID').fill(seededPayableId);
+    await approvalPage.getByPlaceholder('Amount').fill('5');
+    await approvalPage.getByRole('button', { name: 'Allocate' }).click();
+    await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
+    approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA payment allocation reversal'));
+    await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
+    await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
+
+    await openModule(page, 'Receipt Vouchers');
+    await page.getByLabel('Accounting period').selectOption({ index: 1 });
+    await page.getByLabel('Party type').selectOption('CUSTOMER');
+    const customerValue = await page.locator('#accounting-parties option').evaluateAll((options) =>
+      options.find((option) => option.textContent?.toLowerCase().includes('customer'))?.getAttribute('value')
+    );
+    if (!customerValue) throw new Error('Synthetic customer was not available to the receipt form');
+    await page.getByLabel('Search customer or supplier').fill(customerValue);
+    await accountValue('Debit account', '1010');
+    await accountValue('Credit account', '1100');
+    await page.getByPlaceholder('Amount').fill('20.0000');
+    await page.getByPlaceholder('Narration').fill('Browser customer receipt');
+    await page.getByRole('button', { name: 'Submit for approval' }).click();
+    await page.getByText('Voucher submitted for approval.', { exact: true }).waitFor();
+    const receiptVouchers = await apiJson(
+      ownerCookie,
+      `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
+    );
+    const browserReceipt = receiptVouchers.find(
+      (voucher) => voucher.narration === 'Browser customer receipt' && voucher.status === 'PENDING_APPROVAL'
+    );
+    if (!browserReceipt?.id) throw new Error('Pending browser receipt was not returned by the API');
+    await openModule(approvalPage, 'Pending Approvals');
+    const receiptRow = approvalPage.locator('table:visible tbody tr').first();
+    await receiptRow.getByRole('button', { name: 'Approve' }).click();
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const current = await apiJson(
+        approverCookie,
+        `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
+      );
+      if (current.find((voucher) => voucher.id === browserReceipt.id)?.status === 'APPROVED') break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await receiptRow.getByRole('button', { name: 'Post' }).click();
+    let postedReceipt;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const current = await apiJson(
+        approverCookie,
+        `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
+      );
+      postedReceipt = current.find((voucher) => voucher.id === browserReceipt.id);
+      if (postedReceipt?.status === 'POSTED') break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (postedReceipt?.status !== 'POSTED') throw new Error('Browser receipt did not post');
+    const receiptOpenItems = await apiJson(
+      approverCookie,
+      `/tenants/${tenantId}/accounting/open-items?bookId=${bookId}`
+    );
+    const receiptItem = receiptOpenItems.find(
+      (item) => item.document_type === 'RECEIPT' && item.document_id === browserReceipt.id
+    );
+    if (!receiptItem?.id) throw new Error('Posted receipt open item was not returned for allocation QA');
+    await openModule(approvalPage, 'Payment & Credit Allocations');
+    await approvalPage.getByPlaceholder('Source open item ID').fill(receiptItem.id);
+    await approvalPage.getByPlaceholder('Target open item ID').fill(seededReceivableId);
+    await approvalPage.getByPlaceholder('Amount').fill('20');
+    await approvalPage.getByRole('button', { name: 'Allocate' }).click();
+    await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
+    approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA receipt allocation reversal'));
+    await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
+    await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
+  }
   await approvalPage.screenshot({
     path: path.join(artifactDir, 'voucher-approved-posted-dark.png'),
     fullPage: true

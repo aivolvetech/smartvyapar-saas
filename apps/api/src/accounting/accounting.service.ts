@@ -1030,7 +1030,7 @@ export class AccountingService {
     await this.assertBookScope(client, ctx, bookId);
     return (
       await client.query(
-        `SELECT i.*,j.branch_id,j.entry_date::text AS transaction_date,l.debit::text,l.credit::text FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id WHERE i.tenant_id=$1 AND i.book_id=$2 AND ($4::text IS NULL OR i.party_type=$4) AND (j.branch_id IS NULL OR j.branch_id=ANY($3::uuid[])) ORDER BY j.entry_date DESC,i.created_at DESC`,
+        `SELECT i.*,j.branch_id,j.entry_date::text AS transaction_date,l.debit::text,l.credit::text FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id WHERE i.tenant_id=$1 AND i.book_id=$2 AND ($4::text IS NULL OR i.party_type=$4) AND (j.branch_id IS NULL OR j.branch_id=ANY($3::uuid[])) ORDER BY j.entry_date DESC,i.id DESC`,
         [ctx.tenantId, bookId, ctx.allowedBranches, partyType ?? null]
       )
     ).rows;

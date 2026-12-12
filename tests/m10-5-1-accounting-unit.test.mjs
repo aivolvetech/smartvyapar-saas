@@ -57,3 +57,11 @@ test('voucher directions and effective allocation reversals are enforced', () =>
   assert.match(service, /Receipt voucher must debit Cash or Bank and credit AR/);
   assert.match(service, /a\.reversed_at > COALESCE\(\$5::timestamptz,now\(\)\)/);
 });
+
+test('open-item and bank transaction listings use columns present in their schemas', () => {
+  const service = fs.readFileSync('apps/api/src/accounting/accounting.service.ts', 'utf8');
+  assert.match(service, /ORDER BY j\.entry_date DESC,i\.id DESC/);
+  assert.match(service, /ORDER BY t\.transaction_date DESC,t\.id DESC/);
+  assert.doesNotMatch(service, /ORDER BY j\.entry_date DESC,i\.created_at DESC/);
+  assert.doesNotMatch(service, /ORDER BY t\.transaction_date DESC,t\.created_at DESC/);
+});
