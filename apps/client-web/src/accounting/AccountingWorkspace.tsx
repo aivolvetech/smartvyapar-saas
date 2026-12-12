@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
-import type { OrganizationDto } from '@sv/shared-types';
+import type { BranchDto, OrganizationDto } from '@sv/shared-types';
 import './accounting.css';
 
 type ApiClient = ReturnType<typeof createApiClient>;
@@ -50,17 +50,20 @@ const text = (row: Row, ...keys: string[]) =>
   keys.map((key) => row[key]).find((value) => value !== undefined && value !== null) as
     string | number | undefined;
 const display = (row: Row, ...keys: string[]) => String(text(row, ...keys) ?? '—');
+const isVoucherRoute = (route: string) => Boolean(voucherTypes[route]);
 
 export function AccountingWorkspace({
   api,
   tenantId,
   organizations,
+  branches,
   onMessage,
   route = 'accounting-dashboard'
 }: {
   api: ApiClient;
   tenantId: string;
   organizations: OrganizationDto[];
+  branches: BranchDto[];
   onMessage: (message: string, kind?: 'success' | 'error') => void;
   route?: string;
 }) {
@@ -69,6 +72,8 @@ export function AccountingWorkspace({
   const [accounts, setAccounts] = useState<Row[]>([]);
   const [periods, setPeriods] = useState<Row[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
+  const [reconciliationRows, setReconciliationRows] = useState<Row[]>([]);
+  const [parties, setParties] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     periodId: '',
@@ -76,7 +81,19 @@ export function AccountingWorkspace({
     debitAccountId: '',
     creditAccountId: '',
     amount: '',
-    narration: ''
+    narration: '',
+    branchId: '',
+    partyType: '',
+    partyId: '',
+    dueDate: ''
+  });
+  const [additionalLines, setAdditionalLines] = useState<
+    Array<{ accountId: string; debit: string; credit: string; description: string }>
+  >([]);
+  const [reconciliationForm, setReconciliationForm] = useState({
+    bankTransactionId: '',
+    journalId: '',
+    amount: ''
   });
   const [allocation, setAllocation] = useState({
     sourceOpenItemId: '',
@@ -95,6 +112,28 @@ export function AccountingWorkspace({
   useEffect(() => {
     if (!organizationId && organizations[0]) setOrganizationId(organizations[0].id);
   }, [organizationId, organizations]);
+  useEffect(() => {
+    if (!isVoucherRoute(route)) return;
+    void Promise.all([
+      api.listCustomers(tenantId, { activeOnly: true, limit: 100 }),
+      api.listSuppliers(tenantId, { activeOnly: true, limit: 100 })
+    ])
+      .then(([customers, suppliers]) => {
+        setParties([
+          ...customers.items.map((item) => ({
+            id: item.id,
+            name: item.name,
+            partyType: 'CUSTOMER'
+          })),
+          ...suppliers.items.map((item) => ({
+            id: item.id,
+            name: item.name,
+            partyType: 'SUPPLIER'
+          }))
+        ]);
+      })
+      .catch(() => setParties([]));
+  }, [api, route, tenantId]);
   async function initialize() {
     if (!organizationId) return;
     setBusy(true);
@@ -148,7 +187,13 @@ export function AccountingWorkspace({
                                       : route === 'accounting-events'
                                         ? api.listAccountingEvents(tenantId, organizationId)
                                         : api.listAccountingVouchers(tenantId, book.id);
-      setRows((await result) as Row[]);
+      const loadedRows = (await result) as Row[];
+      setRows(loadedRows);
+      if (route === 'bank-reconciliation') {
+        setReconciliationRows(
+          (await api.listAccountingBankReconciliations(tenantId, book.id)) as Row[]
+        );
+      }
       if (!periods.length)
         setPeriods((await api.listAccountingPeriods(tenantId, book.id)) as Row[]);
     } catch (error) {
@@ -184,12 +229,17 @@ export function AccountingWorkspace({
         bookId: book.id,
         organizationId,
         periodId: form.periodId,
+        branchId: form.branchId || undefined,
         voucherType: voucherTypes[route] ?? 'JOURNAL',
         voucherDate: form.voucherDate,
+        dueDate: form.dueDate || undefined,
+        partyType: form.partyType || undefined,
+        partyId: form.partyId || undefined,
         narration: form.narration || undefined,
         lines: [
           { accountId: form.debitAccountId, debit: form.amount },
-          { accountId: form.creditAccountId, credit: form.amount }
+          { accountId: form.creditAccountId, credit: form.amount },
+          ...additionalLines.filter((line) => line.accountId && (line.debit || line.credit))
         ]
       });
       onMessage('Voucher submitted for approval.', 'success');
@@ -236,7 +286,6 @@ export function AccountingWorkspace({
       if (!bankAccountId) throw new Error('Select or create a bank account first.');
       await api.importAccountingBankStatement(tenantId, {
         bankAccountId,
-        fileHash: `ui-${Date.now()}-${lines.length}`,
         transactions: lines
       });
       onMessage('Statement imported for review; no journal was created.', 'success');
@@ -282,6 +331,56 @@ export function AccountingWorkspace({
     } catch (error) {
       onMessage(error instanceof Error ? error.message : 'Period action failed.', 'error');
     }
+  }
+  async function reconcileBankTransaction() {
+    if (
+      !reconciliationForm.bankTransactionId ||
+      !reconciliationForm.journalId ||
+      !reconciliationForm.amount
+    ) {
+      onMessage('Select a bank transaction and eligible posted journal.', 'error');
+      return;
+    }
+    try {
+      await api.reconcileAccountingBank(tenantId, reconciliationForm);
+      onMessage('Bank transaction reconciled.', 'success');
+      await load();
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : 'Reconciliation failed.', 'error');
+    }
+  }
+  async function reverseBankReconciliation(id: string) {
+    const reason = window.prompt('Reason for reconciliation reversal');
+    if (!reason) return;
+    try {
+      await api.reverseAccountingBankReconciliation(tenantId, id, reason);
+      onMessage('Reconciliation reversed.', 'success');
+      await load();
+    } catch (error) {
+      onMessage(
+        error instanceof Error ? error.message : 'Reconciliation reversal failed.',
+        'error'
+      );
+    }
+  }
+  function exportCsv() {
+    const data = rows;
+    const keys = data[0] ? Object.keys(data[0]) : [];
+    const safe = (value: unknown) => {
+      const raw = String(value ?? '');
+      const guarded = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+      return `"${guarded.replaceAll('"', '""')}"`;
+    };
+    const csv = [
+      keys.map(safe).join(','),
+      ...data.map((row) => keys.map((key) => safe(row[key])).join(','))
+    ].join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${route}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
   const title = titles[route] ?? 'Accounting & Banking';
   const isVoucher = Boolean(voucherTypes[route]);
@@ -361,6 +460,53 @@ export function AccountingWorkspace({
                   value={form.voucherDate}
                   onChange={(e) => setForm({ ...form, voucherDate: e.target.value })}
                 />
+                <input
+                  aria-label="Due date"
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                />
+                <select
+                  aria-label="Authorized branch"
+                  value={form.branchId}
+                  onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                >
+                  <option value="">All authorized branches</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </select>
+                {['PAYMENT', 'RECEIPT'].includes(voucherTypes[route] ?? '') && (
+                  <>
+                    <select
+                      aria-label="Party type"
+                      value={form.partyType}
+                      onChange={(e) => setForm({ ...form, partyType: e.target.value, partyId: '' })}
+                    >
+                      <option value="">Party type</option>
+                      <option value="CUSTOMER">Customer</option>
+                      <option value="SUPPLIER">Supplier</option>
+                    </select>
+                    <input
+                      list="accounting-parties"
+                      aria-label="Search customer or supplier"
+                      placeholder="Search customer or supplier"
+                      value={form.partyId}
+                      onChange={(e) => setForm({ ...form, partyId: e.target.value })}
+                    />
+                    <datalist id="accounting-parties">
+                      {parties
+                        .filter((party) => !form.partyType || party.partyType === form.partyType)
+                        .map((party) => (
+                          <option key={String(party.id)} value={String(party.id)}>
+                            {String(party.name)}
+                          </option>
+                        ))}
+                    </datalist>
+                  </>
+                )}
                 <select
                   aria-label="Debit account"
                   value={form.debitAccountId}
@@ -396,6 +542,71 @@ export function AccountingWorkspace({
                   value={form.narration}
                   onChange={(e) => setForm({ ...form, narration: e.target.value })}
                 />
+                {additionalLines.map((line, index) => (
+                  <div className="accounting-line-row" key={index}>
+                    <select
+                      aria-label={`Additional line ${index + 1} account`}
+                      value={line.accountId}
+                      onChange={(e) =>
+                        setAdditionalLines(
+                          additionalLines.map((item, i) =>
+                            i === index ? { ...item, accountId: e.target.value } : item
+                          )
+                        )
+                      }
+                    >
+                      <option value="">Account</option>
+                      {accounts.map((account) => (
+                        <option key={String(account.id)} value={String(account.id)}>
+                          {String(account.code)} · {String(account.name)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      inputMode="decimal"
+                      placeholder="Debit"
+                      value={line.debit}
+                      onChange={(e) =>
+                        setAdditionalLines(
+                          additionalLines.map((item, i) =>
+                            i === index ? { ...item, debit: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      inputMode="decimal"
+                      placeholder="Credit"
+                      value={line.credit}
+                      onChange={(e) =>
+                        setAdditionalLines(
+                          additionalLines.map((item, i) =>
+                            i === index ? { ...item, credit: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdditionalLines(additionalLines.filter((_, i) => i !== index))
+                      }
+                    >
+                      Remove line
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAdditionalLines([
+                      ...additionalLines,
+                      { accountId: '', debit: '', credit: '', description: '' }
+                    ])
+                  }
+                >
+                  Add accounting line
+                </button>
                 <button type="button" onClick={() => void createVoucher()} disabled={busy}>
                   Submit for approval
                 </button>
@@ -514,10 +725,77 @@ export function AccountingWorkspace({
               and reconciliation differences.
             </p>
           )}
+          {route === 'bank-reconciliation' && (
+            <div className="panel accounting-form">
+              <h3>Match eligible bank transaction</h3>
+              <div className="accounting-form-grid">
+                <select
+                  aria-label="Bank transaction"
+                  value={reconciliationForm.bankTransactionId}
+                  onChange={(e) =>
+                    setReconciliationForm({
+                      ...reconciliationForm,
+                      bankTransactionId: e.target.value
+                    })
+                  }
+                >
+                  <option value="">Select transaction</option>
+                  {rows.map((row) => (
+                    <option key={String(row.id)} value={String(row.id)}>
+                      {display(row, 'transaction_date')} · {display(row, 'reference')} ·{' '}
+                      {display(row, 'debit', 'credit')}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Eligible posted journal"
+                  placeholder="Posted journal ID"
+                  value={reconciliationForm.journalId}
+                  onChange={(e) =>
+                    setReconciliationForm({ ...reconciliationForm, journalId: e.target.value })
+                  }
+                />
+                <input
+                  aria-label="Reconciliation amount"
+                  inputMode="decimal"
+                  placeholder="Amount"
+                  value={reconciliationForm.amount}
+                  onChange={(e) =>
+                    setReconciliationForm({ ...reconciliationForm, amount: e.target.value })
+                  }
+                />
+                <button type="button" onClick={() => void reconcileBankTransaction()}>
+                  Match transaction
+                </button>
+              </div>
+              {reconciliationRows.map((row) => (
+                <div className="accounting-history-row" key={String(row.id)}>
+                  <span>
+                    {display(row, 'transaction_date')} · {display(row, 'journal_number')} ·{' '}
+                    {display(row, 'amount')}
+                  </span>
+                  {display(row, 'status') === 'POSTED' && (
+                    <button
+                      type="button"
+                      onClick={() => void reverseBankReconciliation(String(row.id))}
+                    >
+                      Reverse
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="panel accounting-table-wrap">
             <div className="accounting-toolbar">
               <strong>{route === 'accounting-dashboard' ? 'Trial balance snapshot' : title}</strong>
               <span>{busy ? 'Loading…' : 'Live API data'}</span>
+              <button type="button" onClick={() => window.print()}>
+                Print
+              </button>
+              <button type="button" onClick={exportCsv}>
+                Export CSV
+              </button>
             </div>
             <table className="accounting-table">
               <thead>
@@ -532,6 +810,7 @@ export function AccountingWorkspace({
                   ))}
                   {(route === 'allocations' ||
                     route === 'pending-approvals' ||
+                    route === 'financial-periods' ||
                     Boolean(voucherTypes[route])) && <th>Action</th>}
                 </tr>
               </thead>
@@ -568,6 +847,28 @@ export function AccountingWorkspace({
                             onClick={() => void voucherAction(String(row.id), 'post')}
                           >
                             Post
+                          </button>
+                        </td>
+                      )}
+                      {route === 'financial-periods' && (
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => void _periodAction(String(row.id), 'SOFT_CLOSE')}
+                          >
+                            Soft close
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void _periodAction(String(row.id), 'HARD_CLOSE')}
+                          >
+                            Hard close
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void _periodAction(String(row.id), 'REOPEN')}
+                          >
+                            Reopen
                           </button>
                         </td>
                       )}

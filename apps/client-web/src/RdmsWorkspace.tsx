@@ -1762,11 +1762,43 @@ export function RdmsWorkspace({
                               : 'ORDER'
                     }
                   />
-                ) : ['customer-ledger', 'supplier-ledger', 'banking', 'payments', 'receipts', 'outstanding', 'accounting-dashboard', 'chart-of-accounts', 'general-ledger', 'journal-entries', 'receipt-vouchers', 'payment-vouchers', 'contra-vouchers', 'journal-vouchers', 'expense-vouchers', 'opening-balances', 'pending-approvals', 'receivable-aging', 'payable-aging', 'allocations', 'cash-book', 'bank-book', 'bank-accounts', 'bank-import', 'bank-reconciliation', 'trial-balance', 'profit-loss', 'balance-sheet', 'financial-periods', 'accounting-events'].includes(tab.route) ? (
+                ) : [
+                    'customer-ledger',
+                    'supplier-ledger',
+                    'banking',
+                    'payments',
+                    'receipts',
+                    'outstanding',
+                    'accounting-dashboard',
+                    'chart-of-accounts',
+                    'general-ledger',
+                    'journal-entries',
+                    'receipt-vouchers',
+                    'payment-vouchers',
+                    'contra-vouchers',
+                    'journal-vouchers',
+                    'expense-vouchers',
+                    'opening-balances',
+                    'pending-approvals',
+                    'receivable-aging',
+                    'payable-aging',
+                    'allocations',
+                    'cash-book',
+                    'bank-book',
+                    'bank-accounts',
+                    'bank-import',
+                    'bank-reconciliation',
+                    'trial-balance',
+                    'profit-loss',
+                    'balance-sheet',
+                    'financial-periods',
+                    'accounting-events'
+                  ].includes(tab.route) ? (
                   <AccountingWorkspace
                     api={api}
                     tenantId={tenantId}
                     organizations={orgs}
+                    branches={visibleBranches}
                     route={tab.route}
                     onMessage={onMessage}
                   />

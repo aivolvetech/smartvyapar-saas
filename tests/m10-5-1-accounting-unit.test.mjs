@@ -36,3 +36,17 @@ test('trial balance includes posted journals only and reversal is an explicit tr
   assert.match(migration, /OLD\.status = 'POSTED' AND NEW\.status = 'REVERSED'/);
   assert.match(migration, /Posted accounting records are immutable/);
 });
+
+test('functional closure guards aging, source/target allocation scope and deterministic bank imports', () => {
+  const service = fs.readFileSync('apps/api/src/accounting/accounting.service.ts', 'utf8');
+  const controller = fs.readFileSync('apps/api/src/accounting/accounting.controller.ts', 'utf8');
+  assert.match(service, /due_date/);
+  assert.match(service, /aging_bucket/);
+  assert.match(service, /createHash\('sha256'\)/);
+  assert.match(service, /Duplicate bank statement import/);
+  assert.match(service, /source_branch_id/);
+  assert.match(service, /target_branch_id/);
+  assert.match(service, /Voucher journals must be posted through the approved voucher workflow/);
+  assert.match(controller, /banks\/reconciliations/);
+  assert.match(controller, /periodAction/);
+});

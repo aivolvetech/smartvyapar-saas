@@ -17,6 +17,7 @@ type JournalLineInput = {
   partyId?: string;
   description?: string;
 };
+type AgingQueryRow = Record<string, string | number | null>;
 
 const money = (value: string | number | null | undefined): bigint => {
   try {
@@ -1127,7 +1128,7 @@ export class AccountingService {
     await this.assertBookScope(client, ctx, bookId);
     const cutoff = asOf ? `${asOf} 23:59:59.999` : null;
     const rows = (
-      await client.query<any>(
+      await client.query<AgingQueryRow>(
         `SELECT i.*,j.branch_id,j.entry_date::text AS transaction_date,l.debit::text,l.credit::text,coalesce(sum(a.amount) FILTER (WHERE a.status='POSTED' AND ($5::timestamptz IS NULL OR a.created_at <= $5::timestamptz)),0)::text AS allocated_as_of FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id LEFT JOIN sv_data.accounting_allocation a ON a.tenant_id=i.tenant_id AND (a.target_open_item_id=i.id OR a.source_open_item_id=i.id) WHERE i.tenant_id=$1 AND i.book_id=$2 AND i.party_type=$3 AND (j.branch_id IS NULL OR j.branch_id=ANY($4::uuid[])) AND ($5::date IS NULL OR j.entry_date <= $5::date) GROUP BY i.id,j.branch_id,j.entry_date,l.debit,l.credit ORDER BY j.entry_date DESC`,
         [ctx.tenantId, bookId, partyType, ctx.allowedBranches, cutoff]
       )
@@ -1136,7 +1137,9 @@ export class AccountingService {
     return rows
       .map((item) => {
         const outstanding = money(item.original_amount) - money(item.allocated_as_of);
-        const due = item.due_date ? new Date(item.due_date) : new Date(item.transaction_date);
+        const due = item.due_date
+          ? new Date(item.due_date)
+          : new Date(String(item.transaction_date ?? asOf ?? new Date().toISOString()));
         const days = Math.max(0, Math.floor((asOfDate.getTime() - due.getTime()) / 86400000));
         const aging_bucket =
           days <= 0
