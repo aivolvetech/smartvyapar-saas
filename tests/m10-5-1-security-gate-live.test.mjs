@@ -26,6 +26,30 @@ test('M10.5.1 security gate enforces branch scope and voucher separation of duti
     assert.equal(initialized.response.status, 201);
     const account = (code) => initialized.data.accounts.find((row) => row.code === code).id;
     const periodId = initialized.data.periods.find((row) => row.status === 'OPEN').id;
+    const wrongPaymentDirection = await request('/vouchers', {
+      bookId: initialized.data.book.id,
+      organizationId: f.organization,
+      branchId: f.branch,
+      periodId,
+      voucherType: 'PAYMENT',
+      voucherDate: today,
+      partyType: 'SUPPLIER',
+      partyId: f.supplier,
+      lines: [{ accountId: account('1000'), debit: '10' }, { accountId: account('2000'), credit: '10' }]
+    });
+    assert.equal(wrongPaymentDirection.response.status, 409);
+    const wrongReceiptDirection = await request('/vouchers', {
+      bookId: initialized.data.book.id,
+      organizationId: f.organization,
+      branchId: f.branch,
+      periodId,
+      voucherType: 'RECEIPT',
+      voucherDate: today,
+      partyType: 'CUSTOMER',
+      partyId: f.customer,
+      lines: [{ accountId: account('1100'), debit: '10' }, { accountId: account('1000'), credit: '10' }]
+    });
+    assert.equal(wrongReceiptDirection.response.status, 409);
     const created = await request('/journals', { bookId: initialized.data.book.id, organizationId: f.organization, branchId: branch2, periodId, entryDate: today, lines: [{ accountId: account('4000'), debit: '10' }, { accountId: account('5000'), credit: '10' }] });
     assert.equal(created.response.status, 201);
     const posted = await request(`/journals/${created.data.id}/post`, {}, f.owner);

@@ -736,15 +736,42 @@ export class AccountingService {
         .map((account) => account.control_type)
         .filter((control): control is string => Boolean(control))
     );
+    const controlByAccount = new Map(accounts.map((account) => [account.id, account.control_type]));
+    const hasDirection = (control: string, side: 'debit' | 'credit') =>
+      input.lines.some((line) => {
+        if (controlByAccount.get(line.accountId) !== control) return false;
+        return money(line[side]) > 0n;
+      });
+    const hasCashOrBankDirection = (side: 'debit' | 'credit') =>
+      input.lines.some((line) => {
+        const control = controlByAccount.get(line.accountId);
+        return (control === 'CASH' || control === 'BANK') && money(line[side]) > 0n;
+      });
     const has = (control: string) => controls.has(control);
     if (input.voucherType === 'PAYMENT' && (!has('AP') || (!has('CASH') && !has('BANK'))))
       throw new ConflictException(
         'Payment voucher requires supplier payable and cash or bank control accounts'
       );
+    if (
+      input.voucherType === 'PAYMENT' &&
+      (!hasDirection('AP', 'debit') ||
+        !hasCashOrBankDirection('credit') ||
+        hasDirection('AP', 'credit') ||
+        hasCashOrBankDirection('debit'))
+    )
+      throw new ConflictException('Payment voucher must debit AP and credit Cash or Bank');
     if (input.voucherType === 'RECEIPT' && (!has('AR') || (!has('CASH') && !has('BANK'))))
       throw new ConflictException(
         'Receipt voucher requires customer receivable and cash or bank control accounts'
       );
+    if (
+      input.voucherType === 'RECEIPT' &&
+      (!hasDirection('AR', 'credit') ||
+        !hasCashOrBankDirection('debit') ||
+        hasDirection('AR', 'debit') ||
+        hasCashOrBankDirection('credit'))
+    )
+      throw new ConflictException('Receipt voucher must debit Cash or Bank and credit AR');
     if (
       input.voucherType === 'CONTRA' &&
       [...controls].some((control) => !['CASH', 'BANK'].includes(control))
@@ -1129,7 +1156,7 @@ export class AccountingService {
     const cutoff = asOf ? `${asOf} 23:59:59.999` : null;
     const rows = (
       await client.query<AgingQueryRow>(
-        `SELECT i.*,j.branch_id,j.entry_date::text AS transaction_date,l.debit::text,l.credit::text,coalesce(sum(a.amount) FILTER (WHERE a.status='POSTED' AND ($5::timestamptz IS NULL OR a.created_at <= $5::timestamptz)),0)::text AS allocated_as_of FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id LEFT JOIN sv_data.accounting_allocation a ON a.tenant_id=i.tenant_id AND (a.target_open_item_id=i.id OR a.source_open_item_id=i.id) WHERE i.tenant_id=$1 AND i.book_id=$2 AND i.party_type=$3 AND (j.branch_id IS NULL OR j.branch_id=ANY($4::uuid[])) AND ($5::date IS NULL OR j.entry_date <= $5::date) GROUP BY i.id,j.branch_id,j.entry_date,l.debit,l.credit ORDER BY j.entry_date DESC`,
+        `SELECT i.*,j.branch_id,j.entry_date::text AS transaction_date,l.debit::text,l.credit::text,coalesce(sum(a.amount) FILTER (WHERE a.created_at <= COALESCE($5::timestamptz,now()) AND (a.status='POSTED' OR (a.status='REVERSED' AND a.reversed_at > COALESCE($5::timestamptz,now())))),0)::text AS allocated_as_of FROM sv_data.accounting_open_item i JOIN sv_data.journal_entry_line l ON l.tenant_id=i.tenant_id AND l.id=i.journal_line_id JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id LEFT JOIN sv_data.accounting_allocation a ON a.tenant_id=i.tenant_id AND (a.target_open_item_id=i.id OR a.source_open_item_id=i.id) WHERE i.tenant_id=$1 AND i.book_id=$2 AND i.party_type=$3 AND (j.branch_id IS NULL OR j.branch_id=ANY($4::uuid[])) AND ($5::date IS NULL OR j.entry_date <= $5::date) GROUP BY i.id,j.branch_id,j.entry_date,l.debit,l.credit ORDER BY j.entry_date DESC`,
         [ctx.tenantId, bookId, partyType, ctx.allowedBranches, cutoff]
       )
     ).rows;

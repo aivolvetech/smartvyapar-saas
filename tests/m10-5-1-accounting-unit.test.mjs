@@ -50,3 +50,10 @@ test('functional closure guards aging, source/target allocation scope and determ
   assert.match(controller, /banks\/reconciliations/);
   assert.match(controller, /periodAction/);
 });
+
+test('voucher directions and effective allocation reversals are enforced', () => {
+  const service = fs.readFileSync('apps/api/src/accounting/accounting.service.ts', 'utf8');
+  assert.match(service, /Payment voucher must debit AP and credit Cash or Bank/);
+  assert.match(service, /Receipt voucher must debit Cash or Bank and credit AR/);
+  assert.match(service, /a\.reversed_at > COALESCE\(\$5::timestamptz,now\(\)\)/);
+});

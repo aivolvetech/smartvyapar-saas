@@ -10,6 +10,7 @@ const baseUrl = process.env.CLIENT_URL ?? 'http://127.0.0.1:5173';
 let tenantId = process.env.ACCOUNTING_BROWSER_TENANT_ID;
 let ownerCookie = process.env.ACCOUNTING_BROWSER_OWNER_COOKIE;
 let approverCookie = process.env.ACCOUNTING_BROWSER_APPROVER_COOKIE;
+let organizationId = process.env.ACCOUNTING_BROWSER_ORGANIZATION_ID;
 const artifactDir = path.resolve(process.env.SCREENSHOT_DIR ?? 'docs/evidence/m10-5-1/browser');
 fs.mkdirSync(artifactDir, { recursive: true });
 
@@ -24,6 +25,7 @@ if (!tenantId || !ownerCookie || !approverCookie) {
   );
   const synthetic = await fixture(admin, auth);
   tenantId = synthetic.tenant;
+  organizationId = synthetic.organization;
   ownerCookie = synthetic.owner.cookie;
   approverCookie = synthetic.approver.cookie;
   await admin.query(
@@ -46,6 +48,21 @@ if (!tenantId || !ownerCookie || !approverCookie) {
   );
 }
 console.info(`Accounting browser fixture tenant: ${tenantId}`);
+
+const apiBaseUrl = process.env.API_URL ?? 'http://127.0.0.1:3344/v1';
+async function apiJson(cookieValue, route, method = 'GET', body) {
+  const response = await fetch(`${apiBaseUrl}${route}`, {
+    method,
+    headers: {
+      Cookie: cookieValue,
+      ...(body ? { 'content-type': 'application/json' } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`${method} ${route} failed (${response.status}): ${JSON.stringify(payload)}`);
+  return payload;
+}
 
 const cookie = (value) => {
   const [name, ...rest] = value.split('=');
@@ -95,8 +112,8 @@ try {
     if (!value) throw new Error(`Accounting account ${code} was not available`);
     await page.getByLabel(label).selectOption(value);
   };
-  await accountValue('Debit account', '1000');
-  await accountValue('Credit account', '2000');
+  await accountValue('Debit account', '2000');
+  await accountValue('Credit account', '1010');
   await page.getByPlaceholder('Amount').fill('10.0000');
   await page.getByPlaceholder('Narration').fill('Browser accounting voucher');
   await page.getByRole('button', { name: 'Submit for approval' }).click();
@@ -119,17 +136,71 @@ try {
   if (await approverWorkspace.count()) await approverWorkspace.click();
   await approvalPage.getByText('Pending Approvals', { exact: true }).click();
   await approvalPage.getByRole('button', { name: 'Approve' }).first().click();
+  await approvalPage.getByText('APPROVED', { exact: true }).waitFor();
   await approvalPage.getByRole('button', { name: 'Post' }).first().click();
+  await approvalPage.getByText('POSTED', { exact: true }).waitFor();
+  const initialized = await apiJson(
+    approverCookie,
+    `/tenants/${tenantId}/accounting/initialize`,
+    'POST',
+    { organizationId }
+  );
+  const bookId = initialized.book.id;
+  const bankAccount = initialized.accounts.find((account) => account.code === '1010');
+  if (!bankAccount || bankAccount.control_type !== 'BANK')
+    throw new Error('Synthetic BANK control account was not initialized');
+  const vouchers = await apiJson(
+    approverCookie,
+    `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
+  );
+  const postedVoucher = vouchers.find(
+    (voucher) => voucher.narration === 'Browser accounting voucher' && voucher.status === 'POSTED'
+  );
+  if (!postedVoucher?.journal_id) throw new Error('Posted browser voucher was not returned by the API');
+  const postedJournal = await apiJson(
+    approverCookie,
+    `/tenants/${tenantId}/accounting/journals/${postedVoucher.journal_id}`
+  );
+  const bankLine = postedJournal.lines?.find((line) => line.account_id === bankAccount.id);
+  if (!bankLine || Number(bankLine.credit) !== 10)
+    throw new Error('Posted payment did not credit the BANK ledger by INR 10');
   await approvalPage.screenshot({
     path: path.join(artifactDir, 'voucher-approved-posted-dark.png'),
     fullPage: true
   });
 
+  await approvalPage.getByText('Bank Accounts', { exact: true }).click();
+  await approvalPage.getByLabel('Bank GL account').selectOption(bankAccount.id);
+  await approvalPage.getByPlaceholder('Bank name').fill('Synthetic QA Bank');
+  await approvalPage.getByPlaceholder('Account name').fill('Synthetic Operating Account');
+  await approvalPage.getByPlaceholder('Last 4 digits').fill('4242');
+  await approvalPage.getByRole('button', { name: 'Save bank account' }).click();
+  await approvalPage.getByText('Bank account created.', { exact: true }).waitFor();
+
   await approvalPage.getByText('Bank Statement Import', { exact: true }).click();
   await approvalPage.getByText('Validated CSV import', { exact: false }).waitFor();
+  await approvalPage
+    .locator('textarea')
+    .fill('date,debit,credit,reference,description\n2026-01-01,10,,BROWSER-BANK-1,Payment');
   await approvalPage.getByRole('button', { name: 'Import for review' }).waitFor();
+  await approvalPage.getByRole('button', { name: 'Import for review' }).click();
+  await approvalPage.getByText('Statement imported for review; no journal was created.', { exact: true }).waitFor();
+
   await approvalPage.getByText('Bank Reconciliation', { exact: true }).click();
   await approvalPage.getByText('Match eligible bank transaction', { exact: false }).waitFor();
+  await approvalPage.getByLabel('Bank transaction').selectOption({ index: 1 });
+  await approvalPage.getByLabel('Eligible posted journal').fill(postedVoucher.journal_id);
+  await approvalPage.getByLabel('Reconciliation amount').fill('5');
+  await approvalPage.getByRole('button', { name: 'Match transaction' }).click();
+  await approvalPage.getByText('Bank transaction reconciled.', { exact: true }).waitFor();
+  await approvalPage.getByLabel('Bank transaction').selectOption({ index: 1 });
+  await approvalPage.getByLabel('Eligible posted journal').fill(postedVoucher.journal_id);
+  await approvalPage.getByLabel('Reconciliation amount').fill('5');
+  await approvalPage.getByRole('button', { name: 'Match transaction' }).click();
+  await approvalPage.getByText('Bank transaction reconciled.', { exact: true }).waitFor();
+  approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA reversal'));
+  await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
+  await approvalPage.getByText('Reconciliation reversed.', { exact: true }).waitFor();
   await approvalPage.getByText('Financial Periods', { exact: true }).click();
   await approvalPage.getByRole('button', { name: 'Soft close' }).first().waitFor();
   await approvalPage.getByText('Profit & Loss', { exact: true }).click();
@@ -149,7 +220,7 @@ try {
   await owner.close();
   await approver.close();
   console.info(
-    'Accounting browser acceptance completed: voucher create, separate-user approval/post, bank import/reconciliation screens, period controls, reports, print/export, mobile dark viewport.'
+    'Accounting browser acceptance completed: voucher create, separate-user approval/post, posted BANK ledger assertion, populated import, partial/full reconciliation, reversal, period controls, reports, print/export, mobile dark viewport.'
   );
 } finally {
   await browser.close();
