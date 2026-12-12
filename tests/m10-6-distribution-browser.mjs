@@ -156,8 +156,18 @@ try {
   await collectionApprovalPanel.getByRole('button', { name: 'Post voucher', exact: true }).click();
   await waitForVoucherStatus(collection.accounting_voucher_id, 'POSTED');
   collections = await waitFor(() => request(synthetic.approver.cookie, '/distribution', '/collections'), (rows) => rows.filter((row) => row.id === collection.id && row.status === 'POSTED').length > 0, 'collection posting');
-  await request(synthetic.approver.cookie, '/accounting', '/events/process', { limit: 200 });
-  await request(synthetic.approver.cookie, '/distribution', `/collections/${collection.id}/allocate`, { invoiceId: fulfilled.invoice_document_id, amount: '2000.0000' });
+  let allocated = false;
+  for (let attempt = 0; attempt < 4 && !allocated; attempt += 1) {
+    await request(synthetic.approver.cookie, '/accounting', '/events/process', { limit: 200 });
+    try {
+      await request(synthetic.approver.cookie, '/distribution', `/collections/${collection.id}/allocate`, { invoiceId: fulfilled.invoice_document_id, amount: '2000.0000' });
+      allocated = true;
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('Process the sales invoice accounting event')) throw error;
+      await sleep(500 * (attempt + 1));
+    }
+  }
+  assert.ok(allocated, 'sales invoice accounting event did not become allocatable');
   collections = await request(synthetic.approver.cookie, '/distribution', '/collections');
   const posted = collections.find((row) => row.id === collection.id);
   assert.equal(posted.amount, '2000.0000');

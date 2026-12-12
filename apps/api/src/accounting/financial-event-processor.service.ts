@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { PoolClient, QueryResult } from 'pg';
 import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
@@ -33,7 +33,7 @@ const absolute = (value: bigint): bigint => value < 0n ? -value : value;
 
 @Injectable()
 export class FinancialEventProcessorService {
-  constructor(private readonly accounting: AccountingService) {}
+  constructor(@Inject(AccountingService) private readonly accounting: AccountingService) {}
 
   async processPending(client: PoolClient, ctx: VerifiedTenantContext, limit = 100) {
     const events: QueryResult<SourceEvent> = await client.query<SourceEvent>(

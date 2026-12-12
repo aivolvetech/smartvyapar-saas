@@ -26,7 +26,7 @@ export function DistributionWorkspace({ api, tenantId, route, organizations, bra
       if (!customers.length) setCustomers(((await api.listCustomers(tenantId, { activeOnly: true, limit: 500 })).items as unknown as Row[]));
       if (!products.length) setProducts(((await api.listProducts(tenantId, { activeOnly: true, limit: 500 })).items as unknown as Row[]));
       if (!units.length) setUnits((await api.listUnits(tenantId, true)) as unknown as Row[]);
-      if (!invoices.length && warehouses[0]?.id) setInvoices((await api.listSalesDocuments(tenantId, { kind: 'INVOICE', warehouseId: warehouses[0].id, status: 'POSTED', limit: 500 })).items as unknown as Row[]);
+      if (!invoices.length && warehouses[0]?.id) setInvoices((await api.listSalesDocuments(tenantId, { kind: 'INVOICE', warehouseId: warehouses[0].id, status: 'POSTED', limit: 100 })).items as unknown as Row[]);
     } catch (error) { onMessage(error instanceof Error ? error.message : 'Distribution data could not be loaded.', 'error'); } finally { setBusy(false); }
   }, [api, customers.length, invoices.length, onMessage, products.length, route, tenantId, units.length, warehouses]);
   useEffect(() => { void load(); }, [load]);

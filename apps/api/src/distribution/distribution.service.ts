@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException
 } from '@nestjs/common';
@@ -57,10 +58,10 @@ function money(value: bigint): string {
 @Injectable()
 export class DistributionService {
   constructor(
-    private readonly salesDocs: SalesDocumentService,
-    private readonly salesPosting: SalesPostingService,
-    private readonly accounting: AccountingService,
-    private readonly eventProcessor: FinancialEventProcessorService
+    @Inject(SalesDocumentService) private readonly salesDocs: SalesDocumentService,
+    @Inject(SalesPostingService) private readonly salesPosting: SalesPostingService,
+    @Inject(AccountingService) private readonly accounting: AccountingService,
+    @Inject(FinancialEventProcessorService) private readonly eventProcessor: FinancialEventProcessorService
   ) {}
 
   private requirePermission(ctx: VerifiedTenantContext, permission: string) {

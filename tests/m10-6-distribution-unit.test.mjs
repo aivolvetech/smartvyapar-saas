@@ -80,3 +80,11 @@ test('distribution service delegates posting, reservation, invoice, return and v
   const source = fs.readFileSync(servicePath, 'utf8');
   for (const token of ['salesDocs.prepare', 'salesPosting.reserve', 'salesPosting.derive', 'salesPosting.post', 'accounting.createVoucher', 'accounting.postVoucher', 'accounting.reverseVoucher']) assert.match(source, new RegExp(token.replace('.', '\\.')));
 });
+
+test('distribution source explicitly injects domain services for tsx and CI runtime parity', () => {
+  const distribution = fs.readFileSync(servicePath, 'utf8');
+  const financialEvents = fs.readFileSync('apps/api/src/accounting/financial-event-processor.service.ts', 'utf8');
+  assert.match(distribution, /@Inject\(SalesDocumentService\)/);
+  assert.match(distribution, /@Inject\(FinancialEventProcessorService\)/);
+  assert.match(financialEvents, /@Inject\(AccountingService\)/);
+});
