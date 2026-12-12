@@ -3466,5 +3466,32 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, unknown>>>(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/aging?bookId=${encodeURIComponent(bookId)}&partyType=${partyType}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`
       )
+    ,
+    distributionDashboard: (tenantId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    listDistributionTerritories: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
+    createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`, 'POST', body),
+    listDistributionRoutes: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/routes`),
+    createDistributionRoute: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/routes`, 'POST', body),
+    listDistributionStops: (tenantId: string, routeId?: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/route-stops${routeId ? `?routeId=${encodeURIComponent(routeId)}` : ''}`),
+    addDistributionStop: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/route-stops`, 'POST', body),
+    listDistributionOrders: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`),
+    createDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`, 'POST', body),
+    transitionDistributionOrder: (tenantId: string, orderId: string, action: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/${encodeURIComponent(action)}`, 'POST'),
+    listDistributionCollections: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections`),
+    createDistributionCollection: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections`, 'POST', body),
+    reverseDistributionCollection: (tenantId: string, collectionId: string, reason: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/reverse`, 'POST', { reason })
   };
 }

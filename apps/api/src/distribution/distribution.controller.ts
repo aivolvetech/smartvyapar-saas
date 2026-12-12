@@ -1,0 +1,74 @@
+import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { z } from 'zod';
+import { AuthService } from '../auth/auth.service.js';
+import { extractDeclaredChannel, verifyTenantContext, type VerifiedTenantContext } from '../common/tenant-guard.helper.js';
+import { uuidSchema, validateInput } from '../common/validation.js';
+import { DatabaseService } from '../database/database.service.js';
+import { DistributionService } from './distribution.service.js';
+
+const decimal4 = z.string().trim().regex(/^\d+(\.\d{1,4})?$/, 'Value must be a non-negative decimal with up to 4 places');
+const decimal6 = z.string().trim().regex(/^\d+(\.\d{1,6})?$/, 'Quantity must be a non-negative decimal with up to 6 places');
+const territorySchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160), description: z.string().trim().max(500).optional() });
+const routeSchema = z.object({ territoryId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160), dayOfWeek: z.number().int().min(0).max(6).optional(), assignedUserId: uuidSchema.nullable().optional() });
+const stopSchema = z.object({ routeId: uuidSchema, customerId: uuidSchema, stopSequence: z.number().int().positive(), visitFrequencyDays: z.number().int().min(1).max(365).optional() });
+const lineSchema = z.object({ productId: uuidSchema, uomId: uuidSchema, quantity: decimal6, unitPrice: decimal4, discount: decimal4.optional(), taxRate: decimal4.optional() });
+const orderSchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, warehouseId: uuidSchema, retailerId: uuidSchema, distributorId: uuidSchema.nullable().optional(), routeId: uuidSchema.nullable().optional(), orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), requestedDeliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: z.string().trim().max(500).optional(), lines: z.array(lineSchema).min(1).max(200) });
+const collectionSchema = z.object({ organizationId: uuidSchema, branchId: uuidSchema, retailerId: uuidSchema, distributorId: uuidSchema.nullable().optional(), amount: decimal4, method: z.enum(['CASH','BANK_TRANSFER','UPI_REFERENCE','CHEQUE','OTHER']), reference: z.string().trim().max(160).optional(), collectionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const reasonSchema = z.object({ reason: z.string().trim().min(3).max(300) });
+
+@ApiTags('Distribution Management')
+@ApiBearerAuth()
+@Controller('v1/tenants/:tenantId/distribution')
+export class DistributionController {
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(DistributionService) private readonly service: DistributionService
+  ) {}
+
+  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }) {
+    const t = validateInput(uuidSchema, tenantId); const identity = await this.auth.verifyRequest(req);
+    return this.db.withTenant(identity.id, t, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, t, {
+        category: 'COMMERCIAL_MODULE', featureCode: 'distribution_management', moduleCode: 'distribution_management', requireModuleImplemented: true,
+        requiredPermission: permission, write, admin: false, declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: scope?.organizationId ?? null, targetBranchId: scope?.branchId ?? null, targetWarehouseId: scope?.warehouseId ?? null
+      });
+      return work(client, ctx);
+    });
+  }
+
+  @Get('dashboard') dashboard(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.report.read', false, (c, x) => this.service.dashboard(c, x)); }
+  @Get('territories') territories(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listTerritories(c, x)); }
+  @Post('territories') createTerritory(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(territorySchema, body); return this.run(req, tenantId, 'distribution.territory.manage', true, (c, x) => this.service.createTerritory(c, x, data), data);
+  }
+  @Get('routes') routes(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listRoutes(c, x)); }
+  @Post('routes') createRoute(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(routeSchema, body); return this.run(req, tenantId, 'distribution.route.manage', true, (c, x) => this.service.createRoute(c, x, data));
+  }
+  @Get('route-stops') stops(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('routeId') routeId?: string) {
+    const id = routeId ? validateInput(uuidSchema, routeId) : undefined; return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listStops(c, x, id));
+  }
+  @Post('route-stops') addStop(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(stopSchema, body); return this.run(req, tenantId, 'distribution.route.manage', true, (c, x) => this.service.addStop(c, x, data));
+  }
+  @Get('orders') orders(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listOrders(c, x)); }
+  @Post('orders') createOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(orderSchema, body); return this.run(req, tenantId, 'distribution.order.create', true, (c, x) => this.service.createOrder(c, x, data), data);
+  }
+  @Post('orders/:id/:action') transitionOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Param('action') action: string) {
+    const id = validateInput(uuidSchema, rawId); const a = validateInput(z.enum(['SUBMIT','APPROVE','DISPATCH','FULFILL','CANCEL']), action);
+    const permission = a === 'APPROVE' ? 'distribution.order.approve' : a === 'DISPATCH' || a === 'FULFILL' ? 'distribution.order.dispatch' : 'distribution.order.create';
+    return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionOrder(c, x, id, a));
+  }
+  @Get('collections') collections(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listCollections(c, x)); }
+  @Post('collections') createCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(collectionSchema, body); return this.run(req, tenantId, 'distribution.collection.create', true, (c, x) => this.service.createCollection(c, x, data), data);
+  }
+  @Post('collections/:id/reverse') reverseCollection(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const id = validateInput(uuidSchema, rawId); const data = validateInput(reasonSchema, body); return this.run(req, tenantId, 'distribution.collection.reverse', true, (c, x) => this.service.reverseCollection(c, x, id, data.reason));
+  }
+}

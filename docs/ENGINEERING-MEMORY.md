@@ -66,3 +66,7 @@
 ### M10.5.1 UI note
 
 Accounting UI routes must continue to call centralized accounting APIs. Never calculate or mutate financial balances in React; bank imports remain review-only until server reconciliation. Preserve tenant, organization, branch, MFA, separation-of-duties and period controls.
+
+### M10.6 Distribution Management note
+
+Distribution tables and APIs are orchestration records over the existing customer, sales, inventory and accounting domains. Use exact BigInt decimal parsing (quantity scale 6, money scale 4), enforce tenant/organization/branch/warehouse scope in the backend, and keep forced RLS and immutable post/reversal guards. Capturing a secondary order or collection must never fabricate stock or financial postings; fulfillment must invoke the authoritative sales/inventory workflow. Live bank-provider connectivity and statutory distribution compliance are outside this milestone.

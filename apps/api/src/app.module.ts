@@ -43,6 +43,8 @@ import { WorkspaceService } from './workspace/workspace.service.js';
 import { AccountingController } from './accounting/accounting.controller.js';
 import { AccountingService } from './accounting/accounting.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
+import { DistributionController } from './distribution/distribution.controller.js';
+import { DistributionService } from './distribution/distribution.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -74,6 +76,7 @@ export const APP_ENV = 'APP_ENV';
     PurchaseController,
     SalesController,
     AccountingController,
+    DistributionController,
     WorkspaceController
   ],
   providers: [
@@ -114,6 +117,7 @@ export const APP_ENV = 'APP_ENV';
     PurchasePostingService,
     AccountingService,
     FinancialEventProcessorService,
+    DistributionService,
     WorkspaceService
   ]
 })

@@ -76,6 +76,10 @@ const STARTER_APPS: Array<{
       { id: 'n_sup', kind: 'STANDARD', route: 'suppliers', label: 'Suppliers' },
       { id: 'n_st', kind: 'STANDARD', route: 'stock-transfers', label: 'Stock Transfers' },
       { id: 'n_wm', kind: 'STANDARD', route: 'warehouse-management', label: 'Warehouses' },
+      { id: 'n_dt', kind: 'STANDARD', route: 'distribution-territories', label: 'Territories' },
+      { id: 'n_dr', kind: 'STANDARD', route: 'distribution-routes', label: 'Routes & Beats' },
+      { id: 'n_do', kind: 'STANDARD', route: 'distribution-orders', label: 'Secondary Orders' },
+      { id: 'n_dc', kind: 'STANDARD', route: 'distribution-collections', label: 'Collections' },
       { id: 'n_app', kind: 'APPROVALS', route: 'approvals', label: 'My Approvals & Tasks' }
     ]
   },
