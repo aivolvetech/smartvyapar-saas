@@ -395,8 +395,8 @@ export class AccountingService {
       throw new ConflictException(
         'Voucher journals must be posted through the approved voucher workflow'
       );
-    if (current.rows[0].status !== 'APPROVED')
-      throw new ConflictException('Only approved journals can be posted');
+    if (!['DRAFT', 'APPROVED'].includes(current.rows[0].status))
+      throw new ConflictException('Only draft or approved journals can be posted');
     const period = await client.query<{ status: string }>(
       'SELECT status FROM sv_data.accounting_period WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
       [ctx.tenantId, current.rows[0].period_id]
