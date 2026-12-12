@@ -82,7 +82,12 @@ try {
   await page.getByPlaceholder('Amount').fill('10.0000');
   await page.getByPlaceholder('Narration').fill('Browser accounting voucher');
   await page.getByRole('button', { name: 'Submit for approval' }).click();
-  await page.getByText('Voucher submitted for approval.', { exact: true }).waitFor();
+  await Promise.race([
+    page.getByText('Voucher submitted for approval.', { exact: true }).waitFor(),
+    page.getByRole('alert').waitFor().then(async () => {
+      throw new Error(`Voucher submission failed: ${await page.getByRole('alert').innerText()}`);
+    })
+  ]);
   await page.screenshot({ path: path.join(artifactDir, 'voucher-created.png'), fullPage: true });
 
   const approver = await browser.newContext({
