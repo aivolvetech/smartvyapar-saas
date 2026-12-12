@@ -26,6 +26,24 @@ if (!tenantId || !ownerCookie || !approverCookie) {
   tenantId = synthetic.tenant;
   ownerCookie = synthetic.owner.cookie;
   approverCookie = synthetic.approver.cookie;
+  await admin.query(
+    `UPDATE sv_control.membership
+     SET grants = grants || $1::text[]
+     WHERE tenant_id=$2 AND user_id=ANY($3::uuid[])`,
+    [
+      [
+        'accounting.voucher.create',
+        'accounting.journal.approve',
+        'accounting.voucher.post',
+        'accounting.bank.read',
+        'accounting.bank.import',
+        'accounting.bank.reconcile',
+        'accounting.period.manage'
+      ],
+      synthetic.tenant,
+      [synthetic.owner.id, synthetic.approver.id]
+    ]
+  );
 }
 console.info(`Accounting browser fixture tenant: ${tenantId}`);
 
