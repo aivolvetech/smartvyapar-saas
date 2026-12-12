@@ -81,7 +81,12 @@ try {
   const page = await owner.newPage();
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   const workspace = page.locator('.workspace-picker-list button').first();
-  if (await workspace.count()) await workspace.click();
+  if (await workspace.count()) {
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/context') && response.ok()),
+      workspace.click()
+    ]);
+  }
   await page.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
   const initializeButton = page.getByRole('button', { name: /Initialize book|Reload book/ });
   await page.waitForFunction(() =>
@@ -153,7 +158,12 @@ try {
   const approvalPage = await approver.newPage();
   await approvalPage.goto(baseUrl, { waitUntil: 'networkidle' });
   const approverWorkspace = approvalPage.locator('.workspace-picker-list button').first();
-  if (await approverWorkspace.count()) await approverWorkspace.click();
+  if (await approverWorkspace.count()) {
+    await Promise.all([
+      approvalPage.waitForResponse((response) => response.url().includes('/context') && response.ok()),
+      approverWorkspace.click()
+    ]);
+  }
   await approvalPage.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
   await approvalPage.getByRole('heading', { name: 'Accounting Dashboard', exact: true }).waitFor();
   await approvalPage.getByText('Pending Approvals', { exact: true }).click();
