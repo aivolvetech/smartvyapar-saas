@@ -122,9 +122,9 @@ try {
   );
   if (!supplierValue) throw new Error('Synthetic supplier was not available to the voucher form');
   await page.getByLabel('Search customer or supplier').fill(supplierValue);
-  const accountValue = async (label, code) => {
-    const value = await page
-      .getByLabel(label)
+  const accountValue = async (label, code, targetPage = page) => {
+    const value = await targetPage
+      .locator(`select[aria-label="${label}"]:visible`)
       .locator('option')
       .evaluateAll(
         (options, desiredCode) =>
@@ -134,7 +134,7 @@ try {
         code
       );
     if (!value) throw new Error(`Accounting account ${code} was not available`);
-    await page.getByLabel(label).selectOption(value);
+    await targetPage.locator(`select[aria-label="${label}"]:visible`).selectOption(value);
   };
   await accountValue('Debit account', '2000');
   await accountValue('Credit account', '1010');
@@ -167,6 +167,7 @@ try {
   // the browser can exercise real payment/receipt allocations and reversals.
   let seededPayableId;
   let seededReceivableId;
+  let seededCustomerCreditId;
   if (admin && syntheticFixture) {
     const account = (code) => ownerBook.accounts.find((row) => row.code === code)?.id;
     const inventoryAccount = account('1200');
@@ -214,13 +215,22 @@ try {
       creditAccount: revenueAccount,
       narration: 'Browser QA customer invoice'
     });
+    const customerCreditJournal = await seedJournal({
+      partyType: 'CUSTOMER',
+      partyId: syntheticFixture.customer,
+      debitAccount: revenueAccount,
+      creditAccount: receivableAccount,
+      narration: 'Browser QA customer credit note'
+    });
     seededPayableId = randomUUID();
     seededReceivableId = randomUUID();
+    seededCustomerCreditId = randomUUID();
     await admin.query(
       `INSERT INTO sv_data.accounting_open_item
        (id,tenant_id,book_id,organization_id,party_type,party_id,journal_line_id,document_type,document_id,original_amount,due_date)
        VALUES($1,$2,$3,$4,'SUPPLIER',$5,$6,'BROWSER_QA_INVOICE',$7,100,current_date),
-             ($8,$2,$3,$4,'CUSTOMER',$9,$10,'BROWSER_QA_INVOICE',$11,100,current_date)`,
+             ($8,$2,$3,$4,'CUSTOMER',$9,$10,'BROWSER_QA_INVOICE',$11,100,current_date),
+             ($12,$2,$3,$4,'CUSTOMER',$9,$13,'BROWSER_QA_CREDIT',$14,100,current_date)`,
       [
         seededPayableId,
         tenantId,
@@ -232,6 +242,9 @@ try {
         seededReceivableId,
         syntheticFixture.customer,
         receivableJournal.debitLine,
+        randomUUID(),
+        seededCustomerCreditId,
+        customerCreditJournal.creditLine,
         randomUUID()
       ]
     );
@@ -312,7 +325,7 @@ try {
   if (!bankLine || Number(bankLine.credit) !== 10)
     throw new Error('Posted payment did not credit the BANK ledger by INR 10');
 
-  if (seededPayableId && seededReceivableId) {
+  if (seededPayableId && seededReceivableId && seededCustomerCreditId) {
     const openItems = await apiJson(
       approverCookie,
       `/tenants/${tenantId}/accounting/open-items?bookId=${bookId}`
@@ -326,22 +339,22 @@ try {
     await approvalPage.getByRole('button', { name: 'Allocate' }).click();
     await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
     approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA payment allocation reversal'));
-    await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
+    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
     await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
 
     await openModule(page, 'Receipt Vouchers');
-    await page.getByLabel('Accounting period').selectOption({ index: 1 });
-    await page.getByLabel('Party type').selectOption('CUSTOMER');
+    await page.locator('select[aria-label="Accounting period"]:visible').selectOption({ index: 1 });
+    await page.locator('select[aria-label="Party type"]:visible').selectOption('CUSTOMER');
     const customerValue = await page.locator('#accounting-parties option').evaluateAll((options) =>
       options.find((option) => option.textContent?.toLowerCase().includes('customer'))?.getAttribute('value')
     );
     if (!customerValue) throw new Error('Synthetic customer was not available to the receipt form');
-    await page.getByLabel('Search customer or supplier').fill(customerValue);
+    await page.locator('input[aria-label="Search customer or supplier"]:visible').fill(customerValue);
     await accountValue('Debit account', '1010');
     await accountValue('Credit account', '1100');
-    await page.getByPlaceholder('Amount').fill('20.0000');
-    await page.getByPlaceholder('Narration').fill('Browser customer receipt');
-    await page.getByRole('button', { name: 'Submit for approval' }).click();
+    await page.locator('input[placeholder="Amount"]:visible').fill('20.0000');
+    await page.locator('input[placeholder="Narration"]:visible').fill('Browser customer receipt');
+    await page.locator('button:visible').filter({ hasText: 'Submit for approval' }).click();
     await page.getByText('Voucher submitted for approval.', { exact: true }).waitFor();
     const receiptVouchers = await apiJson(
       ownerCookie,
@@ -351,8 +364,13 @@ try {
       (voucher) => voucher.narration === 'Browser customer receipt' && voucher.status === 'PENDING_APPROVAL'
     );
     if (!browserReceipt?.id) throw new Error('Pending browser receipt was not returned by the API');
-    await openModule(approvalPage, 'Pending Approvals');
-    const receiptRow = approvalPage.locator('table:visible tbody tr').first();
+    // Load the receipt voucher register directly so the newly-created receipt
+    // is fetched from the API before its separate-user approval/post actions.
+    await openModule(approvalPage, 'Receipt Vouchers');
+    const receiptRow = approvalPage
+      .locator('table:visible tbody tr')
+      .filter({ hasText: 'RECEIPT' })
+      .first();
     await receiptRow.getByRole('button', { name: 'Approve' }).click();
     for (let attempt = 0; attempt < 20; attempt++) {
       const current = await apiJson(
@@ -362,6 +380,13 @@ try {
       if (current.find((voucher) => voucher.id === browserReceipt.id)?.status === 'APPROVED') break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+    const approvedReceipt = await apiJson(
+      approverCookie,
+      `/tenants/${tenantId}/accounting/vouchers?bookId=${bookId}`
+    );
+    const approvedReceiptStatus = approvedReceipt.find((voucher) => voucher.id === browserReceipt.id);
+    if (approvedReceiptStatus?.status !== 'APPROVED')
+      throw new Error(`Browser receipt approval did not complete (status=${approvedReceiptStatus?.status ?? 'missing'})`);
     await receiptRow.getByRole('button', { name: 'Post' }).click();
     let postedReceipt;
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -373,7 +398,8 @@ try {
       if (postedReceipt?.status === 'POSTED') break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    if (postedReceipt?.status !== 'POSTED') throw new Error('Browser receipt did not post');
+    if (postedReceipt?.status !== 'POSTED')
+      throw new Error(`Browser receipt did not post (status=${postedReceipt?.status ?? 'missing'})`);
     const receiptOpenItems = await apiJson(
       approverCookie,
       `/tenants/${tenantId}/accounting/open-items?bookId=${bookId}`
@@ -385,11 +411,20 @@ try {
     await openModule(approvalPage, 'Payment & Credit Allocations');
     await approvalPage.getByPlaceholder('Source open item ID').fill(receiptItem.id);
     await approvalPage.getByPlaceholder('Target open item ID').fill(seededReceivableId);
-    await approvalPage.getByPlaceholder('Amount').fill('20');
+    await approvalPage.locator('input[placeholder="Amount"]').first().fill('20');
     await approvalPage.getByRole('button', { name: 'Allocate' }).click();
     await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
     approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA receipt allocation reversal'));
-    await approvalPage.getByRole('button', { name: 'Reverse' }).first().click();
+    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
+    await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
+
+    await approvalPage.getByPlaceholder('Source open item ID').fill(seededCustomerCreditId);
+    await approvalPage.getByPlaceholder('Target open item ID').fill(seededReceivableId);
+    await approvalPage.locator('input[placeholder="Amount"]').first().fill('10.0000');
+    await approvalPage.getByRole('button', { name: 'Allocate' }).click();
+    await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
+    approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA customer credit allocation reversal'));
+    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
     await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
   }
   await approvalPage.screenshot({
