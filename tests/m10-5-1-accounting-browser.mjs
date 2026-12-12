@@ -1,18 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import pg from 'pg';
 import { chromium } from 'playwright';
+import { parseEnv } from '../apps/api/dist/config/env.js';
+import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
+import { fixture } from './helpers/sales-fixture.mjs';
 
 const baseUrl = process.env.CLIENT_URL ?? 'http://127.0.0.1:5173';
-const tenantId = process.env.ACCOUNTING_BROWSER_TENANT_ID;
-const ownerCookie = process.env.ACCOUNTING_BROWSER_OWNER_COOKIE;
-const approverCookie = process.env.ACCOUNTING_BROWSER_APPROVER_COOKIE;
+let tenantId = process.env.ACCOUNTING_BROWSER_TENANT_ID;
+let ownerCookie = process.env.ACCOUNTING_BROWSER_OWNER_COOKIE;
+let approverCookie = process.env.ACCOUNTING_BROWSER_APPROVER_COOKIE;
 const artifactDir = path.resolve(process.env.SCREENSHOT_DIR ?? 'docs/evidence/m10-5-1/browser');
-if (!tenantId || !ownerCookie || !approverCookie) {
-  throw new Error(
-    'Accounting browser acceptance requires ACCOUNTING_BROWSER_TENANT_ID, ACCOUNTING_BROWSER_OWNER_COOKIE and ACCOUNTING_BROWSER_APPROVER_COOKIE; refusing to skip authenticated workflows.'
-  );
-}
 fs.mkdirSync(artifactDir, { recursive: true });
+
+// CI creates disposable owner/approver identities when no external cookies are
+// supplied. This keeps browser acceptance synthetic and isolated from secrets.
+let admin;
+let auth;
+if (!tenantId || !ownerCookie || !approverCookie) {
+  admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
+  auth = createBetterAuthInstance(
+    parseEnv({ ...process.env, BETTER_AUTH_URL: 'http://127.0.0.1:3344' })
+  );
+  const synthetic = await fixture(admin, auth);
+  tenantId = synthetic.tenant;
+  ownerCookie = synthetic.owner.cookie;
+  approverCookie = synthetic.approver.cookie;
+}
+console.info(`Accounting browser fixture tenant: ${tenantId}`);
 
 const cookie = (value) => {
   const [name, ...rest] = value.split('=');
@@ -91,4 +106,5 @@ try {
   );
 } finally {
   await browser.close();
+  await Promise.allSettled([admin?.end(), auth?.pool?.end()]);
 }
