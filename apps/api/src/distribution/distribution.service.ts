@@ -84,12 +84,15 @@ export class DistributionService {
 
   async listRoutes(client: PoolClient, ctx: VerifiedTenantContext) {
     const params: unknown[] = [ctx.tenantId];
-    const branch = ctx.role === 'OWNER' || ctx.role === 'ADMIN' || !ctx.allowedBranches.length ? '' : 'AND t.branch_id=ANY($2::uuid[])';
-    if (branch) params.push(ctx.allowedBranches);
+    const clauses = ['r.tenant_id=$1', 'r.active=true'];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`t.organization_id=ANY($${params.length}::uuid[])`); }
+      if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`t.branch_id=ANY($${params.length}::uuid[])`); }
+    }
     return (await client.query(
       `SELECT r.*,t.code territory_code,t.name territory_name,t.organization_id,t.branch_id
        FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON(t.tenant_id=r.tenant_id AND t.id=r.territory_id)
-       WHERE r.tenant_id=$1 AND r.active=true ${branch} ORDER BY t.name,r.name`, params
+       WHERE ${clauses.join(' AND ')} ORDER BY t.name,r.name`, params
     )).rows;
   }
 
@@ -108,7 +111,10 @@ export class DistributionService {
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['s.tenant_id=$1', 's.active=true'];
     if (routeId) { params.push(routeId); clauses.push(`s.route_id=$${params.length}`); }
-    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`t.branch_id=ANY($${params.length}::uuid[])`); }
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`t.organization_id=ANY($${params.length}::uuid[])`); }
+      if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`t.branch_id=ANY($${params.length}::uuid[])`); }
+    }
     return (await client.query(
       `SELECT s.*,r.code route_code,r.name route_name,c.customer_code,c.name customer_name,c.customer_type
        FROM sv_data.distribution_route_stop s JOIN sv_data.distribution_route r ON(r.tenant_id=s.tenant_id AND r.id=s.route_id)
@@ -122,8 +128,10 @@ export class DistributionService {
     const route = (await client.query('SELECT t.organization_id,t.branch_id FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON(t.tenant_id=r.tenant_id AND t.id=r.territory_id) WHERE r.tenant_id=$1 AND r.id=$2 AND r.active=true', [ctx.tenantId, data.routeId])).rows[0];
     if (!route) throw new NotFoundException('Route not found');
     this.assertOrgBranch(ctx, route.organization_id, route.branch_id);
-    const customer = (await client.query('SELECT customer_type,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.customerId])).rows[0];
+    const customer = (await client.query('SELECT customer_type,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.customerId])).rows[0];
     if (!customer || customer.archived || customer.customer_type !== 'RETAILER') throw new BadRequestException('Route stops require an active RETAILER customer');
+    if ((customer.organization_id && customer.organization_id !== route.organization_id) || (customer.branch_id && customer.branch_id !== route.branch_id))
+      throw new BadRequestException('Retailer is outside the route organization or branch');
     return (await client.query(
       `INSERT INTO sv_data.distribution_route_stop(tenant_id,route_id,customer_id,stop_sequence,visit_frequency_days) VALUES($1,$2,$3,$4,$5) RETURNING *`,
       [ctx.tenantId, data.routeId, data.customerId, data.stopSequence, data.visitFrequencyDays ?? 7]
@@ -134,6 +142,7 @@ export class DistributionService {
     const params: unknown[] = [ctx.tenantId];
     const clauses = ['o.tenant_id=$1'];
     if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`o.organization_id=ANY($${params.length}::uuid[])`); }
       if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`o.branch_id=ANY($${params.length}::uuid[])`); }
       if (ctx.allowedWarehouses.length) { params.push(ctx.allowedWarehouses); clauses.push(`o.warehouse_id=ANY($${params.length}::uuid[])`); }
     }
@@ -150,11 +159,15 @@ export class DistributionService {
     organizationId: string; branchId: string; warehouseId: string; retailerId: string; distributorId?: string | null; routeId?: string | null; orderDate?: string; requestedDeliveryDate?: string | null; notes?: string; lines: Array<{ productId: string; uomId: string; quantity: string; unitPrice: string; discount?: string; taxRate?: string }>;
   }) {
     this.assertOrgBranch(ctx, data.organizationId, data.branchId); this.assertWarehouse(ctx, data.warehouseId);
-    const retailer = (await client.query('SELECT customer_type,parent_distributor_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.retailerId])).rows[0];
+    const retailer = (await client.query('SELECT customer_type,parent_distributor_id,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.retailerId])).rows[0];
     if (!retailer || retailer.archived || retailer.customer_type !== 'RETAILER') throw new BadRequestException('Distribution orders require an active RETAILER customer');
+    if ((retailer.organization_id && retailer.organization_id !== data.organizationId) || (retailer.branch_id && retailer.branch_id !== data.branchId))
+      throw new BadRequestException('Retailer is outside the order organization or branch');
     if (data.distributorId) {
-      const distributor = (await client.query('SELECT customer_type,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.distributorId])).rows[0];
+      const distributor = (await client.query('SELECT customer_type,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.distributorId])).rows[0];
       if (!distributor || distributor.archived || distributor.customer_type !== 'DISTRIBUTOR') throw new BadRequestException('Distributor must be an active DISTRIBUTOR customer');
+      if ((distributor.organization_id && distributor.organization_id !== data.organizationId) || (distributor.branch_id && distributor.branch_id !== data.branchId))
+        throw new BadRequestException('Distributor is outside the order organization or branch');
       if (retailer.parent_distributor_id && retailer.parent_distributor_id !== data.distributorId) throw new BadRequestException('Retailer is assigned to a different distributor');
     }
     if (data.routeId) {
@@ -201,17 +214,25 @@ export class DistributionService {
   }
 
   async listCollections(client: PoolClient, ctx: VerifiedTenantContext) {
-    const params: unknown[] = [ctx.tenantId]; const clause = ctx.role === 'OWNER' || ctx.role === 'ADMIN' || !ctx.allowedBranches.length ? '' : 'AND branch_id=ANY($2::uuid[])'; if (clause) params.push(ctx.allowedBranches);
-    return (await client.query(`SELECT * FROM sv_data.distribution_collection WHERE tenant_id=$1 ${clause} ORDER BY collection_date DESC,created_at DESC LIMIT 500`, params)).rows;
+    const params: unknown[] = [ctx.tenantId]; const clauses = ['tenant_id=$1'];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`organization_id=ANY($${params.length}::uuid[])`); }
+      if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`branch_id=ANY($${params.length}::uuid[])`); }
+    }
+    return (await client.query(`SELECT * FROM sv_data.distribution_collection WHERE ${clauses.join(' AND ')} ORDER BY collection_date DESC,created_at DESC LIMIT 500`, params)).rows;
   }
 
   async createCollection(client: PoolClient, ctx: VerifiedTenantContext, data: { organizationId: string; branchId: string; retailerId: string; distributorId?: string | null; amount: string; method: string; reference?: string; collectionDate?: string }) {
     this.assertOrgBranch(ctx, data.organizationId, data.branchId); const amount = scaled(data.amount, 4); if (amount <= 0n) throw new BadRequestException('Collection amount must be positive');
-    const retailer = (await client.query('SELECT customer_type,parent_distributor_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.retailerId])).rows[0];
+    const retailer = (await client.query('SELECT customer_type,parent_distributor_id,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.retailerId])).rows[0];
     if (!retailer || retailer.archived || retailer.customer_type !== 'RETAILER') throw new BadRequestException('Collections require an active RETAILER customer');
+    if ((retailer.organization_id && retailer.organization_id !== data.organizationId) || (retailer.branch_id && retailer.branch_id !== data.branchId))
+      throw new BadRequestException('Retailer is outside the collection organization or branch');
     if (data.distributorId) {
-      const distributor = (await client.query('SELECT customer_type,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.distributorId])).rows[0];
+      const distributor = (await client.query('SELECT customer_type,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.distributorId])).rows[0];
       if (!distributor || distributor.archived || distributor.customer_type !== 'DISTRIBUTOR') throw new BadRequestException('Distributor must be an active DISTRIBUTOR customer');
+      if ((distributor.organization_id && distributor.organization_id !== data.organizationId) || (distributor.branch_id && distributor.branch_id !== data.branchId))
+        throw new BadRequestException('Distributor is outside the collection organization or branch');
       if (retailer.parent_distributor_id && retailer.parent_distributor_id !== data.distributorId) throw new BadRequestException('Retailer is assigned to a different distributor');
     }
     return (await client.query(
@@ -228,11 +249,16 @@ export class DistributionService {
   }
 
   async dashboard(client: PoolClient, ctx: VerifiedTenantContext) {
-    const params: unknown[] = [ctx.tenantId]; const branch = ctx.role === 'OWNER' || ctx.role === 'ADMIN' || !ctx.allowedBranches.length ? '' : 'AND branch_id=ANY($2::uuid[])'; if (branch) params.push(ctx.allowedBranches);
+    const params: unknown[] = [ctx.tenantId]; const clauses = ['tenant_id=$1'];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      if (ctx.allowedOrganizations.length) { params.push(ctx.allowedOrganizations); clauses.push(`organization_id=ANY($${params.length}::uuid[])`); }
+      if (ctx.allowedBranches.length) { params.push(ctx.allowedBranches); clauses.push(`branch_id=ANY($${params.length}::uuid[])`); }
+    }
+    const scope = clauses.join(' AND ');
     const [orders, collections, routes] = await Promise.all([
-      client.query(`SELECT status,count(*)::int count,coalesce(sum(total),0)::text total FROM sv_data.distribution_order WHERE tenant_id=$1 ${branch} GROUP BY status ORDER BY status`, params),
-      client.query(`SELECT status,count(*)::int count,coalesce(sum(amount),0)::text total FROM sv_data.distribution_collection WHERE tenant_id=$1 ${branch} GROUP BY status ORDER BY status`, params),
-      client.query('SELECT count(*)::int count FROM sv_data.distribution_route WHERE tenant_id=$1 AND active=true', [ctx.tenantId])
+      client.query(`SELECT status,count(*)::int count,coalesce(sum(total),0)::text total FROM sv_data.distribution_order WHERE ${scope} GROUP BY status ORDER BY status`, params),
+      client.query(`SELECT status,count(*)::int count,coalesce(sum(amount),0)::text total FROM sv_data.distribution_collection WHERE ${scope} GROUP BY status ORDER BY status`, params),
+      client.query(`SELECT count(*)::int count FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id WHERE r.tenant_id=$1 AND r.active=true ${ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedOrganizations.length ? `AND t.organization_id=ANY($2::uuid[])` : ''} ${ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length ? `AND t.branch_id=ANY($${ctx.allowedOrganizations.length ? 3 : 2}::uuid[])` : ''}`, [ctx.tenantId, ...(ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedOrganizations.length ? [ctx.allowedOrganizations] : []), ...(ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length ? [ctx.allowedBranches] : [])])
     ]);
     return { orders: orders.rows, collections: collections.rows, activeRoutes: routes.rows[0]?.count ?? 0, decimalScale: 4 };
   }

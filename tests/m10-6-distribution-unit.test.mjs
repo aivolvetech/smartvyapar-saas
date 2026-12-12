@@ -34,6 +34,9 @@ test('distribution service uses exact decimal arithmetic and validates business 
   assert.match(source, /assertWarehouse/);
   assert.match(source, /RETAILER/);
   assert.match(source, /DISPATCH_READY/);
+  assert.match(source, /allowedOrganizations/);
+  assert.match(source, /Retailer is outside the order organization or branch/);
+  assert.match(source, /Distributor is outside the collection organization or branch/);
 });
 
 test('distribution controller requires centralized authorization for every operation', () => {
