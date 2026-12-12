@@ -72,6 +72,8 @@ try {
   await approver.addCookies([cookie(approverCookie)]);
   const approvalPage = await approver.newPage();
   await approvalPage.goto(baseUrl, { waitUntil: 'networkidle' });
+  const approverWorkspace = approvalPage.locator('.workspace-picker-list button').first();
+  if (await approverWorkspace.count()) await approverWorkspace.click();
   await approvalPage.getByText('Pending Approvals', { exact: true }).click();
   await approvalPage.getByRole('button', { name: 'Approve' }).first().click();
   await approvalPage.getByRole('button', { name: 'Post' }).first().click();
