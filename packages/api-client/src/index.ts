@@ -3305,6 +3305,8 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/ledgers/supplier?bookId=${encodeURIComponent(bookId)}&partyId=${encodeURIComponent(partyId)}`),
     accountingBankAccounts: (tenantId: string, bookId: string) =>
       request<Array<Record<string, string>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/banks?bookId=${encodeURIComponent(bookId)}`)
+    ,createAccountingBankAccount: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/banks`, 'POST', body)
     ,listAccountingVouchers: (tenantId: string, bookId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/accounting/vouchers?bookId=${encodeURIComponent(bookId)}`)
     ,getAccountingVoucher: (tenantId: string, voucherId: string) =>
