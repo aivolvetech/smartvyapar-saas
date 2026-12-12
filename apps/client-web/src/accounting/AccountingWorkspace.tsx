@@ -149,6 +149,13 @@ export function AccountingWorkspace({
       setBusy(false);
     }
   }
+  useEffect(() => {
+    // Each browser workspace tab mounts its own accounting panel. Ensure a
+    // functional route can load the tenant book without requiring a dashboard
+    // visit first; initializeAccounting is idempotent on the secured API.
+    if (route !== 'accounting-dashboard' && organizationId && !book) void initialize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organizationId, book, route]);
   async function load() {
     if (!book) return;
     setBusy(true);

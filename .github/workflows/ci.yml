@@ -89,7 +89,7 @@ jobs:
         run: npm run build
       - name: Start API and web applications
         run: |
-          PORT=3344 node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" scripts/dev-all.mjs > "$RUNNER_TEMP/accounting-browser.log" 2>&1 &
+          PORT=3344 BETTER_AUTH_URL=http://127.0.0.1:3344 node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" scripts/dev-all.mjs > "$RUNNER_TEMP/accounting-browser.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/accounting-browser.pid"
       - name: Wait for browser targets
         run: |
