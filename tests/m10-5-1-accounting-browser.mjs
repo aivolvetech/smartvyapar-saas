@@ -339,7 +339,12 @@ try {
     await approvalPage.getByRole('button', { name: 'Allocate' }).click();
     await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
     approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA payment allocation reversal'));
-    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
+    await approvalPage
+      .locator('table:visible tbody tr')
+      .filter({ hasNotText: 'REVERSED' })
+      .first()
+      .getByRole('button', { name: 'Reverse' })
+      .click();
     await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
 
     await openModule(page, 'Receipt Vouchers');
@@ -415,7 +420,12 @@ try {
     await approvalPage.getByRole('button', { name: 'Allocate' }).click();
     await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
     approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA receipt allocation reversal'));
-    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
+    await approvalPage
+      .locator('table:visible tbody tr')
+      .filter({ hasNotText: 'REVERSED' })
+      .first()
+      .getByRole('button', { name: 'Reverse' })
+      .click();
     await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
 
     await approvalPage.getByPlaceholder('Source open item ID').fill(seededCustomerCreditId);
@@ -424,7 +434,12 @@ try {
     await approvalPage.getByRole('button', { name: 'Allocate' }).click();
     await approvalPage.getByText('Allocation created.', { exact: true }).waitFor();
     approvalPage.once('dialog', (dialog) => dialog.accept('Browser QA customer credit allocation reversal'));
-    await approvalPage.getByRole('button', { name: 'Reverse' }).last().click();
+    await approvalPage
+      .locator('table:visible tbody tr')
+      .filter({ hasNotText: 'REVERSED' })
+      .first()
+      .getByRole('button', { name: 'Reverse' })
+      .click();
     await approvalPage.getByText('Allocation reversed.', { exact: true }).waitFor();
   }
   await approvalPage.screenshot({
