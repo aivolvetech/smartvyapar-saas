@@ -154,9 +154,6 @@ jobs:
           CLIENT_URL: http://127.0.0.1:5173
           API_URL: http://127.0.0.1:3344/v1
           SCREENSHOT_DIR: ${{ runner.temp }}/m10-6-distribution-browser-evidence
-          DISTRIBUTION_BROWSER_TENANT_ID: ${{ secrets.DISTRIBUTION_BROWSER_TENANT_ID }}
-          DISTRIBUTION_BROWSER_OWNER_COOKIE: ${{ secrets.DISTRIBUTION_BROWSER_OWNER_COOKIE }}
-          DISTRIBUTION_BROWSER_APPROVER_COOKIE: ${{ secrets.DISTRIBUTION_BROWSER_APPROVER_COOKIE }}
       - name: Upload sanitized browser evidence and reports
         if: always()
         uses: actions/upload-artifact@v4

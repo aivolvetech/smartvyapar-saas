@@ -24,7 +24,7 @@ let uomId = process.env.DISTRIBUTION_BROWSER_UOM_ID;
 let admin;
 let synthetic;
 
-if (!tenantId || !ownerCookie || !approverCookie) {
+if (!tenantId || !ownerCookie || !approverCookie || !organizationId || !branchId || !warehouseId || !customerId || !productId || !uomId) {
   admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
   const auth = createBetterAuthInstance(parseEnv({ ...process.env, BETTER_AUTH_URL: 'http://127.0.0.1:3344' }));
   synthetic = await fixture(admin, auth);
