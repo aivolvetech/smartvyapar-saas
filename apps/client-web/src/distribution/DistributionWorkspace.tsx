@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
 
@@ -14,7 +14,7 @@ export function DistributionWorkspace({ api, tenantId, route, organizations, bra
   const [order, setOrder] = useState({ organizationId: organizations[0]?.id ?? '', branchId: branches[0]?.id ?? '', warehouseId: warehouses[0]?.id ?? '', retailerId: '', distributorId: '', routeId: '', productId: '', uomId: '', quantity: '1', unitPrice: '0.0000', taxRate: '0.0000' });
   const [collection, setCollection] = useState({ organizationId: organizations[0]?.id ?? '', branchId: branches[0]?.id ?? '', retailerId: '', distributorId: '', amount: '', method: 'CASH' });
   const title = ({ 'distribution-dashboard': 'Distribution Dashboard', 'distribution-territories': 'Territories', 'distribution-routes': 'Routes & Beats', 'distribution-stops': 'Retailer Route Stops', 'distribution-orders': 'Secondary Sales Orders', 'distribution-collections': 'Collections' } as Record<Route, string>)[route];
-  const load = async () => {
+  const load = useCallback(async () => {
     setBusy(true);
     try {
       if (route === 'distribution-dashboard') setDashboard(await api.distributionDashboard(tenantId));
@@ -26,8 +26,8 @@ export function DistributionWorkspace({ api, tenantId, route, organizations, bra
       if (!customers.length) setCustomers(((await api.listCustomers(tenantId, { activeOnly: true, limit: 500 })).items as unknown as Row[]));
       if (!products.length) setProducts(((await api.listProducts(tenantId, { activeOnly: true, limit: 500 })).items as unknown as Row[]));
     } catch (error) { onMessage(error instanceof Error ? error.message : 'Distribution data could not be loaded.', 'error'); } finally { setBusy(false); }
-  };
-  useEffect(() => { void load(); }, [route, tenantId]);
+  }, [api, customers.length, onMessage, products.length, route, tenantId]);
+  useEffect(() => { void load(); }, [load]);
   const retailers = useMemo(() => customers.filter((c) => c.customer_type === 'RETAILER'), [customers]);
   const distributors = useMemo(() => customers.filter((c) => c.customer_type === 'DISTRIBUTOR'), [customers]);
   const create = async (work: () => Promise<unknown>, message: string) => { try { await work(); onMessage(message, 'success'); await load(); } catch (error) { onMessage(error instanceof Error ? error.message : 'Distribution action failed.', 'error'); } };
