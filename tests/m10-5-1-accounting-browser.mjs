@@ -64,9 +64,16 @@ try {
   if (!supplierValue) throw new Error('Synthetic supplier was not available to the voucher form');
   await page.getByLabel('Search customer or supplier').fill(supplierValue);
   const accountValue = async (label, code) => {
-    const value = await page.getByLabel(label).locator('option').evaluateAll((options) =>
-      options.find((option) => option.textContent?.trim().startsWith(code))?.getAttribute('value')
-    );
+    const value = await page
+      .getByLabel(label)
+      .locator('option')
+      .evaluateAll(
+        (options, desiredCode) =>
+          options
+            .find((option) => option.textContent?.trim().startsWith(String(desiredCode)))
+            ?.getAttribute('value'),
+        code
+      );
     if (!value) throw new Error(`Accounting account ${code} was not available`);
     await page.getByLabel(label).selectOption(value);
   };
