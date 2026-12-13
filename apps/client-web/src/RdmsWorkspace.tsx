@@ -35,6 +35,7 @@ import {
   type UniversalSearchTarget
 } from './workspace/UniversalSearchModal.js';
 import { AccountingWorkspace } from './accounting/AccountingWorkspace.js';
+import { DistributionWorkspace } from './distribution/DistributionWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -68,6 +69,12 @@ type StandardRoute =
   | 'stock-adjustments'
   | 'stock-transfers'
   | 'warehouse-management'
+  | 'distribution-dashboard'
+  | 'distribution-territories'
+  | 'distribution-routes'
+  | 'distribution-stops'
+  | 'distribution-orders'
+  | 'distribution-collections'
   | 'customer-ledger'
   | 'supplier-ledger'
   | 'banking'
@@ -226,6 +233,17 @@ const NAVIGATION: NavGroup[] = [
     ]
   },
   {
+    label: 'Distribution Management',
+    items: [
+      { route: 'distribution-dashboard', label: 'Distribution Dashboard' },
+      { route: 'distribution-territories', label: 'Territories' },
+      { route: 'distribution-routes', label: 'Routes & Beats' },
+      { route: 'distribution-stops', label: 'Retailer Route Stops' },
+      { route: 'distribution-orders', label: 'Secondary Sales Orders' },
+      { route: 'distribution-collections', label: 'Collections' }
+    ]
+  },
+  {
     label: 'Administration',
     items: [{ route: 'administration', label: 'Client Setup & Security' }]
   },
@@ -334,6 +352,12 @@ const DETAIL: Partial<Record<StandardRoute, { title: string; description: string
     title: 'Warehouse Management',
     description: 'Create and control warehouse access by branch and role.'
   },
+  'distribution-dashboard': { title: 'Distribution Dashboard', description: 'Territory coverage, secondary orders, route activity and collections.' },
+  'distribution-territories': { title: 'Distribution Territories', description: 'Maintain organization and branch-scoped distributor territories.' },
+  'distribution-routes': { title: 'Routes & Beats', description: 'Plan recurring distributor routes and field beats.' },
+  'distribution-stops': { title: 'Retailer Route Stops', description: 'Assign authorized retailer customers to route stops.' },
+  'distribution-orders': { title: 'Secondary Sales Orders', description: 'Capture retailer orders with exact quantity, pricing and GST totals.' },
+  'distribution-collections': { title: 'Collections', description: 'Record and reverse distributor or retailer collection references with audit reasons.' },
   'customer-ledger': {
     title: 'Customer Ledger',
     description: 'Customer transactions, receipts and running balance.'
@@ -1535,7 +1559,13 @@ export function RdmsWorkspace({
                   'stock-ledger',
                   'stock-adjustments',
                   'stock-transfers',
-                  'warehouse-management'
+                  'warehouse-management',
+                  'distribution-dashboard',
+                  'distribution-territories',
+                  'distribution-routes',
+                  'distribution-stops',
+                  'distribution-orders',
+                  'distribution-collections'
                 ].includes(route) && (
                   <button type="button" disabled className="primary">
                     Create {meta.title.replace(/s$/, '')}
@@ -1761,6 +1791,17 @@ export function RdmsWorkspace({
                               ? 'DEBIT_NOTE'
                               : 'ORDER'
                     }
+                  />
+                ) : tab.route.startsWith('distribution-') ? (
+                  <DistributionWorkspace
+                    key={tab.id}
+                    api={api}
+                    tenantId={tenantId}
+                    route={tab.route as 'distribution-dashboard' | 'distribution-territories' | 'distribution-routes' | 'distribution-stops' | 'distribution-orders' | 'distribution-collections'}
+                    organizations={orgs}
+                    branches={visibleBranches}
+                    warehouses={visibleWarehouses}
+                    onMessage={onMessage}
                   />
                 ) : [
                     'customer-ledger',

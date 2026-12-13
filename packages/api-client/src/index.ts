@@ -3466,5 +3466,60 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, unknown>>>(
         `/tenants/${encodeURIComponent(tenantId)}/accounting/reports/aging?bookId=${encodeURIComponent(bookId)}&partyType=${partyType}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`
       )
+    ,
+    distributionDashboard: (tenantId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    listDistributionTerritories: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
+    createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`, 'POST', body),
+    listDistributionRoutes: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/routes`),
+    createDistributionRoute: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/routes`, 'POST', body),
+    listDistributionStops: (tenantId: string, routeId?: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/route-stops${routeId ? `?routeId=${encodeURIComponent(routeId)}` : ''}`),
+    addDistributionStop: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/route-stops`, 'POST', body),
+    listDistributionOrders: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`),
+    createDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`, 'POST', body),
+    transitionDistributionOrder: (tenantId: string, orderId: string, action: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/${encodeURIComponent(action)}`, 'POST'),
+    returnDistributionOrder: (tenantId: string, orderId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/return`, 'POST', body),
+    completeDistributionReturn: (tenantId: string, orderId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/return/complete`, 'POST'),
+    listDistributionCollections: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections`),
+    createDistributionCollection: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/collections`, 'POST', body),
+    reverseDistributionCollection: (tenantId: string, collectionId: string, reason: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/reverse`,
+        'POST',
+        { reason }
+      ),
+    approveDistributionCollection: (tenantId: string, collectionId: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/approve`,
+        'POST'
+      ),
+    postDistributionCollection: (tenantId: string, collectionId: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/post`,
+        'POST'
+      ),
+    allocateDistributionCollection: (
+      tenantId: string,
+      collectionId: string,
+      body: { invoiceId: string; amount: string }
+    ) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/allocate`,
+        'POST',
+        body
+      )
   };
 }

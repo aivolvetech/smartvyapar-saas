@@ -58,3 +58,4 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 
 See `M10.4-IMPLEMENTATION-REPORT.md` for executed tests and remaining limitations.
 | Desktop accounting workspaces | SaaS M10.5.1 | Shared Accounting navigation now covers vouchers, ledgers, allocations, cash/bank books and reports; live bank-provider connectivity remains out of scope. |
+| Desktop distributor secondary sales | SaaS M10.6 | Distribution orders resolve authoritative pricing/tax/UOM, reserve and fulfil through Sales/Inventory, create invoices, and link Accounting collections/returns; advanced route optimization, schemes, claims and statutory/provider integrations remain out of scope. |
