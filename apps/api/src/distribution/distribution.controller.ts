@@ -24,6 +24,11 @@ const hierarchyNodeSchema = z.strictObject({ organizationId: uuidSchema, branchI
 const hierarchyAssignmentSchema = z.strictObject({ parentNodeId: uuidSchema.nullish(), territoryId: uuidSchema.nullish(), warehouseId: uuidSchema.nullish(), effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), reason: z.string().trim().min(3).max(500) });
 const hierarchyStatusSchema = z.strictObject({ status: z.enum(['ACTIVE','SUSPENDED']), reason: z.string().trim().min(3).max(500) });
 const hierarchyProductSchema = z.strictObject({ productId: uuidSchema, effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish() });
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const salesForceSchema = z.strictObject({ territoryId: uuidSchema, userId: uuidSchema, assignmentRole: z.enum(['REPRESENTATIVE','SUPERVISOR']), effectiveFrom: dateSchema, effectiveTo: dateSchema.nullish(), reason: z.string().trim().min(3).max(500) });
+const beatPlanSchema = z.strictObject({ routeId: uuidSchema, representativeUserId: uuidSchema, visitDate: dateSchema, notes: z.string().trim().max(500).optional() });
+const visitTransitionSchema = z.strictObject({ action: z.enum(['CHECK_IN','COMPLETE','MISS','RESCHEDULE']), productive: z.boolean().optional(), orderId: uuidSchema.nullish(), collectionId: uuidSchema.nullish(), remarks: z.string().trim().min(3).max(500), rescheduledDate: dateSchema.optional() });
+const visitReviewSchema = z.strictObject({ notes: z.string().trim().min(3).max(500) });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -101,6 +106,34 @@ export class DistributionController {
   @Post('hierarchy/nodes/:id/products') authorizeHierarchyProduct(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
     const id = validateInput(uuidSchema, rawId); const input = validateInput(hierarchyProductSchema, raw);
     return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.authorizeHierarchyProduct(c, x, id, input));
+  }
+  @Get('sales-force/assignments') salesForceAssignments(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('territoryId') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(req, tenantId, 'distribution.visit.read', false, (c, x) => this.service.salesForceAssignments(c, x, id));
+  }
+  @Post('sales-force/assignments') assignSalesForce(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(salesForceSchema, raw);
+    return this.run(req, tenantId, 'distribution.salesforce.manage', true, (c, x) => this.service.assignSalesForce(c, x, input));
+  }
+  @Get('beat-plans') beatPlans(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('from') rawFrom: string, @Query('to') rawTo: string) {
+    const from = validateInput(dateSchema, rawFrom); const to = validateInput(dateSchema, rawTo);
+    return this.run(req, tenantId, 'distribution.visit.read', false, (c, x) => this.service.beatPlans(c, x, from, to));
+  }
+  @Post('beat-plans') createBeatPlan(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(beatPlanSchema, raw);
+    return this.run(req, tenantId, 'distribution.visit.manage', true, (c, x) => this.service.createBeatPlan(c, x, input));
+  }
+  @Get('beat-plans/:id/visits') outletVisits(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(req, tenantId, 'distribution.visit.read', false, (c, x) => this.service.outletVisits(c, x, id));
+  }
+  @Post('outlet-visits/:id/transition') transitionOutletVisit(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(visitTransitionSchema, raw);
+    return this.run(req, tenantId, 'distribution.visit.manage', true, (c, x) => this.service.transitionOutletVisit(c, x, id, input));
+  }
+  @Post('outlet-visits/:id/review') reviewOutletVisit(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(visitReviewSchema, raw);
+    return this.run(req, tenantId, 'distribution.visit.review', true, (c, x) => this.service.reviewOutletVisit(c, x, id, input.notes));
   }
   @Get('territories') territories(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listTerritories(c, x)); }
   @Post('territories') createTerritory(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {

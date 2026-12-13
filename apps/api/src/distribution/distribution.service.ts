@@ -247,6 +247,150 @@ export class DistributionService {
     }
   }
 
+  async salesForceAssignments(client: PoolClient, ctx: VerifiedTenantContext, territoryId: string) {
+    const territory = (await client.query<{ organization_id: string; branch_id: string }>('SELECT organization_id,branch_id FROM sv_data.distribution_territory WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, territoryId])).rows[0];
+    if (!territory) throw new NotFoundException('Territory not found');
+    this.assertOrgBranch(ctx, territory.organization_id, territory.branch_id);
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      const assigned = (await client.query('SELECT 1 FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 AND user_id=$3 AND assignment_role=\'SUPERVISOR\' AND effective_from<=current_date AND (effective_to IS NULL OR effective_to>=current_date)', [ctx.tenantId, territoryId, ctx.userId])).rowCount;
+      if (!assigned) throw new ForbiddenException('Territory assignment denied');
+    }
+    return (await client.query('SELECT * FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 ORDER BY effective_from DESC LIMIT 500', [ctx.tenantId, territoryId])).rows;
+  }
+
+  async assignSalesForce(client: PoolClient, ctx: VerifiedTenantContext, input: { territoryId: string; userId: string; assignmentRole: 'REPRESENTATIVE' | 'SUPERVISOR'; effectiveFrom: string; effectiveTo?: string | null; reason: string }) {
+    const territory = (await client.query<{ organization_id: string; branch_id: string }>('SELECT organization_id,branch_id FROM sv_data.distribution_territory WHERE tenant_id=$1 AND id=$2 AND active', [ctx.tenantId, input.territoryId])).rows[0];
+    if (!territory) throw new NotFoundException('Active territory not found');
+    this.assertOrgBranch(ctx, territory.organization_id, territory.branch_id);
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') {
+      const supervisor = (await client.query('SELECT 1 FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 AND user_id=$3 AND assignment_role=\'SUPERVISOR\' AND effective_from<=current_date AND (effective_to IS NULL OR effective_to>=current_date)', [ctx.tenantId, input.territoryId, ctx.userId])).rowCount;
+      if (!supervisor) throw new ForbiddenException('Territory supervisor assignment required');
+    }
+    const member = (await client.query('SELECT 1 FROM sv_control.membership m JOIN sv_data.user_branch_assignment b ON b.tenant_id=m.tenant_id AND b.user_id=m.user_id AND b.branch_id=$3 AND b.active WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.active', [ctx.tenantId, input.userId, territory.branch_id])).rowCount;
+    if (!member) throw new BadRequestException('Sales force user needs active tenant and branch assignment');
+    try {
+      return (await client.query(
+        `INSERT INTO sv_data.distribution_sales_force_assignment(tenant_id,territory_id,user_id,assignment_role,effective_from,effective_to,reason,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [ctx.tenantId, input.territoryId, input.userId, input.assignmentRole, input.effectiveFrom, input.effectiveTo ?? null, input.reason.trim(), ctx.userId]
+      )).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Sales force assignment already exists on this date');
+      throw error;
+    }
+  }
+
+  private async scopedBeatPlan(client: PoolClient, ctx: VerifiedTenantContext, planId: string) {
+    const plan = (await client.query<{ id: string; representative_user_id: string; visit_date: string; status: string; territory_id: string; organization_id: string; branch_id: string; route_id: string }>(
+      `SELECT p.id,p.representative_user_id,p.visit_date::text,p.status,r.territory_id,r.id route_id,t.organization_id,t.branch_id
+       FROM sv_data.distribution_beat_plan p JOIN sv_data.distribution_route r ON r.tenant_id=p.tenant_id AND r.id=p.route_id
+       JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id
+       WHERE p.tenant_id=$1 AND p.id=$2`, [ctx.tenantId, planId]
+    )).rows[0];
+    if (!plan) throw new NotFoundException('Beat plan not found');
+    this.assertOrgBranch(ctx, plan.organization_id, plan.branch_id);
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.userId !== plan.representative_user_id) {
+      const supervisor = (await client.query('SELECT 1 FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 AND user_id=$3 AND assignment_role=\'SUPERVISOR\' AND effective_from<=$4::date AND (effective_to IS NULL OR effective_to>=$4::date)', [ctx.tenantId, plan.territory_id, ctx.userId, plan.visit_date])).rowCount;
+      if (!supervisor) throw new ForbiddenException('Beat plan assignment denied');
+    }
+    return plan;
+  }
+
+  async createBeatPlan(client: PoolClient, ctx: VerifiedTenantContext, input: { routeId: string; representativeUserId: string; visitDate: string; notes?: string }) {
+    const route = (await client.query<{ territory_id: string; organization_id: string; branch_id: string }>(
+      `SELECT r.territory_id,t.organization_id,t.branch_id FROM sv_data.distribution_route r JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id
+       WHERE r.tenant_id=$1 AND r.id=$2 AND r.active AND t.active`, [ctx.tenantId, input.routeId]
+    )).rows[0];
+    if (!route) throw new NotFoundException('Active route not found');
+    this.assertOrgBranch(ctx, route.organization_id, route.branch_id);
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.userId !== input.representativeUserId) {
+      const supervisor = (await client.query('SELECT 1 FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 AND user_id=$3 AND assignment_role=\'SUPERVISOR\' AND effective_from<=$4::date AND (effective_to IS NULL OR effective_to>=$4::date)', [ctx.tenantId, route.territory_id, ctx.userId, input.visitDate])).rowCount;
+      if (!supervisor) throw new ForbiddenException('Territory supervisor assignment required');
+    }
+    const rep = (await client.query('SELECT 1 FROM sv_data.distribution_sales_force_assignment WHERE tenant_id=$1 AND territory_id=$2 AND user_id=$3 AND assignment_role=\'REPRESENTATIVE\' AND effective_from<=$4::date AND (effective_to IS NULL OR effective_to>=$4::date)', [ctx.tenantId, route.territory_id, input.representativeUserId, input.visitDate])).rowCount;
+    if (!rep) throw new BadRequestException('Representative is not assigned to this territory on the visit date');
+    const activeRepresentative = (await client.query('SELECT 1 FROM sv_control.membership m JOIN sv_data.user_branch_assignment b ON b.tenant_id=m.tenant_id AND b.user_id=m.user_id AND b.branch_id=$3 AND b.active WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.active', [ctx.tenantId, input.representativeUserId, route.branch_id])).rowCount;
+    if (!activeRepresentative) throw new BadRequestException('Representative needs active tenant and branch assignment');
+    const stops = (await client.query<{ id: string; stop_sequence: number }>('SELECT id,stop_sequence FROM sv_data.distribution_route_stop WHERE tenant_id=$1 AND route_id=$2 AND active ORDER BY stop_sequence', [ctx.tenantId, input.routeId])).rows;
+    if (!stops.length) throw new BadRequestException('Route needs active outlet stops');
+    try {
+      const plan = (await client.query(`INSERT INTO sv_data.distribution_beat_plan(tenant_id,route_id,representative_user_id,visit_date,notes,created_by)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING *`, [ctx.tenantId, input.routeId, input.representativeUserId, input.visitDate, input.notes ?? '', ctx.userId])).rows[0];
+      for (const stop of stops) {
+        const visit = (await client.query(`INSERT INTO sv_data.distribution_outlet_visit(tenant_id,plan_id,stop_id,visit_sequence) VALUES($1,$2,$3,$4) RETURNING id`, [ctx.tenantId, plan.id, stop.id, stop.stop_sequence])).rows[0];
+        await client.query(`INSERT INTO sv_data.distribution_visit_history(tenant_id,visit_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,NULL,'SCHEDULED','Beat plan scheduled',$3)`, [ctx.tenantId, visit.id, ctx.userId]);
+      }
+      return plan;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Beat plan already exists for this route and date');
+      throw error;
+    }
+  }
+
+  async beatPlans(client: PoolClient, ctx: VerifiedTenantContext, from: string, to: string) {
+    if (this.emptyBranchScope(ctx)) return [];
+    return (await client.query(`SELECT p.*,r.code route_code,t.name territory_name,t.organization_id,t.branch_id,
+      (SELECT count(*)::int FROM sv_data.distribution_outlet_visit v WHERE v.tenant_id=p.tenant_id AND v.plan_id=p.id) stop_count
+      FROM sv_data.distribution_beat_plan p JOIN sv_data.distribution_route r ON r.tenant_id=p.tenant_id AND r.id=p.route_id
+      JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id
+      WHERE p.tenant_id=$1 AND p.visit_date BETWEEN $2::date AND $3::date
+      AND ($4::boolean OR (t.organization_id=ANY($5::uuid[]) AND t.branch_id=ANY($6::uuid[])))
+      AND ($4::boolean OR p.representative_user_id=$7 OR EXISTS (SELECT 1 FROM sv_data.distribution_sales_force_assignment a
+        WHERE a.tenant_id=p.tenant_id AND a.territory_id=r.territory_id AND a.user_id=$7 AND a.assignment_role='SUPERVISOR'
+        AND a.effective_from<=p.visit_date AND (a.effective_to IS NULL OR a.effective_to>=p.visit_date)))
+      ORDER BY p.visit_date DESC,r.code LIMIT 500`, [ctx.tenantId, from, to, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedOrganizations, ctx.allowedBranches, ctx.userId])).rows;
+  }
+
+  async outletVisits(client: PoolClient, ctx: VerifiedTenantContext, planId: string) {
+    await this.scopedBeatPlan(client, ctx, planId);
+    return (await client.query(`SELECT v.*,s.customer_id,c.name outlet_name FROM sv_data.distribution_outlet_visit v
+      JOIN sv_data.distribution_route_stop s ON s.tenant_id=v.tenant_id AND s.id=v.stop_id
+      JOIN sv_data.customer c ON c.tenant_id=s.tenant_id AND c.id=s.customer_id
+      WHERE v.tenant_id=$1 AND v.plan_id=$2 ORDER BY v.visit_sequence`, [ctx.tenantId, planId])).rows;
+  }
+
+  async transitionOutletVisit(client: PoolClient, ctx: VerifiedTenantContext, visitId: string, input: { action: 'CHECK_IN' | 'COMPLETE' | 'MISS' | 'RESCHEDULE'; productive?: boolean; orderId?: string | null; collectionId?: string | null; remarks: string; rescheduledDate?: string }) {
+    const visit = (await client.query<{ plan_id: string; status: string; stop_id: string; customer_id: string; checked_in_at: Date | null }>(`SELECT v.plan_id,v.status,v.stop_id,s.customer_id,v.checked_in_at FROM sv_data.distribution_outlet_visit v
+      JOIN sv_data.distribution_route_stop s ON s.tenant_id=v.tenant_id AND s.id=v.stop_id WHERE v.tenant_id=$1 AND v.id=$2 FOR UPDATE OF v`, [ctx.tenantId, visitId])).rows[0];
+    if (!visit) throw new NotFoundException('Outlet visit not found');
+    const plan = await this.scopedBeatPlan(client, ctx, visit.plan_id);
+    if (plan.status !== 'PLANNED') throw new ConflictException('Beat plan is cancelled');
+    if (ctx.userId !== plan.representative_user_id) throw new ForbiddenException('Only the assigned representative may perform an outlet visit');
+    if (input.action === 'CHECK_IN' && (visit.status !== 'SCHEDULED' || plan.visit_date !== new Date().toISOString().slice(0, 10))) throw new ConflictException('Visit must be scheduled for today');
+    if (input.action === 'COMPLETE' && visit.status !== 'CHECKED_IN') throw new ConflictException('Visit must be checked in first');
+    if ((input.action === 'MISS' || input.action === 'RESCHEDULE') && visit.status !== 'SCHEDULED') throw new ConflictException('Only scheduled visits can be missed or rescheduled');
+    if (input.action === 'MISS' && plan.visit_date > new Date().toISOString().slice(0, 10)) throw new ConflictException('Future visits cannot be marked missed');
+    if (input.action === 'RESCHEDULE' && (!input.rescheduledDate || input.rescheduledDate <= plan.visit_date)) throw new BadRequestException('Rescheduled date must follow the original visit date');
+    if (input.action === 'COMPLETE' && input.productive && !input.orderId && !input.collectionId) throw new BadRequestException('Productive visit requires an actual order or collection');
+    if (input.orderId) {
+      const linked = (await client.query('SELECT 1 FROM sv_data.distribution_order WHERE tenant_id=$1 AND id=$2 AND retailer_id=$3 AND branch_id=$4 AND status<>\'CANCELLED\'', [ctx.tenantId, input.orderId, visit.customer_id, plan.branch_id])).rowCount;
+      if (!linked) throw new BadRequestException('Order reference is not an eligible outlet transaction');
+    }
+    if (input.collectionId) {
+      const linked = (await client.query('SELECT 1 FROM sv_data.distribution_collection WHERE tenant_id=$1 AND id=$2 AND retailer_id=$3 AND branch_id=$4 AND status<>\'REVERSED\'', [ctx.tenantId, input.collectionId, visit.customer_id, plan.branch_id])).rowCount;
+      if (!linked) throw new BadRequestException('Collection reference is not an eligible outlet transaction');
+    }
+    const status = input.action === 'CHECK_IN' ? 'CHECKED_IN' : input.action === 'COMPLETE' ? (input.productive ? 'PRODUCTIVE' : 'NONPRODUCTIVE') : input.action === 'MISS' ? 'MISSED' : 'RESCHEDULED';
+    const updated = (await client.query(`UPDATE sv_data.distribution_outlet_visit SET status=$3,
+      checked_in_at=CASE WHEN $3='CHECKED_IN' THEN now() ELSE checked_in_at END,
+      checked_out_at=CASE WHEN $3 IN ('PRODUCTIVE','NONPRODUCTIVE') THEN now() ELSE checked_out_at END,
+      order_id=$4,collection_id=$5,remarks=$6,rescheduled_date=$7,updated_at=now()
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, visitId, status, input.orderId ?? null, input.collectionId ?? null, input.remarks.trim(), input.rescheduledDate ?? null])).rows[0];
+    await client.query('INSERT INTO sv_data.distribution_visit_history(tenant_id,visit_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6)', [ctx.tenantId, visitId, visit.status, status, input.remarks.trim(), ctx.userId]);
+    return updated;
+  }
+
+  async reviewOutletVisit(client: PoolClient, ctx: VerifiedTenantContext, visitId: string, notes: string) {
+    const visit = (await client.query<{ plan_id: string; status: string; reviewed_by: string | null }>('SELECT plan_id,status,reviewed_by FROM sv_data.distribution_outlet_visit WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, visitId])).rows[0];
+    if (!visit) throw new NotFoundException('Outlet visit not found');
+    const plan = await this.scopedBeatPlan(client, ctx, visit.plan_id);
+    if (ctx.userId === plan.representative_user_id) throw new ForbiddenException('Representative cannot review own visit');
+    if (!['PRODUCTIVE','NONPRODUCTIVE','MISSED','RESCHEDULED'].includes(visit.status) || visit.reviewed_by) throw new ConflictException('Visit is not eligible for review');
+    const updated = (await client.query('UPDATE sv_data.distribution_outlet_visit SET reviewed_by=$3,reviewed_at=now(),review_notes=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *', [ctx.tenantId, visitId, ctx.userId, notes.trim()])).rows[0];
+    await client.query('INSERT INTO sv_data.distribution_visit_history(tenant_id,visit_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$3,$4,$5)', [ctx.tenantId, visitId, visit.status, `Supervisor review: ${notes.trim()}`, ctx.userId]);
+    return updated;
+  }
+
   async listTerritories(client: PoolClient, ctx: VerifiedTenantContext) {
     if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId];
