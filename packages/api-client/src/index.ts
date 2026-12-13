@@ -3469,6 +3469,22 @@ export function createApiClient(config: ApiClientConfig) {
     ,
     distributionDashboard: (tenantId: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    listDistributionHierarchyLevels: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/levels?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionHierarchyLevel: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/levels`, 'POST', body),
+    listDistributionHierarchyNodes: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionHierarchyNode: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes`, 'POST', body),
+    listDistributionHierarchyAssignments: (tenantId: string, nodeId: string) =>
+      request<Array<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/assignments`),
+    assignDistributionHierarchyNode: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/assignments`, 'POST', body),
+    setDistributionHierarchyStatus: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/status`, 'POST', body),
+    authorizeDistributionHierarchyProduct: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/products`, 'POST', body),
     listDistributionTerritories: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
     createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>

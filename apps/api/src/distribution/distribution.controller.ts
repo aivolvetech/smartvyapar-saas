@@ -19,6 +19,11 @@ const collectionSchema = z.object({ organizationId: uuidSchema, branchId: uuidSc
 const returnSchema = z.object({ documentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), idempotencyKey: z.string().trim().min(8).max(96), reason: z.string().trim().min(3).max(300), lines: z.array(z.object({ sourceLineId: uuidSchema, quantity: decimal6, locationId: uuidSchema.optional(), batchId: uuidSchema.optional() })).min(1).max(200) });
 const allocationSchema = z.object({ invoiceId: uuidSchema, amount: decimal4 });
 const reasonSchema = z.object({ reason: z.string().trim().min(3).max(300) });
+const hierarchyLevelSchema = z.strictObject({ organizationId: uuidSchema, code: z.enum(['COMPANY','CF_AGENT','SUPER_STOCKIST','DISTRIBUTOR','SUB_DISTRIBUTOR','WHOLESALER','RETAILER','OUTLET']), position: z.number().int().min(1).max(8), active: z.boolean().default(true) });
+const hierarchyNodeSchema = z.strictObject({ organizationId: uuidSchema, branchId: uuidSchema, levelId: uuidSchema, customerId: uuidSchema.nullish(), code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(200), effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish() });
+const hierarchyAssignmentSchema = z.strictObject({ parentNodeId: uuidSchema.nullish(), territoryId: uuidSchema.nullish(), warehouseId: uuidSchema.nullish(), effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), reason: z.string().trim().min(3).max(500) });
+const hierarchyStatusSchema = z.strictObject({ status: z.enum(['ACTIVE','SUSPENDED']), reason: z.string().trim().min(3).max(500) });
+const hierarchyProductSchema = z.strictObject({ productId: uuidSchema, effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), effectiveTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish() });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -65,6 +70,38 @@ export class DistributionController {
   }
 
   @Get('dashboard') dashboard(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.report.read', false, (c, x) => this.service.dashboard(c, x)); }
+  @Get('hierarchy/levels') hierarchyLevels(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') rawOrganizationId: string) {
+    const organizationId = validateInput(uuidSchema, rawOrganizationId);
+    return this.run(req, tenantId, 'distribution.hierarchy.read', false, (c, x) => this.service.hierarchyLevels(c, x, organizationId), { organizationId });
+  }
+  @Post('hierarchy/levels') createHierarchyLevel(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(hierarchyLevelSchema, raw);
+    return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.configureHierarchyLevel(c, x, input), { organizationId: input.organizationId });
+  }
+  @Get('hierarchy/nodes') hierarchyNodes(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') rawOrganizationId: string) {
+    const organizationId = validateInput(uuidSchema, rawOrganizationId);
+    return this.run(req, tenantId, 'distribution.hierarchy.read', false, (c, x) => this.service.hierarchyNodes(c, x, organizationId), { organizationId });
+  }
+  @Post('hierarchy/nodes') createHierarchyNode(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(hierarchyNodeSchema, raw);
+    return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.createHierarchyNode(c, x, input), input);
+  }
+  @Get('hierarchy/nodes/:id/assignments') hierarchyAssignments(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(req, tenantId, 'distribution.hierarchy.read', false, (c, x) => this.service.hierarchyAssignments(c, x, id));
+  }
+  @Post('hierarchy/nodes/:id/assignments') assignHierarchyNode(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(hierarchyAssignmentSchema, raw);
+    return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.assignHierarchyNode(c, x, id, input));
+  }
+  @Post('hierarchy/nodes/:id/status') setHierarchyStatus(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(hierarchyStatusSchema, raw);
+    return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.setHierarchyStatus(c, x, id, input.status, input.reason));
+  }
+  @Post('hierarchy/nodes/:id/products') authorizeHierarchyProduct(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(hierarchyProductSchema, raw);
+    return this.run(req, tenantId, 'distribution.hierarchy.manage', true, (c, x) => this.service.authorizeHierarchyProduct(c, x, id, input));
+  }
   @Get('territories') territories(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listTerritories(c, x)); }
   @Post('territories') createTerritory(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
     const data = validateInput(territorySchema, body); return this.run(req, tenantId, 'distribution.territory.manage', true, (c, x) => this.service.createTerritory(c, x, data), data);

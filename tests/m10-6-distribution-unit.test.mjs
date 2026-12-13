@@ -11,7 +11,7 @@ const controllerPath = 'apps/api/src/distribution/distribution.controller.ts';
 test('M10.6 migration is additive and follows the accounting baseline', () => {
   const names = listOrderedMigrations().map((migration) => migration.file);
   assert.ok(names.includes('040_m10_5_1_accounting_integrity_closure.sql'));
-  assert.equal(names.at(-1), '042_m10_6_distribution_domain_integrations.sql');
+  assert.equal(names.indexOf('042_m10_6_distribution_domain_integrations.sql'), names.indexOf('041_m10_6_distribution_management.sql') + 1);
   assert.equal(names.filter((name) => name === '041_m10_6_distribution_management.sql').length, 1);
   assert.equal(names.filter((name) => name === '042_m10_6_distribution_domain_integrations.sql').length, 1);
 });

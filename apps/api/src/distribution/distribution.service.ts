@@ -89,6 +89,164 @@ export class DistributionService {
     return ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length === 0;
   }
 
+  async hierarchyLevels(client: PoolClient, ctx: VerifiedTenantContext, organizationId: string) {
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedOrganizations.includes(organizationId))
+      throw new ForbiddenException('Organization scope denied');
+    return (await client.query(
+      `SELECT id,organization_id,code,position,active FROM sv_data.distribution_hierarchy_level
+       WHERE tenant_id=$1 AND organization_id=$2 ORDER BY position`, [ctx.tenantId, organizationId]
+    )).rows;
+  }
+
+  async configureHierarchyLevel(client: PoolClient, ctx: VerifiedTenantContext, input: { organizationId: string; code: string; position: number; active: boolean }) {
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedOrganizations.includes(input.organizationId))
+      throw new ForbiddenException('Organization scope denied');
+    const org = (await client.query('SELECT id FROM sv_data.organization WHERE tenant_id=$1 AND id=$2 AND active', [ctx.tenantId, input.organizationId])).rows[0];
+    if (!org) throw new NotFoundException('Organization not found');
+    try {
+      return (await client.query(
+        `INSERT INTO sv_data.distribution_hierarchy_level(tenant_id,organization_id,code,position,active,created_by)
+         VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [ctx.tenantId, input.organizationId, input.code, input.position, input.active, ctx.userId]
+      )).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Hierarchy level or position already exists');
+      throw error;
+    }
+  }
+
+  async hierarchyNodes(client: PoolClient, ctx: VerifiedTenantContext, organizationId: string) {
+    if (this.emptyBranchScope(ctx)) return [];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedOrganizations.includes(organizationId))
+      throw new ForbiddenException('Organization scope denied');
+    return (await client.query(
+      `SELECT n.id,n.organization_id,n.branch_id,n.customer_id,n.code,n.name,n.status,n.effective_from,n.effective_to,
+              l.code level_code,l.position,a.parent_node_id,a.territory_id,a.warehouse_id,a.effective_from assignment_from
+       FROM sv_data.distribution_hierarchy_node n
+       JOIN sv_data.distribution_hierarchy_level l ON l.tenant_id=n.tenant_id AND l.id=n.level_id
+       LEFT JOIN LATERAL (
+         SELECT parent_node_id,territory_id,warehouse_id,effective_from FROM sv_data.distribution_hierarchy_assignment x
+         WHERE x.tenant_id=n.tenant_id AND x.node_id=n.id AND x.effective_from<=current_date
+           AND (x.effective_to IS NULL OR x.effective_to>=current_date)
+         ORDER BY x.effective_from DESC LIMIT 1
+       ) a ON true
+       WHERE n.tenant_id=$1 AND n.organization_id=$2 AND ($3::boolean OR n.branch_id=ANY($4::uuid[]))
+       ORDER BY l.position,n.name LIMIT 500`,
+      [ctx.tenantId, organizationId, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedBranches]
+    )).rows;
+  }
+
+  async createHierarchyNode(client: PoolClient, ctx: VerifiedTenantContext, input: { organizationId: string; branchId: string; levelId: string; customerId?: string | null; code: string; name: string; effectiveFrom: string; effectiveTo?: string | null }) {
+    this.assertOrgBranch(ctx, input.organizationId, input.branchId);
+    const branch = (await client.query('SELECT id FROM sv_data.branch WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND active', [ctx.tenantId, input.branchId, input.organizationId])).rows[0];
+    const level = (await client.query<{ code: string }>('SELECT code FROM sv_data.distribution_hierarchy_level WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND active', [ctx.tenantId, input.levelId, input.organizationId])).rows[0];
+    if (!branch || !level) throw new BadRequestException('Active branch and hierarchy level are required in the same organization');
+    if (level.code === 'COMPANY' && input.customerId) throw new BadRequestException('Company hierarchy node cannot be linked to a customer');
+    if (level.code !== 'COMPANY' && !input.customerId) throw new BadRequestException('Hierarchy party node requires a customer master');
+    if (input.customerId) {
+      const customer = (await client.query<{ customer_type: string; organization_id: string | null; branch_id: string | null }>(
+        'SELECT customer_type,organization_id,branch_id FROM sv_data.customer WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived', [ctx.tenantId, input.customerId]
+      )).rows[0];
+      if (!customer || (customer.organization_id && customer.organization_id !== input.organizationId) || (customer.branch_id && customer.branch_id !== input.branchId))
+        throw new BadRequestException('Customer master is inactive or outside the hierarchy scope');
+      const accepted: Record<string, string[]> = {
+        DISTRIBUTOR: ['DISTRIBUTOR'], SUB_DISTRIBUTOR: ['DISTRIBUTOR'], WHOLESALER: ['WHOLESALER'],
+        RETAILER: ['RETAILER'], OUTLET: ['RETAILER'], CF_AGENT: ['BUSINESS'], SUPER_STOCKIST: ['BUSINESS', 'DISTRIBUTOR']
+      };
+      if (!accepted[level.code]?.includes(customer.customer_type)) throw new BadRequestException('Customer type does not match hierarchy level');
+    }
+    try {
+      const node = (await client.query(
+        `INSERT INTO sv_data.distribution_hierarchy_node(tenant_id,organization_id,branch_id,level_id,customer_id,code,name,effective_from,effective_to,created_by,updated_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING *`,
+        [ctx.tenantId, input.organizationId, input.branchId, input.levelId, input.customerId ?? null, input.code.trim().toUpperCase(), input.name.trim(), input.effectiveFrom, input.effectiveTo ?? null, ctx.userId]
+      )).rows[0];
+      await client.query(
+        `INSERT INTO sv_data.distribution_hierarchy_status_history(tenant_id,node_id,old_status,new_status,reason,actor_user_id)
+         VALUES($1,$2,NULL,'ACTIVE','Hierarchy node onboarded',$3)`, [ctx.tenantId, node.id, ctx.userId]
+      );
+      return node;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Hierarchy code or customer is already assigned');
+      throw error;
+    }
+  }
+
+  async assignHierarchyNode(client: PoolClient, ctx: VerifiedTenantContext, nodeId: string, input: { parentNodeId?: string | null; territoryId?: string | null; warehouseId?: string | null; effectiveFrom: string; effectiveTo?: string | null; reason: string }) {
+    const node = (await client.query<{ organization_id: string; branch_id: string; status: string; position: number }>(
+      `SELECT n.organization_id,n.branch_id,n.status,l.position FROM sv_data.distribution_hierarchy_node n
+       JOIN sv_data.distribution_hierarchy_level l ON l.tenant_id=n.tenant_id AND l.id=n.level_id
+       WHERE n.tenant_id=$1 AND n.id=$2 FOR UPDATE OF n`, [ctx.tenantId, nodeId]
+    )).rows[0];
+    if (!node) throw new NotFoundException('Hierarchy node not found');
+    this.assertOrgBranch(ctx, node.organization_id, node.branch_id);
+    if (node.status !== 'ACTIVE') throw new ConflictException('Suspended hierarchy node cannot be reassigned');
+    if (node.position === 1 && input.parentNodeId) throw new BadRequestException('Root hierarchy node cannot have a parent');
+    if (node.position !== 1 && !input.parentNodeId) throw new BadRequestException('Non-root hierarchy node requires a parent');
+    if (input.parentNodeId) {
+      const parent = (await client.query<{ organization_id: string; status: string; position: number }>(
+        `SELECT n.organization_id,n.status,l.position FROM sv_data.distribution_hierarchy_node n
+         JOIN sv_data.distribution_hierarchy_level l ON l.tenant_id=n.tenant_id AND l.id=n.level_id
+         WHERE n.tenant_id=$1 AND n.id=$2`, [ctx.tenantId, input.parentNodeId]
+      )).rows[0];
+      if (!parent || parent.organization_id !== node.organization_id || parent.status !== 'ACTIVE' || parent.position >= node.position)
+        throw new BadRequestException('Parent must be an active higher hierarchy level in the same organization');
+    }
+    if (input.territoryId) {
+      const territory = (await client.query('SELECT id FROM sv_data.distribution_territory WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND branch_id=$4 AND active', [ctx.tenantId, input.territoryId, node.organization_id, node.branch_id])).rows[0];
+      if (!territory) throw new BadRequestException('Territory is outside the node branch');
+    }
+    if (input.warehouseId) {
+      this.assertWarehouse(ctx, input.warehouseId);
+      const warehouse = (await client.query('SELECT id FROM sv_data.warehouse WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND branch_id=$4 AND active', [ctx.tenantId, input.warehouseId, node.organization_id, node.branch_id])).rows[0];
+      if (!warehouse) throw new BadRequestException('Warehouse is outside the node branch');
+    }
+    try {
+      return (await client.query(
+        `INSERT INTO sv_data.distribution_hierarchy_assignment(tenant_id,node_id,parent_node_id,territory_id,warehouse_id,effective_from,effective_to,reason,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [ctx.tenantId, nodeId, input.parentNodeId ?? null, input.territoryId ?? null, input.warehouseId ?? null, input.effectiveFrom, input.effectiveTo ?? null, input.reason.trim(), ctx.userId]
+      )).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Hierarchy assignment already exists on this date');
+      throw error;
+    }
+  }
+
+  async hierarchyAssignments(client: PoolClient, ctx: VerifiedTenantContext, nodeId: string) {
+    const node = (await client.query<{ organization_id: string; branch_id: string }>('SELECT organization_id,branch_id FROM sv_data.distribution_hierarchy_node WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, nodeId])).rows[0];
+    if (!node) throw new NotFoundException('Hierarchy node not found');
+    this.assertOrgBranch(ctx, node.organization_id, node.branch_id);
+    return (await client.query('SELECT * FROM sv_data.distribution_hierarchy_assignment WHERE tenant_id=$1 AND node_id=$2 ORDER BY effective_from DESC LIMIT 500', [ctx.tenantId, nodeId])).rows;
+  }
+
+  async setHierarchyStatus(client: PoolClient, ctx: VerifiedTenantContext, nodeId: string, status: 'ACTIVE' | 'SUSPENDED', reason: string) {
+    const node = (await client.query<{ organization_id: string; branch_id: string; status: string }>('SELECT organization_id,branch_id,status FROM sv_data.distribution_hierarchy_node WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, nodeId])).rows[0];
+    if (!node) throw new NotFoundException('Hierarchy node not found');
+    this.assertOrgBranch(ctx, node.organization_id, node.branch_id);
+    if (node.status === status) throw new ConflictException('Hierarchy node already has this status');
+    const updated = (await client.query('UPDATE sv_data.distribution_hierarchy_node SET status=$3,updated_by=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *', [ctx.tenantId, nodeId, status, ctx.userId])).rows[0];
+    await client.query('INSERT INTO sv_data.distribution_hierarchy_status_history(tenant_id,node_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6)', [ctx.tenantId, nodeId, node.status, status, reason.trim(), ctx.userId]);
+    return updated;
+  }
+
+  async authorizeHierarchyProduct(client: PoolClient, ctx: VerifiedTenantContext, nodeId: string, input: { productId: string; effectiveFrom: string; effectiveTo?: string | null }) {
+    const node = (await client.query<{ organization_id: string; branch_id: string }>('SELECT organization_id,branch_id FROM sv_data.distribution_hierarchy_node WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, nodeId])).rows[0];
+    if (!node) throw new NotFoundException('Hierarchy node not found');
+    this.assertOrgBranch(ctx, node.organization_id, node.branch_id);
+    const product = (await client.query('SELECT id FROM sv_data.product WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)', [ctx.tenantId, input.productId, node.organization_id, node.branch_id])).rows[0];
+    if (!product) throw new BadRequestException('Product is inactive or outside the hierarchy scope');
+    try {
+      return (await client.query(
+        `INSERT INTO sv_data.distribution_product_authorization(tenant_id,node_id,product_id,effective_from,effective_to,created_by)
+         VALUES($1,$2,$3,$4,$5,$6) RETURNING *`, [ctx.tenantId, nodeId, input.productId, input.effectiveFrom, input.effectiveTo ?? null, ctx.userId]
+      )).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Product authorization already exists for this effective date');
+      throw error;
+    }
+  }
+
   async listTerritories(client: PoolClient, ctx: VerifiedTenantContext) {
     if (this.emptyBranchScope(ctx)) return [];
     const params: unknown[] = [ctx.tenantId];
