@@ -212,7 +212,9 @@ try {
   const downloadPromise=page.waitForEvent('download');
   await panel(page).getByRole('button',{name:'Export page CSV'}).click();
   const download=await downloadPromise;
-  const csv=fs.readFileSync(await download.path(),'utf8');
+  const csvPath=path.join(artifactDir,'claims-report.csv');
+  await download.saveAs(csvPath);
+  const csv=fs.readFileSync(csvPath,'utf8');
   assert.ok(csv.includes('10.0000'));
   await panel(page).getByRole('button',{name:'Print'}).click();
   await page.pdf({path:path.join(artifactDir,'claims-report-a4.pdf'),format:'A4',printBackground:true});
