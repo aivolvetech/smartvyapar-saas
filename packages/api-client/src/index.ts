@@ -3469,6 +3469,26 @@ export function createApiClient(config: ApiClientConfig) {
     ,
     distributionDashboard: (tenantId: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    listDistributionTargets: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets`),
+    distributionTargetDetail: (tenantId: string, targetId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets/${encodeURIComponent(targetId)}`),
+    createDistributionTarget: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets`, 'POST', body),
+    transitionDistributionTarget: (tenantId: string, targetId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets/${encodeURIComponent(targetId)}/action`, 'POST', body),
+    listDistributionStockPolicies: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies`),
+    createDistributionStockPolicy: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies`, 'POST', body),
+    distributionStockPolicyDetail: (tenantId: string, policyId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies/${encodeURIComponent(policyId)}`),
+    suggestDistributionStock: (tenantId: string, policyId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies/${encodeURIComponent(policyId)}/suggest`, 'POST'),
+    listDistributionReplenishments: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/replenishments`),
+    transitionDistributionReplenishment: (tenantId: string, suggestionId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/replenishments/${encodeURIComponent(suggestionId)}/action`, 'POST', body),
     listDistributionHierarchyLevels: (tenantId: string, organizationId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/levels?organizationId=${encodeURIComponent(organizationId)}`),
     createDistributionHierarchyLevel: (tenantId: string, body: Record<string, unknown>) =>

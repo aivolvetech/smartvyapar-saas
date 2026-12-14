@@ -13,6 +13,7 @@ import { AccountingService } from '../accounting/accounting.service.js';
 import { FinancialEventProcessorService } from '../accounting/financial-event-processor.service.js';
 import { SalesDocumentService } from '../sales/sales-document.service.js';
 import { SalesPostingService } from '../sales/sales-posting.service.js';
+import { PurchaseOrderService } from '../purchase/purchase-order.service.js';
 import type { SaleInput, DeriveInput } from '../sales/sales.schemas.js';
 
 type DistributionOrderLineInput = {
@@ -74,6 +75,15 @@ function money(value: bigint): string {
   return `${negative ? '-' : ''}${whole}.${fraction}`;
 }
 
+function six(value: bigint): string {
+  const abs = value < 0n ? -value : value;
+  return `${value < 0n ? '-' : ''}${abs / 1000000n}.${(abs % 1000000n).toString().padStart(6, '0')}`;
+}
+
+function signedSix(value: string): bigint {
+  return value.startsWith('-') ? -scaled(value.slice(1), 6) : scaled(value, 6);
+}
+
 function roundedPositiveDivide(value: bigint, divisor: bigint): bigint {
   return (value + divisor / 2n) / divisor;
 }
@@ -84,7 +94,8 @@ export class DistributionService {
     @Inject(SalesDocumentService) private readonly salesDocs: SalesDocumentService,
     @Inject(SalesPostingService) private readonly salesPosting: SalesPostingService,
     @Inject(AccountingService) private readonly accounting: AccountingService,
-    @Inject(FinancialEventProcessorService) private readonly eventProcessor: FinancialEventProcessorService
+    @Inject(FinancialEventProcessorService) private readonly eventProcessor: FinancialEventProcessorService,
+    @Inject(PurchaseOrderService) private readonly purchaseOrders: PurchaseOrderService
   ) {}
 
   private requirePermission(ctx: VerifiedTenantContext, permission: string) {
@@ -110,6 +121,278 @@ export class DistributionService {
 
   private emptyBranchScope(ctx: VerifiedTenantContext) {
     return ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length === 0;
+  }
+
+  async listTargets(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
+    const rows = (await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_target
+      WHERE tenant_id=$1 AND ($2::boolean OR (organization_id=ANY($3::uuid[]) AND branch_id=ANY($4::uuid[])))
+      ORDER BY starts_on DESC,code LIMIT 200`, [ctx.tenantId, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedOrganizations, ctx.allowedBranches])).rows;
+    const result = [];
+    for (const row of rows) result.push(await this.targetDetail(client, ctx, row.id));
+    return result;
+  }
+
+  async createTarget(client: PoolClient, ctx: VerifiedTenantContext, input: {
+    organizationId: string; branchId: string; code: string; metric: string; subjectType: string; subjectId: string;
+    periodType: string; startsOn: string; endsOn: string; targetAmount: string;
+  }) {
+    this.assertOrgBranch(ctx, input.organizationId, input.branchId);
+    if (scaled(input.targetAmount, 6) <= 0n) throw new BadRequestException('Target must be positive');
+    if (input.endsOn < input.startsOn) throw new BadRequestException('Target dates are reversed');
+    const starts = new Date(`${input.startsOn}T00:00:00Z`);
+    const ends = new Date(`${input.endsOn}T00:00:00Z`);
+    if (!Number.isFinite(starts.getTime()) || !Number.isFinite(ends.getTime())) throw new BadRequestException('Target dates are invalid');
+    const days = Math.round((ends.getTime()-starts.getTime())/86400000)+1;
+    const periodValid = input.periodType === 'DAILY' ? days===1 : input.periodType === 'WEEKLY' ? days===7 :
+      input.periodType === 'MONTHLY' ? days>=28 && days<=31 : input.periodType === 'QUARTERLY' ? days>=89 && days<=92 :
+      days>=365 && days<=366;
+    if (!periodValid) throw new BadRequestException('Target dates do not match period type');
+    const subjectTable: Record<string, { table: string; scope: string }> = {
+      REPRESENTATIVE: { table: 'sv_control.membership', scope: '' },
+      DISTRIBUTOR: { table: 'sv_data.customer', scope: 'AND (organization_id IS NULL OR organization_id=$3) AND customer_type=\'DISTRIBUTOR\'' },
+      RETAILER: { table: 'sv_data.customer', scope: 'AND (organization_id IS NULL OR organization_id=$3) AND customer_type=\'RETAILER\'' },
+      TERRITORY: { table: 'sv_data.distribution_territory', scope: 'AND organization_id=$3 AND branch_id=$4' },
+      PRODUCT: { table: 'sv_data.product', scope: 'AND (organization_id IS NULL OR organization_id=$3)' },
+      CATEGORY: { table: 'sv_data.product_category', scope: 'AND (organization_id IS NULL OR organization_id=$3)' },
+      BRAND: { table: 'sv_data.brand', scope: 'AND (organization_id IS NULL OR organization_id=$3)' }
+    };
+    const subject = subjectTable[input.subjectType];
+    if (!subject) throw new BadRequestException('Target subject is invalid');
+    if (['OUTLET_COVERAGE','PRODUCTIVE_VISIT'].includes(input.metric) && !['REPRESENTATIVE','TERRITORY'].includes(input.subjectType))
+      throw new BadRequestException('Visit targets require a representative or territory');
+    if (input.metric === 'COLLECTION' && ['PRODUCT','CATEGORY','BRAND'].includes(input.subjectType))
+      throw new BadRequestException('Collection targets cannot use a product grouping');
+    const subjectIdColumn = input.subjectType === 'REPRESENTATIVE' ? 'user_id' : 'id';
+    const subjectParams = input.subjectType === 'REPRESENTATIVE' ? [ctx.tenantId,input.subjectId] :
+      input.subjectType === 'TERRITORY' ? [ctx.tenantId,input.subjectId,input.organizationId,input.branchId] :
+      [ctx.tenantId,input.subjectId,input.organizationId];
+    const active = input.subjectType === 'REPRESENTATIVE' || input.subjectType === 'TERRITORY' ? '' : 'AND active AND NOT archived';
+    const exists = (await client.query(`SELECT 1 FROM ${subject.table} WHERE tenant_id=$1 AND ${subjectIdColumn}=$2 ${subject.scope} ${active} LIMIT 1`,subjectParams)).rowCount;
+    if (!exists) throw new BadRequestException('Target subject does not exist in organization');
+    if (input.subjectType === 'REPRESENTATIVE') {
+      const branchMember = (await client.query(`SELECT 1 FROM sv_data.user_branch_assignment WHERE tenant_id=$1 AND user_id=$2 AND branch_id=$3 AND active`,
+        [ctx.tenantId,input.subjectId,input.branchId])).rowCount;
+      if (!branchMember) throw new BadRequestException('Representative is not assigned to the branch');
+    }
+    try {
+      const row = (await client.query(`INSERT INTO sv_data.distribution_target
+        (tenant_id,organization_id,branch_id,code,metric,subject_type,subject_id,period_type,starts_on,ends_on,target_amount,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [ctx.tenantId,input.organizationId,input.branchId,
+        input.code,input.metric,input.subjectType,input.subjectId,input.periodType,input.startsOn,input.endsOn,input.targetAmount,ctx.userId])).rows[0];
+      await client.query(`INSERT INTO sv_data.distribution_target_history(tenant_id,target_id,new_status,reason,actor_user_id)
+        VALUES($1,$2,'DRAFT','Target created',$3)`, [ctx.tenantId,row.id,ctx.userId]);
+      return row;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Target code already exists');
+      throw error;
+    }
+  }
+
+  private async scopedTarget(client: PoolClient, ctx: VerifiedTenantContext, id: string, lock = false) {
+    const row = (await client.query<{ id: string; organization_id: string; branch_id: string; created_by: string; status: string;
+      metric: string; subject_type: string; subject_id: string; starts_on: string; ends_on: string; target_amount: string }>(
+      `SELECT *,starts_on::text,ends_on::text,target_amount::text FROM sv_data.distribution_target WHERE tenant_id=$1 AND id=$2 ${lock ? 'FOR UPDATE' : ''}`,
+      [ctx.tenantId,id])).rows[0];
+    if (!row) throw new NotFoundException('Target not found');
+    this.assertOrgBranch(ctx,row.organization_id,row.branch_id);
+    return row;
+  }
+
+  async transitionTarget(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CANCEL', reason: string) {
+    const row = await this.scopedTarget(client,ctx,id,true);
+    const allowed: Record<string,string[]> = { SUBMIT: ['DRAFT'], APPROVE: ['SUBMITTED'], REJECT: ['SUBMITTED'], CANCEL: ['DRAFT','SUBMITTED','APPROVED'] };
+    if (!allowed[action]!.includes(row.status)) throw new ConflictException('Target transition is invalid');
+    if (action === 'APPROVE' && row.created_by === ctx.userId) throw new ForbiddenException('Target creator cannot approve own target');
+    const next = { SUBMIT: 'SUBMITTED', APPROVE: 'APPROVED', REJECT: 'REJECTED', CANCEL: 'CANCELLED' }[action]!;
+    const updated = (await client.query(`UPDATE sv_data.distribution_target SET status=$3,
+      approved_by=CASE WHEN $3='APPROVED' THEN $4 ELSE approved_by END,
+      approved_at=CASE WHEN $3='APPROVED' THEN now() ELSE approved_at END,updated_at=now()
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId,id,next,ctx.userId])).rows[0];
+    await client.query(`INSERT INTO sv_data.distribution_target_history(tenant_id,target_id,old_status,new_status,reason,actor_user_id)
+      VALUES($1,$2,$3,$4,$5,$6)`, [ctx.tenantId,id,row.status,next,reason.trim(),ctx.userId]);
+    return updated;
+  }
+
+  async targetDetail(client: PoolClient, ctx: VerifiedTenantContext, id: string) {
+    const target = await this.scopedTarget(client,ctx,id);
+    const { metric, subject_type: subject, subject_id: subjectId } = target;
+    let actual = '0';
+    if (['QUANTITY','REVENUE'].includes(metric)) {
+      const filter = subject === 'REPRESENTATIVE' ? 'r.assigned_user_id=$6' : subject === 'DISTRIBUTOR' ? 'd.distributor_id=$6' :
+        subject === 'RETAILER' ? 'd.retailer_id=$6' : subject === 'TERRITORY' ? 'r.territory_id=$6' :
+        subject === 'PRODUCT' ? 'l.product_id=$6' : subject === 'CATEGORY' ? 'p.category_id=$6' : 'p.brand_id=$6';
+      const measure = metric === 'QUANTITY' ? 'l.base_quantity' : `(l.gross_amount-coalesce((l.tax_snapshot->>'total_tax_amount')::numeric,0))`;
+      const row = (await client.query<{ actual: string }>(`SELECT coalesce(sum(CASE WHEN s.kind='RETURN' THEN -1 ELSE 1 END * ${measure}),0)::text actual
+        FROM sv_data.distribution_order d
+        JOIN sv_data.sales_document s ON s.tenant_id=d.tenant_id AND s.id IN (d.invoice_document_id,d.return_document_id)
+        JOIN sv_data.sales_document_line l ON l.tenant_id=s.tenant_id AND l.document_id=s.id
+        JOIN sv_data.product p ON p.tenant_id=l.tenant_id AND p.id=l.product_id
+        LEFT JOIN sv_data.distribution_route r ON r.tenant_id=d.tenant_id AND r.id=d.route_id
+        WHERE d.tenant_id=$1 AND d.organization_id=$2 AND d.branch_id=$3 AND s.status='POSTED'
+        AND s.document_date BETWEEN $4::date AND $5::date AND ${filter}`, [ctx.tenantId,target.organization_id,target.branch_id,target.starts_on,target.ends_on,subjectId])).rows[0];
+      actual = row?.actual ?? '0';
+    } else if (metric === 'COLLECTION') {
+      const filter = subject === 'DISTRIBUTOR' ? 'c.distributor_id=$6' : subject === 'RETAILER' ? 'c.retailer_id=$6' :
+        subject === 'TERRITORY' ? 'r.territory_id=$6' : 'r.assigned_user_id=$6';
+      const row = (await client.query<{ actual: string }>(`SELECT coalesce(sum(c.amount),0)::text actual FROM sv_data.distribution_collection c
+        LEFT JOIN sv_data.distribution_order d ON d.tenant_id=c.tenant_id AND d.invoice_document_id=c.sales_invoice_id
+        LEFT JOIN sv_data.distribution_route r ON r.tenant_id=d.tenant_id AND r.id=d.route_id
+        WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.branch_id=$3 AND c.status='POSTED'
+        AND c.collection_date BETWEEN $4::date AND $5::date AND ${filter}`, [ctx.tenantId,target.organization_id,target.branch_id,target.starts_on,target.ends_on,subjectId])).rows[0];
+      actual = row?.actual ?? '0';
+    } else {
+      const filter = subject === 'REPRESENTATIVE' ? 'b.representative_user_id=$6' : 'r.territory_id=$6';
+      const measure = metric === 'OUTLET_COVERAGE' ? 'count(DISTINCT stop.customer_id)' : 'count(v.id)';
+      const row = (await client.query<{ actual: string }>(`SELECT ${measure}::text actual FROM sv_data.distribution_outlet_visit v
+        JOIN sv_data.distribution_beat_plan b ON b.tenant_id=v.tenant_id AND b.id=v.plan_id
+        JOIN sv_data.distribution_route_stop stop ON stop.tenant_id=v.tenant_id AND stop.id=v.stop_id
+        JOIN sv_data.distribution_route r ON r.tenant_id=b.tenant_id AND r.id=b.route_id
+        JOIN sv_data.distribution_territory t ON t.tenant_id=r.tenant_id AND t.id=r.territory_id
+        WHERE v.tenant_id=$1 AND t.organization_id=$2 AND t.branch_id=$3 AND v.status='PRODUCTIVE'
+        AND b.visit_date BETWEEN $4::date AND $5::date AND ${filter}`, [ctx.tenantId,target.organization_id,target.branch_id,target.starts_on,target.ends_on,subjectId])).rows[0];
+      actual = row?.actual ?? '0';
+    }
+    const actual6 = signedSix(actual);
+    const target6 = scaled(target.target_amount,6);
+    const percent4 = actual6 < 0n ? -roundedPositiveDivide(-actual6 * 1000000n,target6) : roundedPositiveDivide(actual6 * 1000000n,target6);
+    return { ...target,actual: six(actual6),achievementPercent: money(percent4),remaining: six(target6>actual6 ? target6-actual6 : 0n) };
+  }
+
+  private async stockPolicy(client: PoolClient, ctx: VerifiedTenantContext, id: string, lock = false) {
+    const row = (await client.query<{ id: string; organization_id: string; branch_id: string; warehouse_id: string; product_id: string;
+      supplier_id: string; max_stock: string; safety_stock: string; reorder_level: string; reorder_quantity: string; supplier_lead_days: number; active: boolean }>(
+      `SELECT *,max_stock::text,reorder_level::text,reorder_quantity::text FROM sv_data.distribution_stock_policy
+       WHERE tenant_id=$1 AND id=$2 ${lock ? 'FOR UPDATE' : ''}`, [ctx.tenantId,id])).rows[0];
+    if (!row) throw new NotFoundException('Stock policy not found');
+    this.assertOrgBranch(ctx,row.organization_id,row.branch_id);
+    this.assertWarehouse(ctx,row.warehouse_id);
+    return row;
+  }
+
+  async stockPolicies(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
+    const rows = (await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_stock_policy WHERE tenant_id=$1
+      AND ($2::boolean OR (organization_id=ANY($3::uuid[]) AND branch_id=ANY($4::uuid[]) AND warehouse_id=ANY($5::uuid[])))
+      ORDER BY updated_at DESC LIMIT 200`, [ctx.tenantId,ctx.role==='OWNER'||ctx.role==='ADMIN',ctx.allowedOrganizations,ctx.allowedBranches,ctx.allowedWarehouses])).rows;
+    const result = [];
+    for (const row of rows) result.push(await this.stockPolicyView(client,ctx,row.id));
+    return result;
+  }
+
+  async createStockPolicy(client: PoolClient, ctx: VerifiedTenantContext, input: { organizationId: string; branchId: string; warehouseId: string;
+    productId: string; supplierId: string; minStock: string; maxStock: string; safetyStock: string; reorderLevel: string;
+    reorderQuantity: string; supplierLeadDays: number }) {
+    this.assertOrgBranch(ctx,input.organizationId,input.branchId);
+    this.assertWarehouse(ctx,input.warehouseId);
+    const warehouse = (await client.query<{ organization_id: string; branch_id: string }>(
+      'SELECT organization_id,branch_id FROM sv_data.warehouse WHERE tenant_id=$1 AND id=$2 AND active', [ctx.tenantId,input.warehouseId])).rows[0];
+    if (!warehouse || warehouse.organization_id!==input.organizationId || warehouse.branch_id!==input.branchId)
+      throw new BadRequestException('Warehouse hierarchy does not match policy');
+    const product = (await client.query(`SELECT 1 FROM sv_data.product WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND product_type='GOODS'
+      AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)`, [ctx.tenantId,input.productId,input.organizationId,input.branchId])).rowCount;
+    const supplier = (await client.query(`SELECT 1 FROM sv_data.supplier WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived
+      AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)`, [ctx.tenantId,input.supplierId,input.organizationId,input.branchId])).rowCount;
+    if (!product || !supplier) throw new BadRequestException('Active product and supplier are required in scope');
+    if (scaled(input.maxStock,6)<scaled(input.minStock,6) || scaled(input.maxStock,6)<scaled(input.safetyStock,6) ||
+      scaled(input.maxStock,6)<scaled(input.reorderLevel,6)) throw new BadRequestException('Maximum stock must cover all thresholds');
+    try {
+      return (await client.query(`INSERT INTO sv_data.distribution_stock_policy
+        (tenant_id,organization_id,branch_id,warehouse_id,product_id,supplier_id,min_stock,max_stock,safety_stock,reorder_level,reorder_quantity,supplier_lead_days,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [ctx.tenantId,input.organizationId,input.branchId,input.warehouseId,input.productId,input.supplierId,input.minStock,input.maxStock,
+          input.safetyStock,input.reorderLevel,input.reorderQuantity,input.supplierLeadDays,ctx.userId])).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code==='23505') throw new ConflictException('Warehouse product stock policy already exists');
+      throw error;
+    }
+  }
+
+  async stockPolicyView(client: PoolClient, ctx: VerifiedTenantContext, id: string) {
+    const policy = await this.stockPolicy(client,ctx,id);
+    const stock = (await client.query<{ available: string; sellable: string; last_movement: string | null }>(`SELECT
+      coalesce(sum(available_qty),0)::text available,coalesce(sum(sellable_qty),0)::text sellable,
+      max(last_movement_at)::text last_movement FROM sv_data.inventory_balance
+      WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3`, [ctx.tenantId,policy.warehouse_id,policy.product_id])).rows[0]!;
+    const expiry = (await client.query<{ at_risk: string }>(`SELECT coalesce(sum(b.sellable_qty),0)::text at_risk
+      FROM sv_data.inventory_balance b JOIN sv_data.stock_batch batch ON batch.tenant_id=b.tenant_id AND batch.id=b.batch_id
+      WHERE b.tenant_id=$1 AND b.warehouse_id=$2 AND b.product_id=$3 AND batch.expiry_date BETWEEN current_date AND current_date+30`,
+      [ctx.tenantId,policy.warehouse_id,policy.product_id])).rows[0]!;
+    const available = scaled(stock.available,6);
+    const shortage = available<scaled(policy.reorder_level,6);
+    const needed = scaled(policy.max_stock,6)>available ? scaled(policy.max_stock,6)-available : 0n;
+    const fixed = scaled(policy.reorder_quantity,6);
+    return { ...policy,availableQuantity:six(available),sellableQuantity:six(scaled(stock.sellable,6)),
+      shortage, suggestedQuantity:six(shortage ? (fixed>needed ? fixed : needed) : 0n),
+      expiryRiskQuantity:six(scaled(expiry.at_risk,6)),slowMoving:!!stock.last_movement && Date.now()-new Date(stock.last_movement).getTime()>90*86400000 };
+  }
+
+  async createReplenishment(client: PoolClient, ctx: VerifiedTenantContext, policyId: string) {
+    const policy = await this.stockPolicy(client,ctx,policyId,true);
+    if (!policy.active) throw new ConflictException('Stock policy is inactive');
+    const view = await this.stockPolicyView(client,ctx,policyId);
+    if (!view.shortage || scaled(view.suggestedQuantity,6)<=0n) throw new ConflictException('Stock is above the reorder threshold');
+    const open = (await client.query(`SELECT 1 FROM sv_data.distribution_replenishment WHERE tenant_id=$1 AND policy_id=$2
+      AND status IN ('PENDING_APPROVAL','APPROVED')`, [ctx.tenantId,policyId])).rowCount;
+    if (open) throw new ConflictException('Open suggestion already exists');
+    const inPurchase = (await client.query(`SELECT 1 FROM sv_data.distribution_replenishment s JOIN sv_data.purchase_document p
+      ON p.tenant_id=s.tenant_id AND p.id=s.purchase_order_id WHERE s.tenant_id=$1 AND s.policy_id=$2
+      AND s.status='CONVERTED' AND p.status IN ('DRAFT','PENDING_APPROVAL','APPROVED','CONFIRMED','PARTIALLY_RECEIVED') LIMIT 1`,
+      [ctx.tenantId,policyId])).rowCount;
+    if (inPurchase) throw new ConflictException('An active purchase order already covers this stock policy');
+    let row;
+    try {
+      row = (await client.query(`INSERT INTO sv_data.distribution_replenishment
+        (tenant_id,policy_id,quantity,observed_available,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *`,
+        [ctx.tenantId,policyId,view.suggestedQuantity,view.availableQuantity,ctx.userId])).rows[0];
+    } catch (error) {
+      if ((error as { code?: string }).code==='23505') throw new ConflictException('Open suggestion already exists');
+      throw error;
+    }
+    await client.query(`INSERT INTO sv_data.distribution_replenishment_history(tenant_id,suggestion_id,new_status,reason,actor_user_id)
+      VALUES($1,$2,'PENDING_APPROVAL','Stock shortage suggestion',$3)`, [ctx.tenantId,row.id,ctx.userId]);
+    return row;
+  }
+
+  async replenishments(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
+    return (await client.query(`SELECT s.*,p.organization_id,p.branch_id,p.warehouse_id,p.product_id,p.supplier_id FROM sv_data.distribution_replenishment s
+      JOIN sv_data.distribution_stock_policy p ON p.tenant_id=s.tenant_id AND p.id=s.policy_id
+      WHERE s.tenant_id=$1 AND ($2::boolean OR (p.organization_id=ANY($3::uuid[]) AND p.branch_id=ANY($4::uuid[]) AND p.warehouse_id=ANY($5::uuid[])))
+      ORDER BY s.created_at DESC LIMIT 200`, [ctx.tenantId,ctx.role==='OWNER'||ctx.role==='ADMIN',ctx.allowedOrganizations,ctx.allowedBranches,ctx.allowedWarehouses])).rows;
+  }
+
+  async transitionReplenishment(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'APPROVE'|'REJECT'|'CANCEL'|'CONVERT', reason: string) {
+    const suggestion = (await client.query<{ id: string; policy_id: string; status: string; created_by: string; quantity: string }>(
+      'SELECT id,policy_id,status,created_by,quantity::text FROM sv_data.distribution_replenishment WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId,id])).rows[0];
+    if (!suggestion) throw new NotFoundException('Replenishment suggestion not found');
+    const policy = await this.stockPolicy(client,ctx,suggestion.policy_id);
+    const next = action==='CONVERT' ? 'CONVERTED' : action==='APPROVE' ? 'APPROVED' : action==='REJECT' ? 'REJECTED' : 'CANCELLED';
+    if ((action==='CONVERT' && suggestion.status!=='APPROVED') || (action!=='CONVERT' && suggestion.status!=='PENDING_APPROVAL'))
+      throw new ConflictException('Replenishment transition is invalid');
+    if (action==='APPROVE' && suggestion.created_by===ctx.userId) throw new ForbiddenException('Suggestion creator cannot approve own request');
+    let orderId: string | null = null;
+    if (action==='CONVERT') {
+      this.requirePermission(ctx,'purchase.order.create');
+      const product = (await client.query<{ default_purchase_uom_id: string | null; base_uom_id: string; purchase_price: string }>(
+        `SELECT default_purchase_uom_id,base_uom_id,purchase_price::text FROM sv_data.product WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived`,
+        [ctx.tenantId,policy.product_id])).rows[0];
+      if (!product) throw new ConflictException('Product is no longer active');
+      const today = new Date();
+      const date = today.toISOString().slice(0,10);
+      const delivery = new Date(today.getTime()+policy.supplier_lead_days*86400000).toISOString().slice(0,10);
+      orderId = await this.purchaseOrders.saveOrder(client,ctx,{ organizationId:policy.organization_id,branchId:policy.branch_id,
+        warehouseId:policy.warehouse_id,supplierId:policy.supplier_id,documentDate:date,expectedDeliveryDate:delivery,
+        remarks:`Approved replenishment ${id}`,lines:[{productId:policy.product_id,uomId:product.base_uom_id,
+          quantity:suggestion.quantity,unitPrice:product.purchase_price}] });
+    }
+    const updated = (await client.query(`UPDATE sv_data.distribution_replenishment SET status=$3,
+      purchase_order_id=COALESCE($4,purchase_order_id),approved_by=CASE WHEN $3='APPROVED' THEN $5 ELSE approved_by END,
+      approved_at=CASE WHEN $3='APPROVED' THEN now() ELSE approved_at END,updated_at=now()
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId,id,next,orderId,ctx.userId])).rows[0];
+    await client.query(`INSERT INTO sv_data.distribution_replenishment_history(tenant_id,suggestion_id,old_status,new_status,reason,actor_user_id)
+      VALUES($1,$2,$3,$4,$5,$6)`, [ctx.tenantId,id,suggestion.status,next,reason.trim(),ctx.userId]);
+    return updated;
   }
 
   async hierarchyLevels(client: PoolClient, ctx: VerifiedTenantContext, organizationId: string) {

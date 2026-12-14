@@ -49,6 +49,17 @@ const claimReviewSchema = z.strictObject({ action: z.enum(['SUBMIT','APPROVE','R
 const claimSettlementSchema = z.strictObject({ idempotencyKey: z.string().trim().min(8).max(96), amount: decimal4,
   expenseAccountId: uuidSchema, settlementDate: dateSchema });
 const claimSettlementActionSchema = z.strictObject({ action: z.enum(['APPROVE','POST','REVERSE']), reason: z.string().trim().min(3).max(500) });
+const targetSchema = z.strictObject({ organizationId: uuidSchema, branchId: uuidSchema, code: z.string().trim().min(1).max(40),
+  metric: z.enum(['QUANTITY','REVENUE','COLLECTION','OUTLET_COVERAGE','PRODUCTIVE_VISIT']),
+  subjectType: z.enum(['REPRESENTATIVE','DISTRIBUTOR','RETAILER','TERRITORY','PRODUCT','CATEGORY','BRAND']), subjectId: uuidSchema,
+  periodType: z.enum(['DAILY','WEEKLY','MONTHLY','QUARTERLY','ANNUAL']), startsOn: dateSchema, endsOn: dateSchema,
+  targetAmount: decimal6 });
+const targetActionSchema = z.strictObject({ action: z.enum(['SUBMIT','APPROVE','REJECT','CANCEL']), reason: z.string().trim().min(3).max(500) });
+const stockPolicySchema = z.strictObject({ organizationId: uuidSchema, branchId: uuidSchema, warehouseId: uuidSchema,
+  productId: uuidSchema, supplierId: uuidSchema, minStock: decimal6.default('0'), maxStock: decimal6,
+  safetyStock: decimal6.default('0'), reorderLevel: decimal6, reorderQuantity: decimal6.default('0'),
+  supplierLeadDays: z.number().int().min(0).max(365).default(0) });
+const replenishmentActionSchema = z.strictObject({ action: z.enum(['APPROVE','REJECT','CANCEL','CONVERT']), reason: z.string().trim().min(3).max(500) });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -60,7 +71,7 @@ export class DistributionController {
     @Inject(DistributionService) private readonly service: DistributionService
   ) {}
 
-  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean }) {
+  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean }, purchasePermission?: string) {
     const t = validateInput(uuidSchema, tenantId); const identity = await this.auth.verifyRequest(req);
     return this.db.withTenant(identity.id, t, async (client) => {
       const ctx = await verifyTenantContext(client, identity, t, {
@@ -90,11 +101,56 @@ export class DistributionController {
           });
         }
       }
+      if (purchasePermission) {
+        await verifyTenantContext(client, identity, t, {
+          category: 'COMMERCIAL_MODULE', featureCode: 'purchase_orders', moduleCode: 'purchase_orders', requireModuleImplemented: true,
+          requiredPermission: purchasePermission, write: true, admin: false, declaredChannel: extractDeclaredChannel(req)
+        });
+      }
       return work(client, ctx);
     });
   }
 
   @Get('dashboard') dashboard(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.report.read', false, (c, x) => this.service.dashboard(c, x)); }
+  @Get('targets') targets(@Req() req: Request, @Param('tenantId') tenantId: string) {
+    return this.run(req, tenantId, 'distribution.target.read', false, (c, x) => this.service.listTargets(c, x));
+  }
+  @Get('targets/:id') target(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    return this.run(req, tenantId, 'distribution.target.read', false, (c, x) => this.service.targetDetail(c, x, validateInput(uuidSchema, rawId)));
+  }
+  @Post('targets') createTarget(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(targetSchema, body);
+    return this.run(req, tenantId, 'distribution.target.manage', true, (c, x) => this.service.createTarget(c, x, data), data);
+  }
+  @Post('targets/:id/action') targetAction(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const data = validateInput(targetActionSchema, body);
+    return this.run(req, tenantId, data.action === 'APPROVE' || data.action === 'REJECT' ? 'distribution.target.approve' : 'distribution.target.manage', true,
+      (c, x) => this.service.transitionTarget(c, x, validateInput(uuidSchema, rawId), data.action, data.reason));
+  }
+  @Get('stock-policies') stockPolicies(@Req() req: Request, @Param('tenantId') tenantId: string) {
+    return this.run(req, tenantId, 'distribution.replenishment.read', false, (c, x) => this.service.stockPolicies(c, x));
+  }
+  @Post('stock-policies') createStockPolicy(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(stockPolicySchema, body);
+    return this.run(req, tenantId, 'distribution.replenishment.manage', true, (c, x) => this.service.createStockPolicy(c, x, data), data);
+  }
+  @Get('stock-policies/:id') stockPolicy(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    return this.run(req, tenantId, 'distribution.replenishment.read', false, (c, x) => this.service.stockPolicyView(c, x, validateInput(uuidSchema, rawId)));
+  }
+  @Post('stock-policies/:id/suggest') suggestStock(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    return this.run(req, tenantId, 'distribution.replenishment.manage', true, (c, x) => this.service.createReplenishment(c, x, validateInput(uuidSchema, rawId)));
+  }
+  @Get('replenishments') replenishments(@Req() req: Request, @Param('tenantId') tenantId: string) {
+    return this.run(req, tenantId, 'distribution.replenishment.read', false, (c, x) => this.service.replenishments(c, x));
+  }
+  @Post('replenishments/:id/action') replenishmentAction(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() body: unknown) {
+    const data = validateInput(replenishmentActionSchema, body);
+    const permission = data.action === 'APPROVE' || data.action === 'REJECT' ? 'distribution.replenishment.approve' :
+      data.action === 'CONVERT' ? 'distribution.replenishment.convert' : 'distribution.replenishment.manage';
+    return this.run(req, tenantId, permission, true,
+      (c, x) => this.service.transitionReplenishment(c, x, validateInput(uuidSchema, rawId), data.action, data.reason),
+      undefined, undefined, data.action === 'CONVERT' ? 'purchase.order.create' : undefined);
+  }
   @Get('hierarchy/levels') hierarchyLevels(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') rawOrganizationId: string) {
     const organizationId = validateInput(uuidSchema, rawOrganizationId);
     return this.run(req, tenantId, 'distribution.hierarchy.read', false, (c, x) => this.service.hierarchyLevels(c, x, organizationId), { organizationId });
