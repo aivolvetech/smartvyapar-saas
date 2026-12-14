@@ -3505,6 +3505,18 @@ export function createApiClient(config: ApiClientConfig) {
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes`, 'POST', body),
     transitionDistributionScheme: (tenantId: string, schemeId: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes/${encodeURIComponent(schemeId)}/transition`, 'POST', body),
+    listDistributionClaims: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims`),
+    createDistributionClaim: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims`, 'POST', body),
+    distributionClaimDetail: (tenantId: string, claimId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}`),
+    transitionDistributionClaim: (tenantId: string, claimId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}/transition`, 'POST', body),
+    createDistributionClaimSettlement: (tenantId: string, claimId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}/settlements`, 'POST', body),
+    transitionDistributionClaimSettlement: (tenantId: string, settlementId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claim-settlements/${encodeURIComponent(settlementId)}/transition`, 'POST', body),
     listDistributionTerritories: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
     createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>

@@ -429,6 +429,137 @@ export class DistributionService {
     return { lines, approvedIndexes, applied };
   }
 
+  async listClaims(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (this.emptyBranchScope(ctx)) return [];
+    return (await client.query(`SELECT c.*,co.name claimant_name FROM sv_data.distribution_claim c
+      JOIN sv_data.customer co ON co.tenant_id=c.tenant_id AND co.id=c.claimant_customer_id
+      WHERE c.tenant_id=$1 AND ($2::boolean OR (c.organization_id=ANY($3::uuid[]) AND c.branch_id=ANY($4::uuid[])))
+      ORDER BY c.created_at DESC LIMIT 500`, [ctx.tenantId, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedOrganizations, ctx.allowedBranches])).rows;
+  }
+
+  async createClaim(client: PoolClient, ctx: VerifiedTenantContext, input: { organizationId: string; branchId: string; claimantCustomerId: string; sourceOrderId?: string | null; claimType: string; claimDate: string; claimedAmount: string; description: string; supportingReferences: string[] }) {
+    this.assertOrgBranch(ctx, input.organizationId, input.branchId);
+    if (scaled(input.claimedAmount, 4) <= 0n) throw new BadRequestException('Claim amount must be positive');
+    const customer = (await client.query<{ customer_type: string }>(`SELECT customer_type FROM sv_data.customer WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived
+      AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)`, [ctx.tenantId, input.claimantCustomerId, input.organizationId, input.branchId])).rows[0];
+    if (!customer || !['DISTRIBUTOR','RETAILER'].includes(customer.customer_type)) throw new BadRequestException('Claimant must be an active distributor or retailer in scope');
+    if (input.sourceOrderId) {
+      const order = (await client.query<{ status: string; retailer_id: string; distributor_id: string | null }>(
+        'SELECT status,retailer_id,distributor_id FROM sv_data.distribution_order WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND branch_id=$4',
+        [ctx.tenantId, input.sourceOrderId, input.organizationId, input.branchId])).rows[0];
+      if (!order || (order.retailer_id !== input.claimantCustomerId && order.distributor_id !== input.claimantCustomerId)) throw new BadRequestException('Claim source order is outside the claimant scope');
+    }
+    const claim = (await client.query(`INSERT INTO sv_data.distribution_claim
+      (tenant_id,organization_id,branch_id,claimant_customer_id,source_order_id,claim_type,claim_date,claimed_amount,description,supporting_references,created_by)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING *`, [ctx.tenantId, input.organizationId, input.branchId,
+      input.claimantCustomerId, input.sourceOrderId ?? null, input.claimType, input.claimDate, input.claimedAmount,
+      input.description.trim(), JSON.stringify(input.supportingReferences), ctx.userId])).rows[0];
+    await client.query(`INSERT INTO sv_data.distribution_claim_history(tenant_id,claim_id,old_status,new_status,reason,actor_user_id)
+      VALUES($1,$2,NULL,'DRAFT','Claim created',$3)`, [ctx.tenantId, claim.id, ctx.userId]);
+    return claim;
+  }
+
+  private async scopedClaim(client: PoolClient, ctx: VerifiedTenantContext, id: string, lock = false) {
+    const claim = (await client.query<{ id: string; organization_id: string; branch_id: string; claimant_customer_id: string; created_by: string; status: string; claimed_amount: string; approved_amount: string | null; claim_date: string }>(
+      `SELECT id,organization_id,branch_id,claimant_customer_id,created_by,status,claimed_amount::text,approved_amount::text,claim_date::text
+       FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2 ${lock ? 'FOR UPDATE' : ''}`, [ctx.tenantId, id])).rows[0];
+    if (!claim) throw new NotFoundException('Claim not found');
+    this.assertOrgBranch(ctx, claim.organization_id, claim.branch_id);
+    return claim;
+  }
+
+  async claimDetail(client: PoolClient, ctx: VerifiedTenantContext, id: string) {
+    const claim = await this.scopedClaim(client, ctx, id);
+    const settlements = (await client.query(`SELECT s.id,s.amount::text,s.status,s.voucher_id,s.created_at,s.reversed_at,s.reversal_reason
+      FROM sv_data.distribution_claim_settlement s WHERE s.tenant_id=$1 AND s.claim_id=$2 ORDER BY s.created_at`, [ctx.tenantId, id])).rows;
+    const history = (await client.query(`SELECT old_status,new_status,reason,actor_user_id,happened_at,settlement_id
+      FROM sv_data.distribution_claim_history WHERE tenant_id=$1 AND claim_id=$2 ORDER BY happened_at LIMIT 500`, [ctx.tenantId, id])).rows;
+    return { claim, settlements, history };
+  }
+
+  async reviewClaim(client: PoolClient, ctx: VerifiedTenantContext, id: string, action: 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CANCEL', reason: string, approvedAmount?: string) {
+    const claim = await this.scopedClaim(client, ctx, id, true);
+    const allowed: Record<string, string[]> = { SUBMIT: ['DRAFT'], APPROVE: ['SUBMITTED'], REJECT: ['SUBMITTED'], CANCEL: ['DRAFT','SUBMITTED'] };
+    if (!allowed[action]!.includes(claim.status)) throw new ConflictException('Claim transition is invalid');
+    if (action === 'APPROVE' && claim.created_by === ctx.userId) throw new ForbiddenException('Claim creator cannot approve own claim');
+    if (action === 'APPROVE' && (!approvedAmount || scaled(approvedAmount, 4) <= 0n || scaled(approvedAmount, 4) > scaled(claim.claimed_amount, 4)))
+      throw new BadRequestException('Approved amount must be positive and within claimed amount');
+    const next = { SUBMIT: 'SUBMITTED', APPROVE: 'APPROVED', REJECT: 'REJECTED', CANCEL: 'CANCELLED' }[action];
+    const updated = (await client.query(`UPDATE sv_data.distribution_claim SET status=$3,approved_amount=CASE WHEN $3='APPROVED' THEN $4::numeric ELSE approved_amount END,
+      reviewed_by=CASE WHEN $3 IN ('APPROVED','REJECTED') THEN $5 ELSE reviewed_by END,
+      reviewed_at=CASE WHEN $3 IN ('APPROVED','REJECTED') THEN now() ELSE reviewed_at END,
+      review_reason=CASE WHEN $3 IN ('APPROVED','REJECTED') THEN $6 ELSE review_reason END,updated_at=now()
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, id, next, approvedAmount ?? null, ctx.userId, reason.trim()])).rows[0];
+    await client.query('INSERT INTO sv_data.distribution_claim_history(tenant_id,claim_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6)', [ctx.tenantId, id, claim.status, next, reason.trim(), ctx.userId]);
+    return updated;
+  }
+
+  async createClaimSettlement(client: PoolClient, ctx: VerifiedTenantContext, claimId: string, input: { idempotencyKey: string; amount: string; expenseAccountId: string; settlementDate: string }) {
+    const claim = await this.scopedClaim(client, ctx, claimId, true);
+    if (!['APPROVED','PARTIALLY_SETTLED'].includes(claim.status)) throw new ConflictException('Only approved claims may be settled');
+    const amount = scaled(input.amount, 4);
+    if (amount <= 0n) throw new BadRequestException('Settlement amount must be positive');
+    const existing = (await client.query('SELECT id FROM sv_data.distribution_claim_settlement WHERE tenant_id=$1 AND claim_id=$2 AND idempotency_key=$3', [ctx.tenantId, claimId, input.idempotencyKey])).rows[0];
+    if (existing) throw new ConflictException('Claim settlement request already exists');
+    const committed = (await client.query<{ total: string }>(`SELECT coalesce(sum(amount),0)::text total FROM sv_data.distribution_claim_settlement
+      WHERE tenant_id=$1 AND claim_id=$2 AND status<>'REVERSED'`, [ctx.tenantId, claimId])).rows[0];
+    if (amount + scaled(committed?.total ?? '0', 4) > scaled(claim.approved_amount ?? '0', 4)) throw new ConflictException('Claim settlement exceeds approved amount');
+    const book = (await client.query<{ book_id: string; period_id: string }>(`SELECT b.id book_id,p.id period_id FROM sv_data.accounting_book b
+      JOIN sv_data.accounting_period p ON p.tenant_id=b.tenant_id AND p.book_id=b.id AND p.status='OPEN' AND $3::date BETWEEN p.starts_on AND p.ends_on
+      WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.active ORDER BY p.starts_on DESC LIMIT 1`, [ctx.tenantId, claim.organization_id, input.settlementDate])).rows[0];
+    if (!book) throw new ConflictException('An open accounting period is required for claim settlement');
+    const expense = (await client.query<{ id: string }>(`SELECT id FROM sv_data.account WHERE tenant_id=$1 AND id=$2 AND book_id=$3 AND active AND posting_allowed
+      AND classification='EXPENSE' AND control_type IS NULL AND code<>'5000'`, [ctx.tenantId, input.expenseAccountId, book.book_id])).rows[0];
+    if (!expense) throw new BadRequestException('Select a dedicated active claim expense account, not COGS');
+    const cash = (await client.query<{ id: string }>(`SELECT id FROM sv_data.account WHERE tenant_id=$1 AND book_id=$2 AND control_type='CASH' AND active AND posting_allowed ORDER BY code LIMIT 1`, [ctx.tenantId, book.book_id])).rows[0];
+    if (!cash) throw new ConflictException('Active cash account is required');
+    const voucher = await this.accounting.createVoucher(client, ctx, { bookId: book.book_id, organizationId: claim.organization_id, branchId: claim.branch_id,
+      periodId: book.period_id, voucherType: 'EXPENSE', voucherDate: input.settlementDate, partyType: 'CUSTOMER', partyId: claim.claimant_customer_id,
+      paymentMethod: 'CASH', referenceNumber: `CLAIM:${claimId}`, narration: 'Distribution claim cash reimbursement',
+      lines: [{ accountId: expense.id, debit: money(amount) }, { accountId: cash.id, credit: money(amount) }] });
+    const settlement = (await client.query(`INSERT INTO sv_data.distribution_claim_settlement
+      (tenant_id,claim_id,idempotency_key,amount,voucher_id,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [ctx.tenantId, claimId, input.idempotencyKey, money(amount), voucher.voucherId, ctx.userId])).rows[0];
+    await client.query(`INSERT INTO sv_data.distribution_claim_history(tenant_id,claim_id,settlement_id,old_status,new_status,reason,actor_user_id)
+      VALUES($1,$2,$3,$4,'PENDING_APPROVAL','Claim reimbursement voucher created',$5)`, [ctx.tenantId, claimId, settlement.id, claim.status, ctx.userId]);
+    return settlement;
+  }
+
+  private async scopedSettlement(client: PoolClient, ctx: VerifiedTenantContext, settlementId: string) {
+    const settlement = (await client.query<{ id: string; claim_id: string; voucher_id: string; status: string; amount: string }>(
+      'SELECT id,claim_id,voucher_id,status,amount::text FROM sv_data.distribution_claim_settlement WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, settlementId])).rows[0];
+    if (!settlement) throw new NotFoundException('Claim settlement not found');
+    const claim = await this.scopedClaim(client, ctx, settlement.claim_id, true);
+    return { settlement, claim };
+  }
+
+  private async refreshClaimSettlementStatus(client: PoolClient, ctx: VerifiedTenantContext, claim: { id: string; status: string; approved_amount: string | null }) {
+    const posted = (await client.query<{ total: string }>(`SELECT coalesce(sum(amount),0)::text total FROM sv_data.distribution_claim_settlement
+      WHERE tenant_id=$1 AND claim_id=$2 AND status='POSTED'`, [ctx.tenantId, claim.id])).rows[0];
+    const next = scaled(posted?.total ?? '0', 4) === 0n ? 'APPROVED' : scaled(posted?.total ?? '0', 4) >= scaled(claim.approved_amount ?? '0', 4) ? 'SETTLED' : 'PARTIALLY_SETTLED';
+    await client.query('UPDATE sv_data.distribution_claim SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, claim.id, next]);
+    return next;
+  }
+
+  async transitionClaimSettlement(client: PoolClient, ctx: VerifiedTenantContext, settlementId: string, action: 'APPROVE' | 'POST' | 'REVERSE', reason: string) {
+    const { settlement, claim } = await this.scopedSettlement(client, ctx, settlementId);
+    const expected = action === 'APPROVE' ? 'PENDING_APPROVAL' : action === 'POST' ? 'APPROVED' : 'POSTED';
+    if (settlement.status !== expected) throw new ConflictException('Claim settlement transition is invalid');
+    if (action === 'APPROVE') await this.accounting.approveVoucher(client, ctx, settlement.voucher_id);
+    if (action === 'POST') await this.accounting.postVoucher(client, ctx, settlement.voucher_id);
+    if (action === 'REVERSE') await this.accounting.reverseVoucher(client, ctx, settlement.voucher_id, reason.trim());
+    const next = action === 'POST' ? 'POSTED' : action === 'REVERSE' ? 'REVERSED' : 'APPROVED';
+    const updated = (await client.query(`UPDATE sv_data.distribution_claim_settlement SET status=$3,
+      reversed_by=CASE WHEN $3='REVERSED' THEN $4 ELSE reversed_by END,
+      reversed_at=CASE WHEN $3='REVERSED' THEN now() ELSE reversed_at END,
+      reversal_reason=CASE WHEN $3='REVERSED' THEN $5 ELSE reversal_reason END
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, settlementId, next, ctx.userId, reason.trim()])).rows[0];
+    const claimNext = action === 'APPROVE' ? claim.status : await this.refreshClaimSettlementStatus(client, ctx, claim);
+    await client.query('INSERT INTO sv_data.distribution_claim_history(tenant_id,claim_id,settlement_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [ctx.tenantId, claim.id, settlementId, claim.status, claimNext, reason.trim(), ctx.userId]);
+    return { settlement: updated, claimStatus: claimNext };
+  }
+
   async salesForceAssignments(client: PoolClient, ctx: VerifiedTenantContext, territoryId: string) {
     const territory = (await client.query<{ organization_id: string; branch_id: string }>('SELECT organization_id,branch_id FROM sv_data.distribution_territory WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, territoryId])).rows[0];
     if (!territory) throw new NotFoundException('Territory not found');

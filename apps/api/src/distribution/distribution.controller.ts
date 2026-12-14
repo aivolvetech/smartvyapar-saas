@@ -40,6 +40,15 @@ const schemeSchema = z.strictObject({
   maximumBenefit: decimal4.nullish(), budgetAmount: decimal4.nullish()
 });
 const schemeTransitionSchema = z.strictObject({ action: z.enum(['SUBMIT','APPROVE','ACTIVATE','EXPIRE','CANCEL']), reason: z.string().trim().min(3).max(500) });
+const claimSchema = z.strictObject({ organizationId: uuidSchema, branchId: uuidSchema, claimantCustomerId: uuidSchema,
+  sourceOrderId: uuidSchema.nullish(), claimType: z.enum(['DAMAGE','EXPIRY','SHORTAGE','SCHEME','PROMOTIONAL_REIMBURSEMENT','DISTRIBUTOR_ADJUSTMENT']),
+  claimDate: dateSchema, claimedAmount: decimal4, description: z.string().trim().min(3).max(1000),
+  supportingReferences: z.array(z.string().trim().min(3).max(240)).max(20).default([]) });
+const claimReviewSchema = z.strictObject({ action: z.enum(['SUBMIT','APPROVE','REJECT','CANCEL']),
+  reason: z.string().trim().min(3).max(500), approvedAmount: decimal4.optional() });
+const claimSettlementSchema = z.strictObject({ idempotencyKey: z.string().trim().min(8).max(96), amount: decimal4,
+  expenseAccountId: uuidSchema, settlementDate: dateSchema });
+const claimSettlementActionSchema = z.strictObject({ action: z.enum(['APPROVE','POST','REVERSE']), reason: z.string().trim().min(3).max(500) });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -158,6 +167,36 @@ export class DistributionController {
     const id = validateInput(uuidSchema, rawId); const input = validateInput(schemeTransitionSchema, raw);
     const permission = input.action === 'APPROVE' ? 'distribution.scheme.approve' : input.action === 'ACTIVATE' || input.action === 'EXPIRE' ? 'distribution.scheme.activate' : 'distribution.scheme.manage';
     return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionScheme(c, x, id, input.action, input.reason));
+  }
+  @Get('claims') claims(@Req() req: Request, @Param('tenantId') tenantId: string) {
+    return this.run(req, tenantId, 'distribution.claim.read', false, (c, x) => this.service.listClaims(c, x));
+  }
+  @Post('claims') createClaim(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(claimSchema, raw);
+    return this.run(req, tenantId, 'distribution.claim.create', true, (c, x) => this.service.createClaim(c, x, input), input);
+  }
+  @Get('claims/:id') claimDetail(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(req, tenantId, 'distribution.claim.read', false, (c, x) => this.service.claimDetail(c, x, id));
+  }
+  @Post('claims/:id/transition') reviewClaim(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(claimReviewSchema, raw);
+    const permission = ['APPROVE','REJECT'].includes(input.action) ? 'distribution.claim.review' : 'distribution.claim.create';
+    return this.run(req, tenantId, permission, true, (c, x) => this.service.reviewClaim(c, x, id, input.action, input.reason, input.approvedAmount));
+  }
+  @Post('claims/:id/settlements') createClaimSettlement(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(claimSettlementSchema, raw);
+    return this.run(req, tenantId, 'distribution.claim.settle', true, (c, x) => this.service.createClaimSettlement(c, x, id, input), undefined, { permission: 'accounting.voucher.create' });
+  }
+  @Post('claim-settlements/:id/transition') transitionClaimSettlement(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(claimSettlementActionSchema, raw);
+    const permission = input.action === 'REVERSE' ? 'distribution.claim.reverse' : 'distribution.claim.settle';
+    const accounting = input.action === 'APPROVE'
+      ? { permission: 'accounting.journal.approve', admin: true }
+      : input.action === 'POST'
+        ? { permission: 'accounting.voucher.post', admin: true, event: true }
+        : { permission: 'accounting.journal.reverse', admin: true };
+    return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionClaimSettlement(c, x, id, input.action, input.reason), undefined, accounting);
   }
   @Get('territories') territories(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listTerritories(c, x)); }
   @Post('territories') createTerritory(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
