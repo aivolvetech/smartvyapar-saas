@@ -3499,6 +3499,12 @@ export function createApiClient(config: ApiClientConfig) {
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/outlet-visits/${encodeURIComponent(visitId)}/transition`, 'POST', body),
     reviewDistributionOutletVisit: (tenantId: string, visitId: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/outlet-visits/${encodeURIComponent(visitId)}/review`, 'POST', body),
+    listDistributionSchemes: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionScheme: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes`, 'POST', body),
+    transitionDistributionScheme: (tenantId: string, schemeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes/${encodeURIComponent(schemeId)}/transition`, 'POST', body),
     listDistributionTerritories: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
     createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>

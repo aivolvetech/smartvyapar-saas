@@ -29,6 +29,17 @@ const salesForceSchema = z.strictObject({ territoryId: uuidSchema, userId: uuidS
 const beatPlanSchema = z.strictObject({ routeId: uuidSchema, representativeUserId: uuidSchema, visitDate: dateSchema, notes: z.string().trim().max(500).optional() });
 const visitTransitionSchema = z.strictObject({ action: z.enum(['CHECK_IN','COMPLETE','MISS','RESCHEDULE']), productive: z.boolean().optional(), orderId: uuidSchema.nullish(), collectionId: uuidSchema.nullish(), remarks: z.string().trim().min(3).max(500), rescheduledDate: dateSchema.optional() });
 const visitReviewSchema = z.strictObject({ notes: z.string().trim().min(3).max(500) });
+const schemeSchema = z.strictObject({
+  organizationId: uuidSchema, branchId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160),
+  schemeType: z.enum(['PERCENT','FIXED','QUANTITY_SLAB','VALUE_SLAB','BUY_X_GET_Y','FREE_PRODUCT']),
+  channel: z.enum(['PRIMARY','SECONDARY','BOTH']).default('SECONDARY'), productId: uuidSchema.nullish(), categoryId: uuidSchema.nullish(), brandId: uuidSchema.nullish(),
+  distributorId: uuidSchema.nullish(), retailerId: uuidSchema.nullish(), startsOn: dateSchema, endsOn: dateSchema,
+  priority: z.number().int().min(0).max(100000).default(100), exclusive: z.boolean().default(false), stackable: z.boolean().default(false),
+  discountPercent: decimal4.default('0'), discountAmount: decimal4.default('0'), minQuantity: decimal6.default('0'), minValue: decimal4.default('0'),
+  buyQuantity: decimal6.nullish(), freeQuantity: decimal6.nullish(), freeProductId: uuidSchema.nullish(),
+  maximumBenefit: decimal4.nullish(), budgetAmount: decimal4.nullish()
+});
+const schemeTransitionSchema = z.strictObject({ action: z.enum(['SUBMIT','APPROVE','ACTIVATE','EXPIRE','CANCEL']), reason: z.string().trim().min(3).max(500) });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -134,6 +145,19 @@ export class DistributionController {
   @Post('outlet-visits/:id/review') reviewOutletVisit(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
     const id = validateInput(uuidSchema, rawId); const input = validateInput(visitReviewSchema, raw);
     return this.run(req, tenantId, 'distribution.visit.review', true, (c, x) => this.service.reviewOutletVisit(c, x, id, input.notes));
+  }
+  @Get('schemes') schemes(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') rawOrganizationId: string) {
+    const organizationId = validateInput(uuidSchema, rawOrganizationId);
+    return this.run(req, tenantId, 'distribution.scheme.read', false, (c, x) => this.service.listSchemes(c, x, organizationId), { organizationId });
+  }
+  @Post('schemes') createScheme(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(schemeSchema, raw);
+    return this.run(req, tenantId, 'distribution.scheme.manage', true, (c, x) => this.service.createScheme(c, x, input), input);
+  }
+  @Post('schemes/:id/transition') transitionScheme(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId); const input = validateInput(schemeTransitionSchema, raw);
+    const permission = input.action === 'APPROVE' ? 'distribution.scheme.approve' : input.action === 'ACTIVATE' || input.action === 'EXPIRE' ? 'distribution.scheme.activate' : 'distribution.scheme.manage';
+    return this.run(req, tenantId, permission, true, (c, x) => this.service.transitionScheme(c, x, id, input.action, input.reason));
   }
   @Get('territories') territories(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listTerritories(c, x)); }
   @Post('territories') createTerritory(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {

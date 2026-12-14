@@ -37,6 +37,25 @@ type DistributionOrderInput = {
   lines: DistributionOrderLineInput[];
 };
 
+type DistributionSchemeInput = {
+  organizationId: string; branchId: string; code: string; name: string;
+  schemeType: 'PERCENT' | 'FIXED' | 'QUANTITY_SLAB' | 'VALUE_SLAB' | 'BUY_X_GET_Y' | 'FREE_PRODUCT';
+  channel: 'PRIMARY' | 'SECONDARY' | 'BOTH'; productId?: string | null; categoryId?: string | null; brandId?: string | null;
+  distributorId?: string | null; retailerId?: string | null; startsOn: string; endsOn: string;
+  priority: number; exclusive: boolean; stackable: boolean; discountPercent: string; discountAmount: string;
+  minQuantity: string; minValue: string; buyQuantity?: string | null; freeQuantity?: string | null;
+  freeProductId?: string | null; maximumBenefit?: string | null; budgetAmount?: string | null;
+};
+
+type SchemeRow = {
+  id: string; organization_id: string; branch_id: string; code: string; name: string; scheme_type: string;
+  product_id: string | null; category_id: string | null; brand_id: string | null;
+  distributor_id: string | null; retailer_id: string | null; priority: number; exclusive: boolean; stackable: boolean;
+  discount_percent: string; discount_amount: string; min_quantity: string; min_value: string;
+  buy_quantity: string | null; free_quantity: string | null; free_product_id: string | null;
+  maximum_benefit: string | null; budget_amount: string | null; reserved_benefit: string;
+};
+
 type DecimalScale = 4 | 6;
 
 function scaled(value: string, scale: DecimalScale): bigint {
@@ -53,6 +72,10 @@ function money(value: bigint): string {
   const whole = abs / 10000n;
   const fraction = (abs % 10000n).toString().padStart(4, '0');
   return `${negative ? '-' : ''}${whole}.${fraction}`;
+}
+
+function roundedPositiveDivide(value: bigint, divisor: bigint): bigint {
+  return (value + divisor / 2n) / divisor;
 }
 
 @Injectable()
@@ -245,6 +268,165 @@ export class DistributionService {
       if ((error as { code?: string }).code === '23505') throw new ConflictException('Product authorization already exists for this effective date');
       throw error;
     }
+  }
+
+  async listSchemes(client: PoolClient, ctx: VerifiedTenantContext, organizationId: string) {
+    if (this.emptyBranchScope(ctx)) return [];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && !ctx.allowedOrganizations.includes(organizationId)) throw new ForbiddenException('Organization scope denied');
+    return (await client.query(`SELECT * FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND organization_id=$2
+      AND ($3::boolean OR branch_id=ANY($4::uuid[])) ORDER BY created_at DESC LIMIT 500`,
+      [ctx.tenantId, organizationId, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedBranches])).rows;
+  }
+
+  async createScheme(client: PoolClient, ctx: VerifiedTenantContext, input: DistributionSchemeInput) {
+    this.assertOrgBranch(ctx, input.organizationId, input.branchId);
+    if (input.startsOn > input.endsOn) throw new BadRequestException('Scheme end date precedes start date');
+    if (input.exclusive && input.stackable) throw new BadRequestException('Exclusive scheme cannot stack');
+    const percent = scaled(input.discountPercent, 4); const fixed = scaled(input.discountAmount, 4);
+    const free = input.schemeType === 'BUY_X_GET_Y' || input.schemeType === 'FREE_PRODUCT';
+    if (free) {
+      if (!input.freeProductId || !input.buyQuantity || !input.freeQuantity || scaled(input.buyQuantity, 6) <= 0n || scaled(input.freeQuantity, 6) <= 0n)
+        throw new BadRequestException('Free goods schemes require product and positive buy/free quantities');
+      if (percent !== 0n || fixed !== 0n) throw new BadRequestException('Free goods scheme cannot also specify a discount');
+    } else if (percent <= 0n && fixed <= 0n) throw new BadRequestException('Discount scheme requires a positive benefit');
+    if (percent > 0n && fixed > 0n) throw new BadRequestException('Select percentage or fixed discount, not both');
+    if (percent > 1000000n) throw new BadRequestException('Scheme percentage cannot exceed 100');
+    if (input.schemeType === 'PERCENT' && percent === 0n) throw new BadRequestException('Percentage scheme requires a percentage');
+    if (input.schemeType === 'FIXED' && fixed === 0n) throw new BadRequestException('Fixed scheme requires an amount');
+    if (input.schemeType === 'QUANTITY_SLAB' && scaled(input.minQuantity, 6) <= 0n) throw new BadRequestException('Quantity slab requires a positive threshold');
+    if (input.schemeType === 'VALUE_SLAB' && scaled(input.minValue, 4) <= 0n) throw new BadRequestException('Value slab requires a positive threshold');
+    const scope = (await client.query('SELECT 1 FROM sv_data.branch WHERE tenant_id=$1 AND id=$2 AND organization_id=$3 AND active', [ctx.tenantId, input.branchId, input.organizationId])).rowCount;
+    if (!scope) throw new BadRequestException('Active branch is required in the scheme organization');
+    for (const productId of [input.productId, input.freeProductId]) {
+      if (!productId) continue;
+      const product = (await client.query('SELECT 1 FROM sv_data.product WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND product_type=\'GOODS\' AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)', [ctx.tenantId, productId, input.organizationId, input.branchId])).rowCount;
+      if (!product) throw new BadRequestException('Scheme product is inactive or outside organization/branch');
+    }
+    for (const [table, masterId] of [['product_category', input.categoryId], ['brand', input.brandId]] as const) {
+      if (!masterId) continue;
+      const master = (await client.query(`SELECT 1 FROM sv_data.${table} WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)`, [ctx.tenantId, masterId, input.organizationId, input.branchId])).rowCount;
+      if (!master) throw new BadRequestException('Scheme category or brand is outside organization/branch');
+    }
+    for (const [party, partyType] of [[input.distributorId, 'DISTRIBUTOR'], [input.retailerId, 'RETAILER']] as const) {
+      if (!party) continue;
+      const member = (await client.query('SELECT 1 FROM sv_data.customer WHERE tenant_id=$1 AND id=$2 AND customer_type=$5 AND active AND NOT archived AND (organization_id IS NULL OR organization_id=$3) AND (branch_id IS NULL OR branch_id=$4)', [ctx.tenantId, party, input.organizationId, input.branchId, partyType])).rowCount;
+      if (!member) throw new BadRequestException('Scheme party is outside organization/branch');
+    }
+    try {
+      const scheme = (await client.query(`INSERT INTO sv_data.distribution_scheme
+        (tenant_id,organization_id,branch_id,code,name,scheme_type,channel,product_id,category_id,brand_id,distributor_id,retailer_id,
+         starts_on,ends_on,priority,exclusive,stackable,discount_percent,discount_amount,min_quantity,min_value,buy_quantity,free_quantity,
+         free_product_id,maximum_benefit,budget_amount,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING *`,
+        [ctx.tenantId, input.organizationId, input.branchId, input.code.trim().toUpperCase(), input.name.trim(), input.schemeType, input.channel,
+         input.productId ?? null, input.categoryId ?? null, input.brandId ?? null, input.distributorId ?? null, input.retailerId ?? null,
+         input.startsOn, input.endsOn, input.priority, input.exclusive, input.stackable, input.discountPercent, input.discountAmount,
+         input.minQuantity, input.minValue, input.buyQuantity ?? null, input.freeQuantity ?? null, input.freeProductId ?? null,
+         input.maximumBenefit ?? null, input.budgetAmount ?? null, ctx.userId])).rows[0];
+      await client.query(`INSERT INTO sv_data.distribution_scheme_history(tenant_id,scheme_id,old_status,new_status,reason,actor_user_id)
+        VALUES($1,$2,NULL,'DRAFT','Scheme created',$3)`, [ctx.tenantId, scheme.id, ctx.userId]);
+      return scheme;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('Scheme code already exists');
+      throw error;
+    }
+  }
+
+  async transitionScheme(client: PoolClient, ctx: VerifiedTenantContext, schemeId: string, action: 'SUBMIT' | 'APPROVE' | 'ACTIVATE' | 'EXPIRE' | 'CANCEL', reason: string) {
+    const scheme = (await client.query<{ organization_id: string; branch_id: string; status: string; created_by: string; starts_on: string; ends_on: string }>(
+      'SELECT organization_id,branch_id,status,created_by,starts_on::text,ends_on::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [ctx.tenantId, schemeId]
+    )).rows[0];
+    if (!scheme) throw new NotFoundException('Scheme not found');
+    this.assertOrgBranch(ctx, scheme.organization_id, scheme.branch_id);
+    const allowed: Record<string, string[]> = { SUBMIT: ['DRAFT'], APPROVE: ['PENDING_APPROVAL'], ACTIVATE: ['APPROVED'], EXPIRE: ['ACTIVE'], CANCEL: ['DRAFT','PENDING_APPROVAL','APPROVED','ACTIVE'] };
+    if (!allowed[action]!.includes(scheme.status)) throw new ConflictException('Scheme transition is invalid');
+    if (action === 'APPROVE' && scheme.created_by === ctx.userId) throw new ForbiddenException('Scheme creator cannot approve own scheme');
+    if (action === 'ACTIVATE' && (scheme.ends_on < new Date().toISOString().slice(0, 10))) throw new ConflictException('Expired scheme cannot be activated');
+    const next = { SUBMIT: 'PENDING_APPROVAL', APPROVE: 'APPROVED', ACTIVATE: 'ACTIVE', EXPIRE: 'EXPIRED', CANCEL: 'CANCELLED' }[action];
+    const updated = (await client.query(`UPDATE sv_data.distribution_scheme SET status=$3,updated_at=now(),
+      approved_by=CASE WHEN $3='APPROVED' THEN $4 ELSE approved_by END,approved_at=CASE WHEN $3='APPROVED' THEN now() ELSE approved_at END,
+      activated_by=CASE WHEN $3='ACTIVE' THEN $4 ELSE activated_by END,activated_at=CASE WHEN $3='ACTIVE' THEN now() ELSE activated_at END
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, schemeId, next, ctx.userId])).rows[0];
+    await client.query('INSERT INTO sv_data.distribution_scheme_history(tenant_id,scheme_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6)', [ctx.tenantId, schemeId, scheme.status, next, reason.trim(), ctx.userId]);
+    return updated;
+  }
+
+  private async applyActiveSchemes(client: PoolClient, ctx: VerifiedTenantContext, input: DistributionOrderInput, saleInput: SaleInput,
+    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>) {
+    const schemes = (await client.query<SchemeRow>(`SELECT * FROM sv_data.distribution_scheme
+      WHERE tenant_id=$1 AND organization_id=$2 AND branch_id=$3 AND status='ACTIVE'
+        AND starts_on<=$4::date AND ends_on>=$4::date AND channel IN ('SECONDARY','BOTH')
+        AND (distributor_id IS NULL OR distributor_id=$5) AND (retailer_id IS NULL OR retailer_id=$6)
+      ORDER BY priority ASC,id FOR UPDATE`, [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null, input.retailerId])).rows;
+    if (!schemes.length) return { lines: saleInput.lines, approvedIndexes: new Set<number>(), applied: [] as Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }> };
+    const lines = saleInput.lines.map((line) => ({ ...line }));
+    const approvedIndexes = new Set<number>();
+    const applied: Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }> = [];
+    const benefitByScheme = new Map<string, bigint>();
+    for (let index = 0; index < input.lines.length; index++) {
+      const paid = input.lines[index]!; const priced = baseline.lines[index]!;
+      const product = (await client.query<{ category_id: string | null; brand_id: string | null }>('SELECT category_id,brand_id FROM sv_data.product WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, paid.productId])).rows[0];
+      const quantity = scaled(paid.quantity, 6); const price = scaled(String(priced.unit_price), 4);
+      const originalDiscount = scaled(paid.discount ?? '0', 4);
+      let selectedAllowsStack = true; let appliedToLine = false;
+      for (const scheme of schemes) {
+        if (!selectedAllowsStack) break;
+        if (appliedToLine && (!scheme.stackable || scheme.exclusive)) continue;
+        if ((scheme.product_id && scheme.product_id !== paid.productId) ||
+            (scheme.category_id && scheme.category_id !== product?.category_id) ||
+            (scheme.brand_id && scheme.brand_id !== product?.brand_id)) continue;
+        if (quantity < scaled(String(scheme.min_quantity), 6)) continue;
+        const lineValue = roundedPositiveDivide((price - originalDiscount) * quantity, 1000000n);
+        if (lineValue < scaled(String(scheme.min_value), 4)) continue;
+        let discount = 0n; let freeQuantity = 0n; let freeProductId: string | null = null; let freeUomId: string | null = null;
+        let freeUnitPrice = 0n;
+        if (['PERCENT','FIXED','QUANTITY_SLAB','VALUE_SLAB'].includes(scheme.scheme_type)) {
+          const percent = scaled(String(scheme.discount_percent), 4);
+          discount = percent > 0n ? roundedPositiveDivide(price * percent, 1000000n) : scaled(String(scheme.discount_amount), 4);
+          if (discount <= 0n || scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount > price) continue;
+        } else {
+          const buy = scaled(String(scheme.buy_quantity), 6); const free = scaled(String(scheme.free_quantity), 6);
+          const multiplier = scheme.scheme_type === 'FREE_PRODUCT' ? (quantity >= buy ? 1n : 0n) : quantity / buy;
+          freeQuantity = multiplier * free;
+          if (freeQuantity <= 0n || !scheme.free_product_id) continue;
+          freeProductId = scheme.free_product_id;
+          const freeProduct = (await client.query<{ base_uom_id: string }>('SELECT base_uom_id FROM sv_data.product WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND product_type=\'GOODS\'', [ctx.tenantId, freeProductId])).rows[0];
+          if (!freeProduct) throw new ConflictException('Active free product is required');
+          freeUomId = freeProduct.base_uom_id;
+          const quoted = await this.salesDocs.prepare(client, ctx, { ...saleInput, lines: [{ productId: freeProductId, uomId: freeUomId, quantity: '1' }] }, 'ORDER');
+          freeUnitPrice = scaled(String(quoted.lines[0]!.unit_price), 4);
+        }
+        const benefit = discount > 0n ? roundedPositiveDivide(discount * quantity, 1000000n) : roundedPositiveDivide(freeUnitPrice * freeQuantity, 1000000n);
+        if (benefit <= 0n) continue;
+        if (scheme.maximum_benefit && benefit > scaled(String(scheme.maximum_benefit), 4)) continue;
+        const prior = benefitByScheme.get(scheme.id) ?? 0n;
+        if (scheme.budget_amount && scaled(String(scheme.reserved_benefit), 4) + prior + benefit > scaled(String(scheme.budget_amount), 4)) continue;
+        if (discount > 0n) {
+          lines[index] = { ...lines[index]!, unitDiscount: money(scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount) };
+          approvedIndexes.add(index);
+        }
+        let freeLine: number | null = null;
+        if (freeQuantity > 0n && freeProductId && freeUomId) {
+          freeLine = lines.length + 1;
+          lines.push({ productId: freeProductId, uomId: freeUomId, quantity: `${freeQuantity / 1000000n}.${(freeQuantity % 1000000n).toString().padStart(6, '0')}`, unitPrice: '0', unitDiscount: '0' });
+          approvedIndexes.add(freeLine - 1);
+        }
+        benefitByScheme.set(scheme.id, prior + benefit);
+        applied.push({ scheme, paidLine: index + 1, freeLine, benefit, freeQty: `${freeQuantity / 1000000n}.${(freeQuantity % 1000000n).toString().padStart(6, '0')}`,
+          snapshot: { schemeCode: scheme.code, schemeName: scheme.name, schemeType: scheme.scheme_type, priority: scheme.priority,
+            paidProductId: paid.productId, discountPerUnit: money(discount), freeProductId, freeQuantity: `${freeQuantity / 1000000n}.${(freeQuantity % 1000000n).toString().padStart(6, '0')}`,
+            monetaryBenefit: money(benefit), source: 'APPROVED_SCHEME', priceBeforeDiscount: money(price) } });
+        appliedToLine = true;
+        selectedAllowsStack = scheme.stackable && !scheme.exclusive;
+      }
+    }
+    if (lines.length > 100) throw new BadRequestException('Order exceeds the Sales engine line limit after free goods');
+    for (const [schemeId, benefit] of benefitByScheme) {
+      const reserved = await client.query(`UPDATE sv_data.distribution_scheme SET reserved_benefit=reserved_benefit+$3::numeric,updated_at=now()
+        WHERE tenant_id=$1 AND id=$2 AND (budget_amount IS NULL OR reserved_benefit+$3::numeric<=budget_amount)`, [ctx.tenantId, schemeId, money(benefit)]);
+      if (!reserved.rowCount) throw new ConflictException('Scheme budget exhausted by a concurrent order');
+    }
+    return { lines, approvedIndexes, applied };
   }
 
   async salesForceAssignments(client: PoolClient, ctx: VerifiedTenantContext, territoryId: string) {
@@ -552,11 +734,18 @@ export class DistributionService {
         unitDiscount: line.discount || undefined
       }))
     };
-    const prepared = await this.salesDocs.prepare(client, ctx, saleInput, 'ORDER');
+    const baseline = await this.salesDocs.prepare(client, ctx, saleInput, 'ORDER');
+    const promotion = await this.applyActiveSchemes(client, ctx, data, saleInput, baseline);
+    saleInput.lines = promotion.lines;
+    const prepared = promotion.applied.length
+      ? await this.salesDocs.prepare(client, ctx, saleInput, 'ORDER', promotion.approvedIndexes)
+      : baseline;
     const salesOrder = await this.salesDocs.insert(client, ctx, 'ORDER', saleInput, prepared);
     const taxTotal = prepared.lines.reduce((sum, line) => sum + scaled(String(line.tax_snapshot.total_tax_amount), 4), 0n);
     const subtotal = prepared.lines.reduce((sum, line) => sum + scaled(String(line.gross_amount), 4) - scaled(String(line.tax_snapshot.total_tax_amount), 4), 0n);
-    const discountTotal = prepared.lines.reduce((sum, line) => sum + scaled(String(line.product_snapshot.documentDiscount ?? '0'), 4), 0n);
+    const discountTotal = prepared.lines.reduce((sum, line) => sum +
+      roundedPositiveDivide(scaled(String(line.unit_discount), 4) * scaled(String(line.quantity), 6), 1000000n) +
+      scaled(String(line.product_snapshot.documentDiscount ?? '0'), 4), 0n);
     const total = scaled(prepared.total, 4);
     const order = (await client.query(
       `INSERT INTO sv_data.distribution_order(tenant_id,order_number,organization_id,branch_id,warehouse_id,distributor_id,retailer_id,route_id,sales_document_id,order_date,requested_delivery_date,currency,subtotal,discount_total,tax_total,total,notes,owner_user_id,created_by,updated_by)
@@ -564,11 +753,19 @@ export class DistributionService {
       [ctx.tenantId, orderNumber, data.organizationId, data.branchId, data.warehouseId, data.distributorId ?? null, data.retailerId, data.routeId ?? null, salesOrder.id, saleInput.documentDate, data.requestedDeliveryDate ?? null, money(subtotal), money(discountTotal), money(taxTotal), money(total), data.notes ?? '', ctx.userId]
     )).rows[0];
     for (let i = 0; i < prepared.lines.length; i++) {
-      const input = data.lines[i]!; const computed = prepared.lines[i]!;
+      const input = saleInput.lines[i]!; const computed = prepared.lines[i]!;
       await client.query(
         `INSERT INTO sv_data.distribution_order_line(tenant_id,order_id,line_number,product_id,uom_id,quantity,unit_price,discount,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [ctx.tenantId, order.id, i + 1, input.productId, input.uomId, input.quantity, computed.unit_price, computed.unit_discount, money(scaled(String(computed.tax_snapshot.cgst_percent), 4) + scaled(String(computed.tax_snapshot.sgst_percent), 4) + scaled(String(computed.tax_snapshot.igst_percent), 4) + scaled(String(computed.tax_snapshot.cess_percent), 4)), computed.gross_amount]
       );
+    }
+    for (const item of promotion.applied) {
+      await client.query(`INSERT INTO sv_data.distribution_applied_scheme
+        (tenant_id,order_id,scheme_id,paid_line_number,free_line_number,monetary_benefit,free_quantity,snapshot_json)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`, [ctx.tenantId, order.id, item.scheme.id, item.paidLine, item.freeLine,
+        money(item.benefit), item.freeQty, JSON.stringify(item.snapshot)]);
+      await client.query(`INSERT INTO sv_data.distribution_scheme_budget_event(tenant_id,scheme_id,order_id,delta_amount,reason,actor_user_id)
+        VALUES($1,$2,$3,$4,'Approved promotion reserved on order creation',$5)`, [ctx.tenantId, item.scheme.id, order.id, money(item.benefit), ctx.userId]);
     }
     return order;
   }
@@ -655,7 +852,18 @@ export class DistributionService {
         [ctx.tenantId, id, result.delivery.id, result.invoice.id, ctx.userId]
       )).rows[0];
     }
-    if (action === 'CANCEL') await this.transitionSalesOrder(client, ctx, id, 'CANCEL', reason);
+    if (action === 'CANCEL') {
+      await this.transitionSalesOrder(client, ctx, id, 'CANCEL', reason);
+      const benefits = (await client.query<{ scheme_id: string; total: string }>(`SELECT scheme_id,sum(monetary_benefit)::text total
+        FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND order_id=$2 GROUP BY scheme_id`, [ctx.tenantId, id])).rows;
+      for (const benefit of benefits) {
+        const released = await client.query(`UPDATE sv_data.distribution_scheme SET reserved_benefit=reserved_benefit-$3::numeric,updated_at=now()
+          WHERE tenant_id=$1 AND id=$2 AND reserved_benefit>=$3::numeric`, [ctx.tenantId, benefit.scheme_id, benefit.total]);
+        if (!released.rowCount) throw new ConflictException('Scheme budget reservation is inconsistent');
+        await client.query(`INSERT INTO sv_data.distribution_scheme_budget_event(tenant_id,scheme_id,order_id,delta_amount,reason,actor_user_id)
+          VALUES($1,$2,$3,-$4::numeric,$5,$6)`, [ctx.tenantId, benefit.scheme_id, id, benefit.total, reason, ctx.userId]);
+      }
+    }
     const next = action === 'SUBMIT' ? 'SUBMITTED' : action === 'APPROVE' ? 'APPROVED' : action === 'DISPATCH' ? 'DISPATCH_READY' : 'CANCELLED';
     return (await client.query('UPDATE sv_data.distribution_order SET status=$3,updated_by=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *', [ctx.tenantId, id, next, ctx.userId])).rows[0];
   }

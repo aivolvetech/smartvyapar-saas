@@ -369,7 +369,7 @@ export class SalesDocumentService {
       basis: 'OPERATIONAL_SALES_RECORDS'
     };
   }
-  async prepare(c: PoolClient, x: VerifiedTenantContext, input: SaleInput, kind: SalesKind) {
+  async prepare(c: PoolClient, x: VerifiedTenantContext, input: SaleInput, kind: SalesKind, approvedPromotionLineIndexes?: ReadonlySet<number>) {
     const scope = await this.common.assertScope(c, x, input.warehouseId);
     if (scope.organizationId !== input.organizationId || scope.branchId !== input.branchId)
       throw new BadRequestException('Warehouse must match organization and branch');
@@ -457,7 +457,7 @@ export class SalesDocumentService {
     const party = { ...(customer ?? { name: 'Walk-in customer' }), billing, shipping };
     const prepared = [];
     let netTotal = 0n;
-    for (const l of input.lines) {
+    for (const [lineIndex, l] of input.lines.entries()) {
       const p = (
         await c.query(
           `SELECT p.id,p.name,p.product_code,p.hsn_sac_code,p.base_uom_id,p.tax_rate_id,p.product_type,u.code AS uom_code FROM sv_data.product p JOIN sv_data.unit_of_measure u ON(u.tenant_id,u.id)=(p.tenant_id,$3) WHERE p.tenant_id=$1 AND p.id=$2 AND p.active AND NOT p.archived AND p.product_type='GOODS' AND(p.organization_id IS NULL OR p.organization_id=$4) AND(p.branch_id IS NULL OR p.branch_id=$5) AND(p.base_uom_id=$3 OR EXISTS(SELECT 1 FROM sv_data.product_uom pu WHERE pu.tenant_id=p.tenant_id AND pu.product_id=p.id AND pu.uom_id=$3 AND pu.active AND pu.sales_allowed))`,
@@ -482,12 +482,12 @@ export class SalesDocumentService {
       if (
         l.unitPrice !== undefined &&
         dec(l.unitPrice) !== dec(price.unit_selling_price) &&
-        !x.effectivePermissions.includes('sales.price.override')
+        !x.effectivePermissions.includes('sales.price.override') && !approvedPromotionLineIndexes?.has(lineIndex)
       )
         throw new ForbiddenException('Price override permission required');
       const unit = l.unitPrice ?? price.unit_selling_price,
         discount = l.unitDiscount ?? '0';
-      if (dec(discount) > 0n && !x.effectivePermissions.includes('sales.discount.override'))
+      if (dec(discount) > 0n && !x.effectivePermissions.includes('sales.discount.override') && !approvedPromotionLineIndexes?.has(lineIndex))
         throw new ForbiddenException('Discount permission required');
       if (dec(discount) > dec(unit)) throw new BadRequestException('Discount exceeds price');
       if (dec(price.mrp) > 0n && dec(unit) > dec(price.mrp))
@@ -579,7 +579,7 @@ export class SalesDocumentService {
       const net = r.net - allocation;
       if (
         net * 1000000n < r.floor4 * qty(r.l.quantity) &&
-        !x.effectivePermissions.includes('pricing.override_min_price')
+        !x.effectivePermissions.includes('pricing.override_min_price') && !approvedPromotionLineIndexes?.has(i)
       )
         throw new ForbiddenException('Discounted price is below its minimum selling price');
       const t = r.tax;
