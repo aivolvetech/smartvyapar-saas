@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -7,6 +7,7 @@ import { extractDeclaredChannel, verifyTenantContext, type VerifiedTenantContext
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { DistributionService } from './distribution.service.js';
+import { DistributionReportService, type DistributionReportKind } from './distribution-report.service.js';
 
 const decimal4 = z.string().trim().regex(/^\d+(\.\d{1,4})?$/, 'Value must be a non-negative decimal with up to 4 places');
 const decimal6 = z.string().trim().regex(/^\d+(\.\d{1,6})?$/, 'Quantity must be a non-negative decimal with up to 6 places');
@@ -60,6 +61,11 @@ const stockPolicySchema = z.strictObject({ organizationId: uuidSchema, branchId:
   safetyStock: decimal6.default('0'), reorderLevel: decimal6, reorderQuantity: decimal6.default('0'),
   supplierLeadDays: z.number().int().min(0).max(365).default(0) });
 const replenishmentActionSchema = z.strictObject({ action: z.enum(['APPROVE','REJECT','CANCEL','CONVERT']), reason: z.string().trim().min(3).max(500) });
+const reportQuerySchema = z.strictObject({ kind: z.enum(['PRIMARY_SALES','SECONDARY_SALES','DISTRIBUTOR_PERFORMANCE','RETAILER_PERFORMANCE',
+  'TERRITORY_PERFORMANCE','REPRESENTATIVE_PRODUCTIVITY','BEAT_PRODUCTIVITY','OUTLET_COVERAGE','TARGETS_VS_ACHIEVEMENT',
+  'SCHEME_UTILIZATION','CLAIMS_SETTLEMENTS','STOCK_REPLENISHMENT','OUTSTANDING_COLLECTIONS','RETURNS_EXPIRY']),
+  from: dateSchema, to: dateSchema, offset: z.coerce.number().int().min(0).max(100000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50) });
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
@@ -68,10 +74,11 @@ export class DistributionController {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(DatabaseService) private readonly db: DatabaseService,
-    @Inject(DistributionService) private readonly service: DistributionService
+    @Inject(DistributionService) private readonly service: DistributionService,
+    @Inject(DistributionReportService) private readonly reports: DistributionReportService
   ) {}
 
-  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean }, purchasePermission?: string) {
+  private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean; write?: boolean }, purchasePermission?: string) {
     const t = validateInput(uuidSchema, tenantId); const identity = await this.auth.verifyRequest(req);
     return this.db.withTenant(identity.id, t, async (client) => {
       const ctx = await verifyTenantContext(client, identity, t, {
@@ -82,7 +89,7 @@ export class DistributionController {
       if (accounting) {
         await verifyTenantContext(client, identity, t, {
           category: 'COMMERCIAL_MODULE', featureCode: 'accounting', moduleCode: 'accounting', requireModuleImplemented: true,
-          requiredPermission: accounting.permission, write: true, admin: accounting.admin ?? false,
+          requiredPermission: accounting.permission, write: accounting.write ?? true, admin: accounting.admin ?? false,
           declaredChannel: extractDeclaredChannel(req),
           targetOrganizationId: scope?.organizationId ?? null, targetBranchId: scope?.branchId ?? null
         });
@@ -112,6 +119,21 @@ export class DistributionController {
   }
 
   @Get('dashboard') dashboard(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.report.read', false, (c, x) => this.service.dashboard(c, x)); }
+  @Get('reports') report(@Req() req: Request, @Param('tenantId') tenantId: string, @Query() rawQuery: unknown) {
+    const query = validateInput(reportQuerySchema, rawQuery);
+    if (query.to < query.from) throw new BadRequestException('Report end date must be on or after start date');
+    return this.run(req, tenantId, 'distribution.report.read', false, async (c, x) => {
+      if (query.kind === 'TARGETS_VS_ACHIEVEMENT') {
+        const rows = await this.service.listTargets(c, x, query.offset, query.limit + 1, query.from, query.to);
+        return { kind: query.kind, rows: rows.slice(0, query.limit), hasMore: rows.length > query.limit, offset: query.offset, limit: query.limit };
+      }
+      if (query.kind === 'STOCK_REPLENISHMENT') {
+        const rows = await this.service.stockPolicies(c, x, query.offset, query.limit + 1);
+        return { kind: query.kind, rows: rows.slice(0, query.limit), hasMore: rows.length > query.limit, offset: query.offset, limit: query.limit };
+      }
+      return this.reports.report(c, x, query.kind as DistributionReportKind, query.from, query.to, query.offset, query.limit);
+    }, undefined, query.kind === 'OUTSTANDING_COLLECTIONS' ? { permission: 'accounting.reports.read', write: false } : undefined);
+  }
   @Get('targets') targets(@Req() req: Request, @Param('tenantId') tenantId: string) {
     return this.run(req, tenantId, 'distribution.target.read', false, (c, x) => this.service.listTargets(c, x));
   }

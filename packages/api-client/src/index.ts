@@ -3469,6 +3469,9 @@ export function createApiClient(config: ApiClientConfig) {
     ,
     distributionDashboard: (tenantId: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    distributionReport: (tenantId: string, kind: string, from: string, to: string, offset = 0, limit = 50) =>
+      request<{ kind: string; rows: Array<Record<string, unknown>>; hasMore: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/reports?kind=${encodeURIComponent(kind)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${offset}&limit=${limit}`),
     listDistributionTargets: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets`),
     distributionTargetDetail: (tenantId: string, targetId: string) =>

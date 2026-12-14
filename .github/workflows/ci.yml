@@ -149,7 +149,9 @@ jobs:
         run: |
           node --input-type=module -e 'for (const url of ["http://127.0.0.1:3344/v1/health/ready","http://127.0.0.1:5173"]) { let ok=false; for(let i=0;i<120;i++){try{const r=await fetch(url); if(r.ok){ok=true;break;}}catch{} await new Promise(r=>setTimeout(r,500));} if(!ok) throw new Error(`Target not ready: ${url}`); }'
       - name: Run real distribution browser workflows
-        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/m10-6-distribution-browser.mjs
+        run: |
+          node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/m10-6-distribution-browser.mjs
+          node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/m10-6-1-advanced-browser.mjs
         env:
           CLIENT_URL: http://127.0.0.1:5173
           API_URL: http://127.0.0.1:3344/v1

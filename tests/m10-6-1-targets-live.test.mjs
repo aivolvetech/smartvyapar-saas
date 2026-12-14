@@ -27,7 +27,7 @@ test('M10.6.1 approved sales targets use posted invoices net of returns', {
     await admin.query(`INSERT INTO sv_control.entitlement(tenant_id,feature_code,enabled) VALUES($1,'distribution_management',true)
       ON CONFLICT(tenant_id,feature_code) DO UPDATE SET enabled=true`, [f.tenant]);
     await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY[
-      'distribution.target.read','distribution.target.manage','distribution.target.approve','distribution.order.create',
+      'distribution.target.read','distribution.target.manage','distribution.target.approve','distribution.report.read','distribution.order.create',
       'distribution.order.approve','distribution.order.dispatch']::text[] WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`, [f.tenant,[f.owner.id,f.approver.id]]);
     const call = async (module,path,body,actor=f.owner,method=body===undefined?'GET':'POST') => {
       const response = await fetch(`${baseUrl}/v1/tenants/${f.tenant}${module}${path}`, { method,
@@ -68,6 +68,27 @@ test('M10.6.1 approved sales targets use posted invoices net of returns', {
     assert.equal(final.actual,'150.000000');
     assert.equal(final.achievementPercent,'50.0000');
     assert.equal(final.remaining,'150.000000');
+    const report = await request('/distribution',`/reports?kind=SECONDARY_SALES&from=${date}&to=${date}`);
+    assert.equal(report.rows.length,2);
+    assert.equal(report.rows.reduce((sum,row)=>sum+Number(row.revenue),0),150);
+    const firstPage = await request('/distribution',`/reports?kind=SECONDARY_SALES&from=${date}&to=${date}&limit=1`);
+    assert.equal(firstPage.rows.length,1);assert.equal(firstPage.hasMore,true);
+    const secondPage = await request('/distribution',`/reports?kind=SECONDARY_SALES&from=${date}&to=${date}&limit=1&offset=1`);
+    assert.equal(secondPage.rows.length,1);assert.equal(secondPage.hasMore,false);
+    assert.notEqual(firstPage.rows[0].id,secondPage.rows[0].id);
+    const performance = await request('/distribution',`/reports?kind=RETAILER_PERFORMANCE&from=${date}&to=${date}`);
+    assert.equal(performance.rows[0].revenue,'150.0000');
+    const targetReport = await request('/distribution',`/reports?kind=TARGETS_VS_ACHIEVEMENT&from=${date}&to=${date}`);
+    assert.equal(targetReport.rows[0].actual,'150.000000');
+    const returnsReport = await request('/distribution',`/reports?kind=RETURNS_EXPIRY&from=${date}&to=${date}`);
+    assert.equal(returnsReport.rows[0].source_type,'SALES_RETURN');
+    const primary = await request('/distribution',`/reports?kind=PRIMARY_SALES&from=${date}&to=${date}`);
+    assert.equal(primary.rows.length,0,'Secondary invoices must not double-count as primary sales');
+    for (const kind of ['DISTRIBUTOR_PERFORMANCE','TERRITORY_PERFORMANCE','REPRESENTATIVE_PRODUCTIVITY',
+      'BEAT_PRODUCTIVITY','OUTLET_COVERAGE','SCHEME_UTILIZATION','CLAIMS_SETTLEMENTS','STOCK_REPLENISHMENT']) {
+      const result = await request('/distribution',`/reports?kind=${kind}&from=${date}&to=${date}`);
+      assert.ok(Array.isArray(result.rows),kind);
+    }
     const invalid = await call('/distribution','/targets',{...targetInput,code:'BAD',metric:'COLLECTION',subjectType:'PRODUCT',subjectId:f.product});
     assert.equal(invalid.status,400);
     const checksum = createHash('sha256').update(readFileSync('packages/database/migrations/048_m10_6_1_distribution_targets.sql')).digest('hex');

@@ -123,11 +123,13 @@ export class DistributionService {
     return ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length === 0;
   }
 
-  async listTargets(client: PoolClient, ctx: VerifiedTenantContext) {
+  async listTargets(client: PoolClient, ctx: VerifiedTenantContext, offset = 0, limit = 200, from?: string, to?: string) {
     if (this.emptyBranchScope(ctx)) return [];
     const rows = (await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_target
       WHERE tenant_id=$1 AND ($2::boolean OR (organization_id=ANY($3::uuid[]) AND branch_id=ANY($4::uuid[])))
-      ORDER BY starts_on DESC,code LIMIT 200`, [ctx.tenantId, ctx.role === 'OWNER' || ctx.role === 'ADMIN', ctx.allowedOrganizations, ctx.allowedBranches])).rows;
+      AND ($5::date IS NULL OR ends_on >= $5::date) AND ($6::date IS NULL OR starts_on <= $6::date)
+      ORDER BY starts_on DESC,code LIMIT $7 OFFSET $8`, [ctx.tenantId, ctx.role === 'OWNER' || ctx.role === 'ADMIN',
+      ctx.allowedOrganizations, ctx.allowedBranches, from ?? null, to ?? null, limit, offset])).rows;
     const result = [];
     for (const row of rows) result.push(await this.targetDetail(client, ctx, row.id));
     return result;
@@ -270,11 +272,12 @@ export class DistributionService {
     return row;
   }
 
-  async stockPolicies(client: PoolClient, ctx: VerifiedTenantContext) {
+  async stockPolicies(client: PoolClient, ctx: VerifiedTenantContext, offset = 0, limit = 200) {
     if (this.emptyBranchScope(ctx)) return [];
     const rows = (await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_stock_policy WHERE tenant_id=$1
       AND ($2::boolean OR (organization_id=ANY($3::uuid[]) AND branch_id=ANY($4::uuid[]) AND warehouse_id=ANY($5::uuid[])))
-      ORDER BY updated_at DESC LIMIT 200`, [ctx.tenantId,ctx.role==='OWNER'||ctx.role==='ADMIN',ctx.allowedOrganizations,ctx.allowedBranches,ctx.allowedWarehouses])).rows;
+      ORDER BY updated_at DESC LIMIT $6 OFFSET $7`, [ctx.tenantId,ctx.role==='OWNER'||ctx.role==='ADMIN',
+      ctx.allowedOrganizations,ctx.allowedBranches,ctx.allowedWarehouses,limit,offset])).rows;
     const result = [];
     for (const row of rows) result.push(await this.stockPolicyView(client,ctx,row.id));
     return result;
