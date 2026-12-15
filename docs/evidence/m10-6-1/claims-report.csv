@@ -1,2 +1,2 @@
 "id","claim_type","status","claim_date","claimant_customer_id","claimed_amount","approved_amount","posted_settlement"
-"65b96072-2ade-4ede-97da-504f722c76c3","DAMAGE","PARTIALLY_SETTLED","2026-12-14T00:00:00.000Z","908bbab1-9bd0-472a-97bf-32fe65316bd4","20.0000","20.0000","10.0000"
+"1a4c0639-8326-4d8a-a949-59975e2b2e14","DAMAGE","PARTIALLY_SETTLED","2026-12-15T00:00:00.000Z","53ca0d4f-0104-42c4-a50b-6b6f75d3298a","20.0000","15.0000","10.0000"

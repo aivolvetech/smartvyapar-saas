@@ -54,18 +54,21 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
   const [busy,setBusy] = useState(false);
   const [reportOffset,setReportOffset] = useState(0);
   const [hasMore,setHasMore] = useState(false);
+  const [reportDetail,setReportDetail] = useState<Row|null>(null);
+  const [lookupSearch,setLookupSearch] = useState<Record<string,string>>({});
   const [selectedPlan,setSelectedPlan] = useState('');
   const [form,setForm] = useState<Record<string,string>>({ organizationId:organizations[0]?.id ?? '', branchId:branches[0]?.id ?? '',
-    warehouseId:warehouses[0]?.id ?? '', startsOn:today(), endsOn:today(), date:today(), from:today().slice(0,7)+'-01',to:today(),
+    warehouseId:warehouses[0]?.id ?? '', startsOn:today(), endsOn:today(), date:today(), claimDate:today(), from:today().slice(0,7)+'-01',to:today(),
     metric:'REVENUE',subjectType:'RETAILER',periodType:'DAILY',schemeType:'PERCENT',claimType:'DAMAGE',
-    reportKind:'SECONDARY_SALES',channel:'SECONDARY',targetAmount:'1',claimedAmount:'1',quantity:'1',
+    reportKind:'SECONDARY_SALES',channel:'SECONDARY',priority:'100',exclusive:'true',stackable:'false',targetAmount:'1',claimedAmount:'1',quantity:'1',
     minStock:'0',maxStock:'10',safetyStock:'0',reorderLevel:'5',reorderQuantity:'0',supplierLeadDays:'0' });
   const get = (key:string) => form[key] ?? '';
   const set = (key:string,value:string) => setForm((old)=>({ ...old,[key]:value }));
   const choose = (key:string,label:string,items:Row[],display='name',optional=false) =>
-    <label>{label}<select aria-label={label} value={get(key)} onChange={(e)=>set(key,e.target.value)}>
+    <label>{label}{items.length>10 && <input aria-label={`Search ${label}`} placeholder={`Search ${label.toLowerCase()}`} value={lookupSearch[key]??''} onChange={(e)=>setLookupSearch((old)=>({...old,[key]:e.target.value}))}/>}
+      <select aria-label={label} value={get(key)} onChange={(e)=>set(key,e.target.value)}>
       <option value="">{optional ? 'None' : `Select ${label.toLowerCase()}`}</option>
-      {items.map((item)=><option key={str(item.id)} value={str(item.id)}>{str(item[display] ?? item.code ?? item.id)}</option>)}
+      {items.filter((item)=>str(item.id)===get(key) || str(item[display] ?? item.code ?? item.id).toLowerCase().includes((lookupSearch[key]??'').toLowerCase())).map((item)=><option key={str(item.id)} value={str(item.id)}>{str(item[display] ?? item.code ?? item.id)}</option>)}
     </select></label>;
   const input = (key:string,label:string,kind='text') =>
     <label>{label}<input aria-label={label} type={kind} value={get(key)} onChange={(e)=>set(key,e.target.value)}/></label>;
@@ -88,7 +91,7 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
       if (route!=='distribution-reports') setRows(data as Row[]);
       if (route==='distribution-reports') {
         const page=await api.distributionReport(tenantId,form.reportKind ?? '',form.from ?? '',form.to ?? '',reportOffset);
-        setRows(page.rows);setHasMore(page.hasMore);
+        setRows(page.rows);setHasMore(page.hasMore);setReportDetail(null);
       }
       if (route==='distribution-hierarchy') setLevels(await api.listDistributionHierarchyLevels(tenantId,org));
       if (route==='distribution-replenishment') setExtra(await api.listDistributionReplenishments(tenantId));
@@ -149,7 +152,9 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
     }
     if (route==='distribution-claims') {
       const next=status==='DRAFT'?'SUBMIT':status==='SUBMITTED'?'APPROVE':'';
-      return <>{next && <button type="button" onClick={()=>{ const why=reason(next); if (why) void act(()=>api.transitionDistributionClaim(tenantId,id,{action:next,reason:why,...(next==='APPROVE'?{approvedAmount:str(row.claimed_amount)}:{})}),`Claim ${next.toLowerCase()}.`); }}>{next}</button>}
+      return <>{next && <button type="button" onClick={()=>{ const why=reason(next); if (why) void act(()=>api.transitionDistributionClaim(tenantId,id,{action:next,reason:why,...(next==='APPROVE'?{approvedAmount:get('approvedAmount')||str(row.claimed_amount)}:{})}),`Claim ${next.toLowerCase()}.`); }}>{next}</button>}
+        {status==='SUBMITTED' && <button type="button" onClick={()=>{const why=reason('Reject');if(why) void act(()=>api.transitionDistributionClaim(tenantId,id,{action:'REJECT',reason:why}),'Claim rejected.');}}>Reject</button>}
+        {status==='DRAFT' && <button type="button" onClick={()=>{const why=reason('Cancel');if(why) void act(()=>api.transitionDistributionClaim(tenantId,id,{action:'CANCEL',reason:why}),'Claim cancelled.');}}>Cancel</button>}
         {['APPROVED','PARTIALLY_SETTLED'].includes(status) && <button type="button" onClick={()=>{ const accountId=get('expenseAccountId');if (!accountId) return onMessage('Load and select an expense account.','error');void act(()=>api.createDistributionClaimSettlement(tenantId,id,{idempotencyKey:crypto.randomUUID(),amount:get('settlementAmount'),expenseAccountId:accountId,settlementDate:today()}),'Claim reimbursement voucher created.'); }}>Settle</button>}</>;
     }
     if (route==='distribution-targets') {
@@ -189,24 +194,28 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
       <div className="accounting-form-grid">{choose('routeId','Route',routes)}{choose('representativeUserId','Representative',users,'name')}{input('date','Visit date','date')}
         <button type="button" onClick={()=>void act(()=>api.createDistributionBeatPlan(tenantId,{routeId:get('routeId'),representativeUserId:get('representativeUserId'),visitDate:get('date'),notes:get('notes')}),'Beat plan created.')}>Plan visits</button></div>
       <div className="accounting-form-grid">{select('productive','Productive',['false','true'])}
-        {choose('visitOrderId','Linked order',orders,'order_number',true)}{choose('visitCollectionId','Linked collection',collections,'reference',true)}</div>
+        {choose('visitOrderId','Linked order',orders,'order_number',true)}{choose('visitCollectionId','Linked collection',collections,'reference',true)}{input('rescheduledDate','Rescheduled date','date')}</div>
       {selectedPlan && <div className="accounting-table-wrap"><h3>Outlet visits</h3><table className="accounting-table"><thead><tr><th>Stop</th><th>Status</th><th>Actions</th></tr></thead><tbody>{visits.map((visit)=><tr key={str(visit.id)}><td>{str(visit.stop_id)}</td><td>{str(visit.status)}</td><td className="actions">
-        {['CHECK_IN','COMPLETE','MISS'].map((action)=><button key={action} type="button" onClick={()=>{ const why=reason(action);if(why) void act(()=>api.transitionDistributionOutletVisit(tenantId,str(visit.id),{action,remarks:why,...(action==='COMPLETE'?{productive:get('productive')==='true',orderId:get('visitOrderId')||null,collectionId:get('visitCollectionId')||null}:{})}),`Visit ${action.toLowerCase()}.`); }}>{action}</button>)}
+        {['CHECK_IN','COMPLETE','MISS','RESCHEDULE'].map((action)=><button key={action} type="button" onClick={()=>{ const why=reason(action);if(why) void act(()=>api.transitionDistributionOutletVisit(tenantId,str(visit.id),{action,remarks:why,...(action==='COMPLETE'?{productive:get('productive')==='true',orderId:get('visitOrderId')||null,collectionId:get('visitCollectionId')||null}:action==='RESCHEDULE'?{rescheduledDate:get('rescheduledDate')}:{})}),`Visit ${action.toLowerCase()}.`); }}>{action}</button>)}
         <button type="button" onClick={()=>{ const why=reason('Review');if(why) void act(()=>api.reviewDistributionOutletVisit(tenantId,str(visit.id),{notes:why}),'Visit reviewed.'); }}>Review</button>
       </td></tr>)}</tbody></table></div>}
     </>}
     {route==='distribution-schemes' && <div className="accounting-form-grid">{orgBranch}{input('code','Scheme code')}{input('name','Scheme name')}
       {select('schemeType','Scheme type',['PERCENT','FIXED','QUANTITY_SLAB','VALUE_SLAB','BUY_X_GET_Y','FREE_PRODUCT'])}
-      {choose('productId','Product',products,'name',true)}{choose('freeProductId','Free product',products,'name',true)}
-      {choose('retailerId','Retailer',retailers,'name',true)}{input('startsOn','Starts on','date')}{input('endsOn','Ends on','date')}
-      {input('discountPercent','Discount percent')}{input('discountAmount','Discount amount')}{input('minQuantity','Minimum quantity')}
-      {input('buyQuantity','Buy quantity')}{input('freeQuantity','Free quantity')}{input('budgetAmount','Budget amount')}
-      <button type="button" onClick={()=>void act(()=>api.createDistributionScheme(tenantId,{organizationId:get('organizationId'),branchId:get('branchId'),code:get('code'),name:get('name'),schemeType:get('schemeType'),channel:get('channel'),productId:get('productId')||null,freeProductId:get('freeProductId')||null,retailerId:get('retailerId')||null,startsOn:get('startsOn'),endsOn:get('endsOn'),discountPercent:get('discountPercent')||'0',discountAmount:get('discountAmount')||'0',minQuantity:get('minQuantity')||'0',minValue:'0',buyQuantity:get('buyQuantity')||null,freeQuantity:get('freeQuantity')||null,budgetAmount:get('budgetAmount')||null,priority:100,exclusive:true,stackable:false}),'Scheme created for separate approval.')}>Create scheme</button></div>}
+      {select('channel','Channel',['PRIMARY','SECONDARY','BOTH'])}
+      {choose('productId','Product',products,'name',true)}{choose('categoryId','Category',categories,'name',true)}{choose('brandId','Brand',brands,'name',true)}{choose('freeProductId','Free product',products,'name',true)}
+      {choose('distributorId','Distributor',distributors,'name',true)}{choose('retailerId','Retailer',retailers,'name',true)}
+      {input('startsOn','Starts on','date')}{input('endsOn','Ends on','date')}
+      {input('discountPercent','Discount percent')}{input('discountAmount','Discount amount')}{input('minQuantity','Minimum quantity')}{input('minValue','Minimum value')}
+      {input('buyQuantity','Buy quantity')}{input('freeQuantity','Free quantity')}{input('maximumBenefit','Maximum benefit')}{input('budgetAmount','Budget amount')}
+      {input('priority','Priority','number')}{select('exclusive','Exclusive',['true','false'])}{select('stackable','Stackable',['false','true'])}
+      <button type="button" onClick={()=>void act(()=>api.createDistributionScheme(tenantId,{organizationId:get('organizationId'),branchId:get('branchId'),code:get('code'),name:get('name'),schemeType:get('schemeType'),channel:get('channel'),productId:get('productId')||null,categoryId:get('categoryId')||null,brandId:get('brandId')||null,freeProductId:get('freeProductId')||null,distributorId:get('distributorId')||null,retailerId:get('retailerId')||null,startsOn:get('startsOn'),endsOn:get('endsOn'),discountPercent:get('discountPercent')||'0',discountAmount:get('discountAmount')||'0',minQuantity:get('minQuantity')||'0',minValue:get('minValue')||'0',buyQuantity:get('buyQuantity')||null,freeQuantity:get('freeQuantity')||null,maximumBenefit:get('maximumBenefit')||null,budgetAmount:get('budgetAmount')||null,priority:Number(get('priority')||100),exclusive:get('exclusive')==='true',stackable:get('stackable')==='true'}),'Scheme created for separate approval.')}>Create scheme</button></div>}
     {route==='distribution-claims' && <>
       <div className="accounting-form-grid">{orgBranch}{choose('claimantCustomerId','Claimant',customers)}
         {select('claimType','Claim type',['DAMAGE','EXPIRY','SHORTAGE','SCHEME','PROMOTIONAL_REIMBURSEMENT','DISTRIBUTOR_ADJUSTMENT'])}
-        {input('claimedAmount','Claim amount')}{input('description','Claim description')}
-        <button type="button" onClick={()=>void act(()=>api.createDistributionClaim(tenantId,{organizationId:get('organizationId'),branchId:get('branchId'),claimantCustomerId:get('claimantCustomerId'),claimType:get('claimType'),claimDate:today(),claimedAmount:get('claimedAmount'),description:get('description'),supportingReferences:[]}),'Claim created.')}>Create claim</button></div>
+        {choose('sourceOrderId','Source order',orders,'order_number',true)}{input('claimDate','Claim date','date')}
+        {input('claimedAmount','Claim amount')}{input('approvedAmount','Approved amount for review')}{input('description','Claim description')}{input('supportingReferences','Supporting references (comma separated)')}
+        <button type="button" onClick={()=>void act(()=>api.createDistributionClaim(tenantId,{organizationId:get('organizationId'),branchId:get('branchId'),claimantCustomerId:get('claimantCustomerId'),sourceOrderId:get('sourceOrderId')||null,claimType:get('claimType'),claimDate:get('claimDate'),claimedAmount:get('claimedAmount'),description:get('description'),supportingReferences:get('supportingReferences').split(',').map((value)=>value.trim()).filter(Boolean)}),'Claim created.')}>Create claim</button></div>
       <div className="accounting-form-grid"><button type="button" onClick={()=>void act(async()=>{ const result=await api.initializeAccounting(tenantId,get('organizationId'));setExpenseAccounts(result.accounts.filter((account)=>account.classification==='EXPENSE'&&account.code!=='5000')); },'Eligible expense accounts loaded.')}>Load claim expense accounts</button>
         {choose('expenseAccountId','Expense account',expenseAccounts,'name')}{input('settlementAmount','Settlement amount')}</div>
       {rows.filter((row)=>['APPROVED','PARTIALLY_SETTLED','SETTLED'].includes(str(row.status))).map((claim)=><div key={str(claim.id)} className="actions"><strong>{str(claim.description)}</strong><button type="button" onClick={()=>void act(async()=>{const detail=await api.distributionClaimDetail(tenantId,str(claim.id));setExtra((detail.settlements as Row[])??[]);},'Settlement history loaded.')}>Settlement history</button></div>)}
@@ -237,7 +246,8 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
       <button type="button" disabled={reportOffset===0} onClick={()=>setReportOffset((value)=>Math.max(0,value-50))}>Previous</button>
       <button type="button" disabled={!hasMore} onClick={()=>setReportOffset((value)=>value+50)}>Next</button></div>}
     {route!=='distribution-reports' && <div className="actions"><button type="button" onClick={()=>void load()}>Refresh</button></div>}
-    <div className="accounting-table-wrap"><table className="accounting-table"><thead><tr>{visibleColumns.length?visibleColumns.map((key)=><th key={key}>{key.replaceAll('_',' ')}</th>):<th>No records</th>}{route!=='distribution-reports' && <th>Actions</th>}</tr></thead>
-      <tbody>{rows.map((row,index)=><tr key={str(row.id||index)}>{visibleColumns.map((key)=><td key={key}>{displayValue(key,row[key])||'—'}</td>)}{route!=='distribution-reports' && <td className="actions">{statusActions(row)}</td>}</tr>)}</tbody></table></div>
+    <div className="accounting-table-wrap"><table className="accounting-table"><thead><tr>{visibleColumns.length?visibleColumns.map((key)=><th key={key}>{key.replaceAll('_',' ')}</th>):<th>No records</th>}<th>{route==='distribution-reports'?'Detail':'Actions'}</th></tr></thead>
+      <tbody>{rows.map((row,index)=><tr key={str(row.id||index)}>{visibleColumns.map((key)=><td key={key}>{displayValue(key,row[key])||'—'}</td>)}<td className="actions">{route==='distribution-reports'?<button type="button" onClick={()=>setReportDetail(row)}>View details</button>:statusActions(row)}</td></tr>)}</tbody></table></div>
+    {route==='distribution-reports' && reportDetail && <section className="panel" aria-label="Report detail"><div className="actions"><h3>Report detail</h3><button type="button" onClick={()=>setReportDetail(null)}>Close</button></div><dl>{reportColumns.map((key)=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{displayValue(key,reportDetail[key])||'—'}</dd></div>)}</dl></section>}
   </section>;
 }

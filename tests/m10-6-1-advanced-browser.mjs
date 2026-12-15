@@ -176,14 +176,17 @@ try {
   await panel(page).getByLabel('Branch').selectOption(f.branch);
   await panel(page).getByLabel('Claimant').selectOption(f.customer);
   await panel(page).getByLabel('Claim amount').fill('20');
+  await panel(page).getByLabel('Supporting references (comma separated)').fill('QA-DOC-001');
   await panel(page).getByLabel('Claim description').fill('Synthetic browser promotional claim');
   await panel(page).getByRole('button',{name:'Create claim'}).click();
   const claim=(await waitDb('SELECT id,status FROM sv_data.distribution_claim WHERE tenant_id=$1',[f.tenant],(rows)=>rows.length===1,'claim creation'))[0];
+  assert.deepEqual((await admin.query('SELECT supporting_references FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id])).rows[0].supporting_references,['QA-DOC-001']);
   await panel(page).getByRole('button',{name:'SUBMIT'}).click();
   await waitDb('SELECT status FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id],(rows)=>rows[0]?.status==='SUBMITTED','claim submission');
   await open(mobile,'Claims & Settlements');
+  await panel(mobile).getByLabel('Approved amount for review').fill('15');
   await panel(mobile).getByRole('button',{name:'APPROVE'}).click();
-  await waitDb('SELECT status FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id],(rows)=>rows[0]?.status==='APPROVED','claim approval');
+  await waitDb('SELECT status,approved_amount::text FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id],(rows)=>rows[0]?.status==='APPROVED'&&rows[0]?.approved_amount==='15.0000','partial claim approval');
   await panel(page).getByRole('button',{name:'Refresh'}).click();
   await panel(page).getByRole('button',{name:'Load claim expense accounts'}).click();
   await panel(page).getByLabel('Expense account').selectOption(expense.id);
@@ -209,6 +212,9 @@ try {
   await panel(page).getByLabel('Report').selectOption('CLAIMS_SETTLEMENTS');
   await panel(page).getByRole('button',{name:'Run report'}).click();
   await panel(page).getByText('10.0000').first().waitFor();
+  await panel(page).getByRole('button',{name:'View details'}).click();
+  await panel(page).getByRole('heading',{name:'Report detail'}).waitFor();
+  await panel(page).getByRole('button',{name:'Close'}).click();
   const downloadPromise=page.waitForEvent('download');
   await panel(page).getByRole('button',{name:'Export page CSV'}).click();
   const download=await downloadPromise;
