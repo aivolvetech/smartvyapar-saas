@@ -160,7 +160,7 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     const utilization = await request('/distribution', `/reports?kind=SCHEME_UTILIZATION&from=${date}&to=${date}`);
     const utilRow = utilization.rows.find((r) => r.code === 'PRIMARY-10');
     assert.ok(utilRow && utilRow.applications === 1 && utilRow.applied_benefit === '30.0000');
-    await request('/sales', `/documents/ORDER/${primaryOrder.id}/transition/CANCEL`, { version: primaryOrderRow.version, reason: 'Cancel primary order' });
+    await request('/sales', `/documents/ORDER/${primaryOrder.id}/actions/CANCEL`, { version: primaryOrderRow.version, reason: 'Cancel primary order' });
     assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '0.0000');
     const primaryBudgetEvents = (await admin.query('SELECT delta_amount::text FROM sv_data.distribution_scheme_budget_event WHERE tenant_id=$1 AND sales_document_id=$2 ORDER BY happened_at', [f.tenant, primaryOrder.id])).rows;
     assert.deepEqual(primaryBudgetEvents.map((row) => row.delta_amount), ['30.0000', '-30.0000']);
