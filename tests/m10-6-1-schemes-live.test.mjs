@@ -131,8 +131,8 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
 
     // Primary-channel scheme verification (Sales ORDER/quote to DISTRIBUTOR customer)
     const distributorId = randomUUID();
-    await admin.query(`INSERT INTO sv_data.customer(id,tenant_id,organization_id,branch_id,customer_code,normalized_code,name,customer_type,gstin,active,archived,owner_user_id,created_by,updated_by)
-      VALUES($1,$2,$3,$4,'DIST-PRIMARY','dist-primary','Primary Distributor','DISTRIBUTOR','27AAPFU0939F1ZV',true,false,$5,$5,$5)`,
+    await admin.query(`INSERT INTO sv_data.customer(id,tenant_id,organization_id,branch_id,customer_code,normalized_code,name,normalized_name,customer_type,gstin,credit_limit,credit_period_days,active,archived,owner_user_id,created_by,updated_by)
+      VALUES($1,$2,$3,$4,'DIST-PRIMARY','dist-primary','Primary Distributor','primary distributor','DISTRIBUTOR','27AAPFU0939F1ZV',100000,30,true,false,$5,$5,$5)`,
       [distributorId, f.tenant, f.organization, f.branch, f.owner.id]);
     const primaryScheme = await request('/distribution', '/schemes', {
       ...common, channel: 'PRIMARY', distributorId, code: 'PRIMARY-10', name: 'Primary Ten Percent', schemeType: 'PERCENT', discountPercent: '10', budgetAmount: '30.0000'
@@ -148,8 +148,11 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     const primaryQuote = await request('/sales', '/quote', primarySaleInput);
     assert.equal(primaryQuote.total, '318.6000');
     assert.deepEqual(primaryQuote.appliedSchemes.map((s) => s.code), ['PRIMARY-10']);
+    assert.equal((await call('/sales', '/quote', primarySaleInput, f.outsider)).status, 403, 'Unauthorized user cannot preview primary sales quote');
     assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '0.0000');
     const primaryOrder = await request('/sales', '/documents/ORDER', { ...primarySaleInput, idempotencyKey: 'm1061-primary-order-1' });
+    const primaryReplay = await request('/sales', '/documents/ORDER', { ...primarySaleInput, idempotencyKey: 'm1061-primary-order-1' });
+    assert.equal(primaryReplay.id, primaryOrder.id, 'Idempotent replay must return same primary order without double-reserving');
     const primaryOrderRow = (await admin.query('SELECT total::text,version FROM sv_data.sales_document WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryOrder.id])).rows[0];
     assert.equal(primaryOrderRow.total, '318.6000');
     assert.equal((await admin.query('SELECT monetary_benefit::text FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND sales_document_id=$2', [f.tenant, primaryOrder.id])).rows[0].monetary_benefit, '30.0000');
@@ -161,6 +164,22 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '0.0000');
     const primaryBudgetEvents = (await admin.query('SELECT delta_amount::text FROM sv_data.distribution_scheme_budget_event WHERE tenant_id=$1 AND sales_document_id=$2 ORDER BY happened_at', [f.tenant, primaryOrder.id])).rows;
     assert.deepEqual(primaryBudgetEvents.map((row) => row.delta_amount), ['30.0000', '-30.0000']);
+    await request('/distribution', `/schemes/${primaryScheme.id}/transition`, { action: 'EXPIRE', reason: 'Primary campaign ended' }, f.approver);
+
+    // BOTH-channel scheme applies to both primary DISTRIBUTOR sales and secondary RETAILER distribution orders
+    const bothScheme = await request('/distribution', '/schemes', {
+      ...common, channel: 'BOTH', code: 'BOTH-10', name: 'Both Channels Ten Percent', schemeType: 'PERCENT', discountPercent: '10', budgetAmount: '60.0000'
+    });
+    await request('/distribution', `/schemes/${bothScheme.id}/transition`, { action: 'SUBMIT', reason: 'Submit both-channel scheme' });
+    await request('/distribution', `/schemes/${bothScheme.id}/transition`, { action: 'APPROVE', reason: 'Approve both-channel scheme' }, f.approver);
+    await request('/distribution', `/schemes/${bothScheme.id}/transition`, { action: 'ACTIVATE', reason: 'Activate both-channel scheme' }, f.approver);
+    const bothPrimaryOrder = await request('/sales', '/documents/ORDER', { ...primarySaleInput, idempotencyKey: 'm1061-both-primary-1' });
+    assert.equal((await admin.query('SELECT total::text FROM sv_data.sales_document WHERE tenant_id=$1 AND id=$2', [f.tenant, bothPrimaryOrder.id])).rows[0].total, '318.6000');
+    const bothSecondaryOrder = await request('/distribution', '/orders', orderInput);
+    assert.equal(bothSecondaryOrder.total, '318.6000');
+    assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, bothScheme.id])).rows[0].reserved_benefit, '60.0000');
+    await request('/distribution', `/schemes/${bothScheme.id}/transition`, { action: 'EXPIRE', reason: 'Both-channel campaign ended' }, f.approver);
+
     const primarySchemeChecksum = createHash('sha256').update(readFileSync('packages/database/migrations/050_m10_6_1_primary_channel_schemes.sql')).digest('hex');
     assert.equal((await admin.query('SELECT checksum FROM sv_control.schema_migrations WHERE version=$1', ['050_m10_6_1_primary_channel_schemes.sql'])).rows[0].checksum, primarySchemeChecksum);
 
