@@ -213,9 +213,16 @@ try {
   await panel(page).getByRole('button',{name:'Export page CSV'}).click();
   const download=await downloadPromise;
   assert.equal(await download.failure(),null,'Chromium must complete the report CSV download');
+  assert.match(download.suggestedFilename(),/^distribution-claims_settlements-\d{4}-\d{2}-\d{2}\.csv$/);
   const csvPath=path.join(artifactDir,'claims-report.csv');
-  await download.saveAs(csvPath);
-  const csv=fs.readFileSync(csvPath,'utf8');
+  const csv=await page.evaluate(async()=>{
+    const link=[...document.querySelectorAll('a[download]')].find((node)=>node.download.startsWith('distribution-claims_settlements-'));
+    if (!link) throw new Error('Report export link is missing');
+    const response=await fetch(link.href);
+    if (!response.ok) throw new Error(`Report export Blob returned ${response.status}`);
+    return response.text();
+  });
+  fs.writeFileSync(csvPath,csv);
   assert.ok(csv.includes('10.0000'));
   await panel(page).getByRole('button',{name:'Print'}).click();
   await page.pdf({path:path.join(artifactDir,'claims-report-a4.pdf'),format:'A4',printBackground:true});
