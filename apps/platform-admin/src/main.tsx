@@ -1383,28 +1383,28 @@ function PlatformAdminApp() {
             )}
 
             {section === 'health' && (
-              <div className="panel">
-                <h1>System Health</h1>
-                <p><strong>API Liveness:</strong> {apiStatus}</p>
-                <p><strong>Database Readiness:</strong> {dashboard?.databaseHealth ?? 'unverified (load metrics)'}</p>
-                <p><strong>Authentication Readiness:</strong> {dashboard?.authHealth ?? 'unverified (load metrics)'}</p>
+              <div className="panel operational-panel">
+                <div className="screen-heading"><div><p className="eyebrow">Runtime confidence</p><h1>System health</h1><p className="screen-summary">Live readiness signals for the control plane and its protected dependencies.</p></div><span className={statusClass(apiStatus)}>{apiStatus}</span></div>
+                <div className="health-grid">
+                  <div className="health-card"><span>API liveness</span><strong>{apiStatus}</strong><small>HTTP health probe</small></div>
+                  <div className="health-card"><span>Database readiness</span><strong>{dashboard?.databaseHealth ?? 'Unverified'}</strong><small>Reported by the control-plane API</small></div>
+                  <div className="health-card"><span>Authentication readiness</span><strong>{dashboard?.authHealth ?? 'Unverified'}</strong><small>Better Auth configuration</small></div>
+                </div>
               </div>
             )}
 
             {section === 'support' && (
-              <div className="panel">
-                <h1>Support Center</h1>
-                <p>Support sessions are time-limited, explicitly authorized, and metadata-only. Unrestricted tenant business data impersonation is disabled by architecture.</p>
+              <div className="panel operational-panel">
+                <div className="screen-heading"><div><p className="eyebrow">Controlled assistance</p><h1>Support center</h1><p className="screen-summary">Resolve operator questions with a clear security boundary.</p></div><span className="status-pill status-active">Protected</span></div>
+                <div className="info-callout"><strong>Support access is metadata-only.</strong><p>Sessions are time-limited and explicitly authorized. Unrestricted tenant business-data impersonation is disabled by architecture.</p></div>
+                <div className="support-grid"><div><span className="eyebrow">What is available</span><p>Tenant identity, lifecycle and commercial metadata.</p></div><div><span className="eyebrow">What is protected</span><p>Tenant business records and financial transactions.</p></div></div>
               </div>
             )}
 
             {section === 'settings' && (
-              <div className="panel">
-                <h1>Platform Settings</h1>
-                <p><strong>Product:</strong> {branding.productName}</p>
-                <p><strong>Company:</strong> {branding.companyName}</p>
-                <p><strong>Description:</strong> {branding.description}</p>
-                <p><strong>Security Target:</strong> OWASP ASVS Level 2 · Mandatory MFA (aal2)</p>
+              <div className="panel operational-panel">
+                <div className="screen-heading"><div><p className="eyebrow">Control-plane identity</p><h1>Platform settings</h1><p className="screen-summary">Read-only product and security configuration for this environment.</p></div><span className="status-pill status-active">MFA enforced</span></div>
+                <div className="settings-list"><div><span>Product</span><strong>{branding.productName}</strong></div><div><span>Company</span><strong>{branding.companyName}</strong></div><div><span>Description</span><strong>{branding.description}</strong></div><div><span>Security target</span><strong>OWASP ASVS Level 2 · Mandatory MFA (aal2)</strong></div></div>
               </div>
             )}
           </section>

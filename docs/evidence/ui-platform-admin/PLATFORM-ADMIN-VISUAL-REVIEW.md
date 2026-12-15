@@ -44,6 +44,7 @@ Authenticated captures are stored locally (not committed with credentials) under
 - Reworked plan, license and operator forms with persistent labels and grouped controls instead of placeholder-only fields.
 - Contained dashboard activity tables at 1366×768 with deliberate ellipsis behavior and preserved mobile overflow handling.
 - Reset scroll position on section changes so the sticky header cannot cover the active screen heading.
+- Gave System Health, Support Center and Platform Settings intentional read-only layouts with clear status, protection and configuration hierarchy.
 
 ## Changed files
 
