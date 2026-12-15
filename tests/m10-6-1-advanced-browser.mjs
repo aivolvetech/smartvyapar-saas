@@ -212,6 +212,7 @@ try {
   const downloadPromise=page.waitForEvent('download');
   await panel(page).getByRole('button',{name:'Export page CSV'}).click();
   const download=await downloadPromise;
+  assert.equal(await download.failure(),null,'Chromium must complete the report CSV download');
   const csvPath=path.join(artifactDir,'claims-report.csv');
   await download.saveAs(csvPath);
   const csv=fs.readFileSync(csvPath,'utf8');
