@@ -1199,7 +1199,7 @@ footer {
 .sidebar-collapsed .sidebar-heading > div, .sidebar-collapsed .nav-group-label, .sidebar-collapsed .nav-label { display: none; }
 .sidebar-collapsed .nav-item, .sidebar-collapsed .sidebar-actions button { justify-content: center; padding-left: 0 !important; padding-right: 0 !important; }
 .sidebar-collapsed .nav-icon { width: auto; }
-.content { padding: 28px clamp(22px, 4vw, 56px) 48px; max-width: 1600px; width: 100%; }
+.content { padding: 28px clamp(22px, 4vw, 56px) 48px; max-width: 1600px; width: 100%; overflow-x: hidden; }
 .shell .content h1 { margin: 0 0 16px; font-size: 23px; line-height: 1.2; letter-spacing: -.5px; color: #141b3d; }
 .shell .content h3 { color: #29345d; font-size: 15px; margin: 22px 0 10px; }
 .shell .content .panel.scroll { border-radius: 12px; }
@@ -1228,7 +1228,7 @@ footer {
 .metric-card strong em { color: #8a93a9; font-size: 17px; font-style: normal; font-weight: 500; }
 .metric-card small { color: #8a93a9; font-size: 11px; }
 .dashboard-columns { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
-.data-panel { min-width: 0; }
+.data-panel { min-width: 0; overflow: hidden; }.data-panel .data-table { display: block; max-width: 100%; overflow-x: auto; white-space: nowrap; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .panel-heading h2, .panel-heading h3 { margin: 2px 0 0; font-size: 16px; letter-spacing: -.2px; }
 .panel-heading .eyebrow { margin: 0; font-size: 9px; }
