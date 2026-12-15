@@ -21,7 +21,7 @@ import {
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { OnboardingWizard, type OnboardingSuccessDetails } from './OnboardingWizard.js';
-import '@sv/ui/styles.css';
+import '../../../packages/ui/src/styles.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,
@@ -70,9 +70,33 @@ const NAV_ITEMS: ReadonlyArray<{ id: NavSection; label: string }> = [
   { id: 'settings', label: 'Platform Settings' }
 ];
 
+const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<NavSection> }> = [
+  { label: 'Workspace', items: ['overview', 'tenants', 'subscriptions'] },
+  { label: 'Commercial', items: ['licenses', 'plans', 'features'] },
+  { label: 'Governance', items: ['operators', 'audit', 'health', 'usage'] },
+  { label: 'Administration', items: ['support', 'settings'] }
+];
+
+const NAV_SHORTCUTS: Partial<Record<NavSection, string>> = {
+  overview: '⌂',
+  tenants: 'T',
+  subscriptions: 'S',
+  licenses: 'L',
+  plans: 'P',
+  features: 'F',
+  operators: 'O',
+  audit: 'A',
+  health: 'H',
+  usage: 'U',
+  support: '?',
+  settings: '⚙'
+};
+
 function PlatformAdminApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [section, setSection] = useState<NavSection>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [dashboard, setDashboard] = useState<PlatformDashboardDto | null>(null);
   const [tenants, setTenants] = useState<PlatformTenantSummary[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<PlatformTenantDetailDto | null>(null);
@@ -99,6 +123,8 @@ function PlatformAdminApp() {
   const [operators, setOperators] = useState<PlatformOperatorDto[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
   const [tenantSearch, setTenantSearch] = useState('');
+  const [tenantStatusFilter, setTenantStatusFilter] = useState<'ALL' | TenantLifecycleStatus>('ALL');
+  const [tenantPage, setTenantPage] = useState(1);
   const [auditSearch, setAuditSearch] = useState('');
 
   // Tenant Inspect form states
@@ -317,9 +343,24 @@ function PlatformAdminApp() {
     await loadControlPlane();
   }
 
-  const filteredTenants = tenants.filter((t) =>
-    t.name.toLowerCase().includes(tenantSearch.trim().toLowerCase())
-  );
+  const filteredTenants = tenants.filter((t) => {
+    const matchesSearch = t.name.toLowerCase().includes(tenantSearch.trim().toLowerCase());
+    const matchesStatus = tenantStatusFilter === 'ALL' || t.status === tenantStatusFilter;
+    return matchesSearch && matchesStatus;
+  });
+  const tenantPageSize = 8;
+  const tenantPageCount = Math.max(1, Math.ceil(filteredTenants.length / tenantPageSize));
+  const pagedTenants = filteredTenants.slice((tenantPage - 1) * tenantPageSize, tenantPage * tenantPageSize);
+
+  useEffect(() => {
+    setTenantPage(1);
+  }, [tenantSearch, tenantStatusFilter]);
+
+  function selectSection(nextSection: NavSection) {
+    setSection(nextSection);
+    setShowOnboarding(false);
+    setMobileNavOpen(false);
+  }
 
   const expiringSubs = subscriptions.filter(
     (s) => Date.parse(s.ends_at) - Date.now() < 30 * 86_400_000
@@ -406,44 +447,88 @@ function PlatformAdminApp() {
           )}
         </div>
       ) : (
-        <main className="workspace">
-          <aside>
-            <p className="eyebrow">CONTROL CENTER</p>
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={section === item.id ? 'primary' : ''}
-                onClick={() => {
-                  setSection(item.id);
-                  setShowOnboarding(false);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-            <hr />
-            <button type="button" disabled={busy} onClick={() => void loadControlPlane()}>
-              Refresh Control Data
-            </button>
-            <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
-              Verify / Set Up MFA
-            </button>
-            {authClient.revokeAllSessions && (
+        <main className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+          <button
+            type="button"
+            className="mobile-nav-backdrop"
+            aria-label="Close navigation"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className={mobileNavOpen ? 'mobile-open' : ''} aria-label="Platform navigation">
+            <div className="sidebar-heading">
+              <div>
+                <p className="eyebrow">CONTROL CENTER</p>
+                <strong>Admin workspace</strong>
+              </div>
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void run(() => authClient.revokeAllSessions!())}
+                className="sidebar-collapse"
+                aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+                title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+                onClick={() => setSidebarCollapsed((value) => !value)}
               >
-                Sign Out All Devices
+                {sidebarCollapsed ? '»' : '«'}
               </button>
-            )}
+            </div>
+            <nav>
+              {NAV_GROUPS.map((group) => (
+                <div className="nav-group" key={group.label}>
+                  <p className="nav-group-label">{group.label}</p>
+                  {group.items.map((id) => {
+                    const item = NAV_ITEMS.find((candidate) => candidate.id === id)!;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={section === item.id ? 'nav-item active' : 'nav-item'}
+                        aria-current={section === item.id ? 'page' : undefined}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        onClick={() => selectSection(item.id)}
+                      >
+                        <span className="nav-icon" aria-hidden="true">{NAV_SHORTCUTS[item.id]}</span>
+                        <span className="nav-label">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+            <div className="sidebar-actions">
+              <button type="button" disabled={busy} onClick={() => void loadControlPlane()}>
+                <span className="nav-icon" aria-hidden="true">↻</span><span className="nav-label">Refresh data</span>
+              </button>
+              <button type="button" disabled={busy} onClick={() => void run(setupMfa)}>
+                <span className="nav-icon" aria-hidden="true">✓</span><span className="nav-label">Security & MFA</span>
+              </button>
+              {authClient.revokeAllSessions && (
+                <button type="button" disabled={busy} onClick={() => void run(() => authClient.revokeAllSessions!())}>
+                  <span className="nav-icon" aria-hidden="true">↪</span><span className="nav-label">Sign out devices</span>
+                </button>
+              )}
+            </div>
           </aside>
 
           <section className="content">
-            <p className="eyebrow">
-              {branding.companyName} · {branding.productName} · {session.user.email}
-            </p>
+            <div className="content-toolbar">
+              <div className="content-heading">
+                <button
+                  type="button"
+                  className="mobile-menu-button"
+                  aria-label="Open navigation"
+                  onClick={() => setMobileNavOpen(true)}
+                >
+                  ☰
+                </button>
+                <div>
+                  <p className="eyebrow">{branding.companyName} / Platform admin</p>
+                  <h1 className="page-title">{NAV_ITEMS.find((item) => item.id === section)?.label}</h1>
+                </div>
+              </div>
+              <div className="operator-chip">
+                <span className="operator-avatar">{(session.user.email ?? 'O').slice(0, 1).toUpperCase()}</span>
+                <span><strong>{session.user.email ?? 'Operator'}</strong><small>Verified operator</small></span>
+              </div>
+            </div>
 
             {unauthorized && (
               <div className="panel">
@@ -531,32 +616,39 @@ function PlatformAdminApp() {
 
             {section === 'overview' && (
               <>
-                <div className="actions" style={{ justifyContent: 'space-between' }}>
-                  <h1>Platform Overview</h1>
-                  <button type="button" className="primary" onClick={() => void loadControlPlane()}>
-                    Load Live Metrics
+                <div className="section-intro">
+                  <div>
+                    <p className="eyebrow">Live control-plane telemetry</p>
+                    <h2>Good morning, operator</h2>
+                    <p>Monitor tenant health, commercial capacity and governance from one place.</p>
+                  </div>
+                  <button type="button" className="primary" onClick={() => void loadControlPlane()} disabled={busy}>
+                    {busy ? 'Refreshing…' : 'Refresh metrics'}
                   </button>
                 </div>
                 {!dashboard ? (
-                  <div className="panel">
+                  <div className="panel state-panel">
+                    <span className="state-icon">◌</span>
+                    <div>
+                      <h2>Live metrics are protected</h2>
                     <p>Complete MFA (<code>aal2</code>) verification to load live control-plane telemetry.</p>
+                    </div>
                   </div>
                 ) : (
                   <>
-                    <div className="cards">
-                      <div className="panel"><p>Total Tenants</p><h2>{dashboard.totalTenants}</h2></div>
-                      <div className="panel"><p>Active / Trial</p><h2>{dashboard.activeTenants} / {dashboard.trialTenants}</h2></div>
-                      <div className="panel"><p>Suspended / Expired</p><h2>{dashboard.suspendedTenants} / {dashboard.expiredTenants}</h2></div>
-                      <div className="panel"><p>Registered Users</p><h2>{dashboard.totalRegisteredUsers}</h2></div>
-                      <div className="panel"><p>Active Subscriptions</p><h2>{dashboard.activeSubscriptions}</h2></div>
-                      <div className="panel"><p>Seats (Assigned / Purchased)</p><h2>{dashboard.assignedLicenses} / {dashboard.purchasedLicenses}</h2></div>
+                    <div className="metric-grid">
+                      <div className="metric-card"><span className="metric-label">Total tenants</span><strong>{dashboard.totalTenants}</strong><small>{dashboard.activeTenants} active · {dashboard.trialTenants} trial</small></div>
+                      <div className="metric-card"><span className="metric-label">Subscriptions</span><strong>{dashboard.activeSubscriptions}</strong><small>{expiringSubs.length} ending within 30 days</small></div>
+                      <div className="metric-card"><span className="metric-label">Seat capacity</span><strong>{dashboard.assignedLicenses} <em>/ {dashboard.purchasedLicenses}</em></strong><small>Assigned versus purchased</small></div>
+                      <div className="metric-card"><span className="metric-label">Registered users</span><strong>{dashboard.totalRegisteredUsers}</strong><small>Across all active tenants</small></div>
                     </div>
-                    <div className="panel">
-                      <h2>Expiring Subscriptions (&lt; 30 Days: {expiringSubs.length})</h2>
+                    <div className="dashboard-columns">
+                    <div className="panel data-panel">
+                      <div className="panel-heading"><div><p className="eyebrow">Commercial attention</p><h2>Expiring subscriptions</h2></div><span className="count-badge">{expiringSubs.length}</span></div>
                       {expiringSubs.length === 0 ? (
-                        <p>No subscriptions expiring within the next 30 days.</p>
+                        <div className="empty-state"><span>✓</span><p>No subscriptions expiring within the next 30 days.</p></div>
                       ) : (
-                        <table>
+                        <table className="data-table">
                           <thead><tr><th>Tenant</th><th>Plan</th><th>Status</th><th>Ends</th></tr></thead>
                           <tbody>
                             {expiringSubs.map((s) => (
@@ -571,12 +663,12 @@ function PlatformAdminApp() {
                         </table>
                       )}
                     </div>
-                    <div className="panel">
-                      <h2>Recent Platform Activities</h2>
+                    <div className="panel data-panel">
+                      <div className="panel-heading"><div><p className="eyebrow">Governance</p><h2>Recent activity</h2></div><span className="status-dot online">Live</span></div>
                       {dashboard.recentActivities.length === 0 ? (
-                        <p>No audit activity recorded.</p>
+                        <div className="empty-state"><span>—</span><p>No audit activity recorded.</p></div>
                       ) : (
-                        <table>
+                        <table className="data-table">
                           <thead>
                             <tr><th>Action</th><th>Entity</th><th>Outcome</th><th>Time</th></tr>
                           </thead>
@@ -593,6 +685,7 @@ function PlatformAdminApp() {
                         </table>
                       )}
                     </div>
+                    </div>
                   </>
                 )}
               </>
@@ -600,14 +693,14 @@ function PlatformAdminApp() {
 
             {section === 'tenants' && (
               <>
-                <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
-                  <h1>Tenants ({filteredTenants.length})</h1>
+                <div className="section-intro">
+                  <div><p className="eyebrow">Customer portfolio</p><h2>Tenants</h2><p>Manage lifecycle, access capacity and commercial entitlements.</p></div>
                   <button
                     type="button"
                     className="primary"
                     onClick={() => setShowOnboarding(true)}
                   >
-                    + Onboard New Tenant
+                    + Onboard tenant
                   </button>
                 </div>
 
@@ -625,36 +718,43 @@ function PlatformAdminApp() {
                     onCancel={() => setShowOnboarding(false)}
                   />
                 ) : selectedTenant ? (
-                  <div className="panel">
-                    <div className="actions" style={{ justifyContent: 'space-between' }}>
-                      <h2>{selectedTenant.name} ({selectedTenant.status})</h2>
-                      <button type="button" onClick={() => setSelectedTenant(null)}>Back to List</button>
+                  <div className="tenant-detail">
+                    <div className="detail-hero panel">
+                      <div><button type="button" className="back-link" onClick={() => setSelectedTenant(null)}>← Back to tenants</button><h2>{selectedTenant.name}</h2><p>{selectedTenant.company_name ?? 'Company details unavailable'} · {selectedTenant.contact_email ?? 'No contact email'}</p></div>
+                      <span className={`status-pill status-${selectedTenant.status.toLowerCase()}`}>{selectedTenant.status}</span>
                     </div>
-                    <p><strong>Company:</strong> {selectedTenant.company_name ?? '—'} · <strong>Contact:</strong> {selectedTenant.contact_email ?? '—'}</p>
-                    <p><strong>License:</strong> {selectedTenant.license_status ?? 'Unlicensed'} · <strong>Seats:</strong> {selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0} · <strong>Expires:</strong> {selectedTenant.expires_at ?? '—'}</p>
-
-                    <h3>Lifecycle Transition</h3>
-                    <div className="actions">
-                      {(['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
-                        <button
-                          key={nextStatus}
-                          type="button"
-                          onClick={() =>
-                            void run(async () => {
-                              await api.transitionTenantStatus(
-                                selectedTenant.id,
-                                nextStatus,
-                                `Platform admin transition to ${nextStatus}`
-                              );
-                              await inspectTenant(selectedTenant.id);
-                              await loadControlPlane();
-                            }, `Tenant status updated to ${nextStatus}.`)
-                          }
-                        >
-                          Set {nextStatus}
-                        </button>
-                      ))}
+                    <div className="detail-grid">
+                    <div className="panel">
+                      <div className="panel-heading"><div><p className="eyebrow">Lifecycle</p><h3>Tenant status</h3></div></div>
+                      <div className="detail-facts"><div><span>License</span><strong>{selectedTenant.license_status ?? 'Unlicensed'}</strong></div><div><span>Seats</span><strong>{selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</strong></div><div><span>Expires</span><strong>{selectedTenant.expires_at ? new Date(selectedTenant.expires_at).toLocaleDateString() : '—'}</strong></div></div>
+                      <div className="actions">
+                        {(['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
+                          <button
+                            key={nextStatus}
+                            type="button"
+                            onClick={() =>
+                              void run(async () => {
+                                await api.transitionTenantStatus(
+                                  selectedTenant.id,
+                                  nextStatus,
+                                  `Platform admin transition to ${nextStatus}`
+                                );
+                                await inspectTenant(selectedTenant.id);
+                                await loadControlPlane();
+                              }, `Tenant status updated to ${nextStatus}.`)
+                            }
+                          >
+                            Set {nextStatus}
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                    </div>
+                    <div className="panel">
+                      <div className="actions" style={{ justifyContent: 'space-between' }}>
+                        <div><p className="eyebrow">Tenant administration</p><h3>License and entitlements</h3></div>
+                        <button type="button" onClick={() => setSelectedTenant(null)}>Close details</button>
+                      </div>
 
                     <h3>Tenant Master License Settings</h3>
                     <div className="actions">
@@ -766,33 +866,36 @@ function PlatformAdminApp() {
                       </tbody>
                     </table>
                   </div>
+                  </div>
                 ) : (
-                  <div className="panel scroll">
-                    <input
-                      placeholder="Search organizations..."
-                      value={tenantSearch}
-                      onChange={(e) => setTenantSearch(e.target.value)}
-                    />
+                  <div className="panel table-panel">
+                    <div className="table-toolbar">
+                      <label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search tenants" placeholder="Search tenants..." value={tenantSearch} onChange={(e) => setTenantSearch(e.target.value)} /></label>
+                      <select aria-label="Filter tenant status" value={tenantStatusFilter} onChange={(e) => setTenantStatusFilter(e.target.value as 'ALL' | TenantLifecycleStatus)}>
+                        <option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="TRIAL">Trial</option><option value="SUSPENDED">Suspended</option><option value="EXPIRED">Expired</option><option value="ARCHIVED">Archived</option>
+                      </select>
+                      <span className="toolbar-count">{filteredTenants.length} tenants</span>
+                    </div>
                     {filteredTenants.length === 0 ? (
-                      <p>No tenants loaded.</p>
+                      <div className="empty-state large"><span>⌕</span><h3>No tenants found</h3><p>Try a different search or status filter.</p></div>
                     ) : (
-                      <table>
+                      <table className="data-table">
                         <thead>
-                          <tr><th>Organization</th><th>License</th><th>Assigned</th><th>Seats</th><th>Actions</th></tr>
+                          <tr><th>Organization</th><th>Status</th><th>License seats</th><th>Expires</th><th aria-label="Actions" /></tr>
                         </thead>
                         <tbody>
-                          {filteredTenants.map((t) => (
+                          {pagedTenants.map((t) => (
                             <tr key={t.id}>
-                              <td>{t.name}</td>
-                              <td>{t.status ?? 'Unlicensed'}</td>
-                              <td>{t.assigned}</td>
-                              <td>{t.seats ?? '—'}</td>
-                              <td>
+                              <td><div className="table-primary">{t.name}</div><small className="table-secondary">Tenant ID · {t.id.slice(0, 8)}…</small></td>
+                              <td><span className={`status-pill status-${(t.status ?? 'unlicensed').toLowerCase()}`}>{t.status ?? 'Unlicensed'}</span></td>
+                              <td><strong>{t.assigned}</strong> <span className="muted">/ {t.seats ?? '—'}</span></td>
+                              <td>{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
+                              <td className="row-action">
                                 <button
                                   type="button"
                                   onClick={() => void run(() => inspectTenant(t.id))}
                                 >
-                                  Inspect
+                                  View details <span aria-hidden="true">→</span>
                                 </button>
                               </td>
                             </tr>
@@ -800,6 +903,7 @@ function PlatformAdminApp() {
                         </tbody>
                       </table>
                     )}
+                    {filteredTenants.length > 0 && <div className="pagination"><span>Showing {(tenantPage - 1) * tenantPageSize + 1}–{Math.min(tenantPage * tenantPageSize, filteredTenants.length)} of {filteredTenants.length}</span><div><button type="button" disabled={tenantPage === 1} onClick={() => setTenantPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{tenantPage} / {tenantPageCount}</span><button type="button" disabled={tenantPage === tenantPageCount} onClick={() => setTenantPage((page) => Math.min(tenantPageCount, page + 1))}>Next</button></div></div>}
                   </div>
                 )}
               </>

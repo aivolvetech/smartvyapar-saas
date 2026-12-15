@@ -132,22 +132,21 @@ export function OnboardingWizard({
   }
 
   return (
-    <div className="panel">
-      <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
-        <h2>Tenant Onboarding Wizard — Step {step + 1} of 7: {STEPS[step]}</h2>
+    <div className="panel onboarding-wizard">
+      <div className="wizard-heading">
+        <div><p className="eyebrow">New tenant setup</p><h2>Onboard a tenant</h2><p>Complete the essentials now; commercial settings can be refined later.</p></div>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
 
-      <div className="actions" style={{ marginBottom: 16 }}>
+      <div className="wizard-progress" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
         {STEPS.map((label, idx) => (
-          <span key={label} className={idx === step ? 'badge' : 'eyebrow'}>
-            {idx + 1}. {label}
-          </span>
+          <div key={label} className={idx === step ? 'wizard-step active' : idx < step ? 'wizard-step complete' : 'wizard-step'}><span>{idx < step ? '✓' : idx + 1}</span><small>{label}</small></div>
         ))}
       </div>
 
+      <div className="wizard-body">
       {step === 0 && (
-        <div>
+        <div className="form-grid">
           <label>Tenant Name<input value={tenantName} onChange={(e) => setTenantName(e.target.value)} /></label>
           <label>Unique Tenant Code (lowercase-slug)<input value={tenantCode} onChange={(e) => setTenantCode(e.target.value)} /></label>
           <label>Company Legal Name<input value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></label>
@@ -157,7 +156,7 @@ export function OnboardingWizard({
       )}
 
       {step === 1 && (
-        <div>
+        <div className="form-grid">
           <label>
             Subscription Plan
             <select value={planId} onChange={(e) => setPlanId(e.target.value)}>
@@ -172,7 +171,7 @@ export function OnboardingWizard({
       )}
 
       {step === 2 && (
-        <div>
+        <div className="form-grid">
           <label>Purchased Seats<input type="number" min={1} value={seats} onChange={(e) => setSeats(Number(e.target.value))} /></label>
           <label>License Expiry (ISO-8601 UTC)<input value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} /></label>
         </div>
@@ -197,7 +196,7 @@ export function OnboardingWizard({
       )}
 
       {step === 4 && (
-        <div>
+        <div className="form-grid">
           <label>Organization Code<input value={orgCode} onChange={(e) => setOrgCode(e.target.value)} /></label>
           <label>Organization Name<input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={companyName} /></label>
           <label>Legal Name<input value={orgLegalName} onChange={(e) => setOrgLegalName(e.target.value)} placeholder={companyName} /></label>
@@ -205,13 +204,13 @@ export function OnboardingWizard({
       )}
 
       {step === 5 && (
-        <div>
+        <div className="form-grid">
           <label>Primary Tenant Administrator Email<input type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder={contactEmail} /></label>
         </div>
       )}
 
       {step === 6 && (
-        <div>
+        <div className="review-grid">
           <p><strong>Tenant:</strong> {tenantName} ({tenantCode})</p>
           <p><strong>Seats:</strong> {seats} · <strong>Expires:</strong> {expiresAt}</p>
           <p><strong>Features:</strong> {selectedFeatures.join(', ') || 'None'}</p>
@@ -219,10 +218,11 @@ export function OnboardingWizard({
           <p><strong>Admin Invite:</strong> {adminEmail || contactEmail}</p>
         </div>
       )}
+      </div>
 
       {error && <div className="message">{error}</div>}
 
-      <div className="actions" style={{ marginTop: 16 }}>
+      <div className="wizard-actions">
         {step > 0 && (
           <button type="button" onClick={() => setStep(step - 1)}>Back</button>
         )}
