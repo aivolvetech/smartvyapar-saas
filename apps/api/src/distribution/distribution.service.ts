@@ -638,12 +638,17 @@ export class DistributionService {
   }
 
   private async applyActiveSchemes(client: PoolClient, ctx: VerifiedTenantContext, input: DistributionOrderInput, saleInput: SaleInput,
-    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>, reserve = true) {
+    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>, reserve = true, channel: 'PRIMARY' | 'SECONDARY' = 'SECONDARY') {
+    const channelFilter = channel === 'PRIMARY'
+      ? `AND channel IN ('PRIMARY','BOTH') AND (distributor_id IS NULL OR distributor_id=$5) AND retailer_id IS NULL`
+      : `AND channel IN ('SECONDARY','BOTH') AND (distributor_id IS NULL OR distributor_id=$5) AND (retailer_id IS NULL OR retailer_id=$6)`;
+    const params = channel === 'PRIMARY'
+      ? [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null]
+      : [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null, input.retailerId];
     const schemes = (await client.query<SchemeRow>(`SELECT * FROM sv_data.distribution_scheme
       WHERE tenant_id=$1 AND organization_id=$2 AND branch_id=$3 AND status='ACTIVE'
-        AND starts_on<=$4::date AND ends_on>=$4::date AND channel IN ('SECONDARY','BOTH')
-        AND (distributor_id IS NULL OR distributor_id=$5) AND (retailer_id IS NULL OR retailer_id=$6)
-      ORDER BY priority ASC,id ${reserve ? 'FOR UPDATE' : ''}`, [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null, input.retailerId])).rows;
+        AND starts_on<=$4::date AND ends_on>=$4::date ${channelFilter}
+      ORDER BY priority ASC,id ${reserve ? 'FOR UPDATE' : ''}`, params)).rows;
     if (!schemes.length) return { lines: saleInput.lines, approvedIndexes: new Set<number>(), applied: [] as Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }> };
     const lines = saleInput.lines.map((line) => ({ ...line }));
     const approvedIndexes = new Set<number>();
@@ -713,6 +718,108 @@ export class DistributionService {
         if (!reserved.rowCount) throw new ConflictException('Scheme budget exhausted by a concurrent order');
     }
     return { lines, approvedIndexes, applied };
+  }
+
+  async evaluatePrimarySchemes(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    saleInput: SaleInput,
+    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>,
+    reserve: boolean
+  ) {
+    const empty = {
+      lines: saleInput.lines,
+      approvedIndexes: new Set<number>(),
+      applied: [] as Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }>
+    };
+    if (!saleInput.customerId || saleInput.source === 'INTEGRATION') return empty;
+    const enabled = (await client.query<{ enabled: boolean }>(
+      `SELECT enabled FROM sv_control.entitlement WHERE tenant_id=$1 AND feature_code='distribution_management'`,
+      [ctx.tenantId]
+    )).rows[0]?.enabled;
+    if (!enabled) return empty;
+    const customer = (await client.query<{ customer_type: string }>(
+      `SELECT customer_type FROM sv_data.customer WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived`,
+      [ctx.tenantId, saleInput.customerId]
+    )).rows[0];
+    if (customer?.customer_type !== 'DISTRIBUTOR') return empty;
+    const docDate = saleInput.documentDate ?? new Date().toISOString().slice(0, 10);
+    const mappedInput: DistributionOrderInput = {
+      organizationId: saleInput.organizationId,
+      branchId: saleInput.branchId,
+      warehouseId: saleInput.warehouseId,
+      retailerId: saleInput.customerId,
+      distributorId: saleInput.customerId,
+      orderDate: docDate,
+      lines: saleInput.lines.map((line) => ({
+        productId: line.productId,
+        uomId: line.uomId,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        discount: line.unitDiscount
+      }))
+    };
+    const normalizedSale: SaleInput = {
+      ...saleInput,
+      documentDate: docDate
+    };
+    return this.applyActiveSchemes(client, ctx, mappedInput, normalizedSale, baseline, reserve, 'PRIMARY');
+  }
+
+  async recordPrimarySchemes(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    salesDocumentId: string,
+    applied: Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }>
+  ) {
+    for (const item of applied) {
+      await client.query(
+        `INSERT INTO sv_data.distribution_applied_scheme
+         (tenant_id,sales_document_id,scheme_id,paid_line_number,free_line_number,monetary_benefit,free_quantity,snapshot_json)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
+        [ctx.tenantId, salesDocumentId, item.scheme.id, item.paidLine, item.freeLine,
+         money(item.benefit), item.freeQty, JSON.stringify({ ...item.snapshot, channel: 'PRIMARY' })]
+      );
+      await client.query(
+        `INSERT INTO sv_data.distribution_scheme_budget_event
+         (tenant_id,scheme_id,sales_document_id,delta_amount,reason,actor_user_id)
+         VALUES($1,$2,$3,$4,'Approved primary promotion reserved on sales document creation',$5)`,
+        [ctx.tenantId, item.scheme.id, salesDocumentId, money(item.benefit), ctx.userId]
+      );
+    }
+  }
+
+  async hasAppliedSchemesForSalesDocument(client: PoolClient, ctx: VerifiedTenantContext, salesDocumentId: string): Promise<boolean> {
+    const row = (await client.query(
+      `SELECT 1 FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND sales_document_id=$2 LIMIT 1`,
+      [ctx.tenantId, salesDocumentId]
+    )).rows[0];
+    return Boolean(row);
+  }
+
+  async releasePrimarySchemesForSalesDocument(client: PoolClient, ctx: VerifiedTenantContext, salesDocumentId: string, reason: string) {
+    const benefits = (await client.query<{ scheme_id: string; net_reserved: string }>(
+      `SELECT scheme_id, sum(delta_amount)::text AS net_reserved
+       FROM sv_data.distribution_scheme_budget_event
+       WHERE tenant_id=$1 AND sales_document_id=$2
+       GROUP BY scheme_id
+       HAVING sum(delta_amount) > 0`,
+      [ctx.tenantId, salesDocumentId]
+    )).rows;
+    for (const benefit of benefits) {
+      const released = await client.query(
+        `UPDATE sv_data.distribution_scheme SET reserved_benefit=reserved_benefit-$3::numeric,updated_at=now()
+         WHERE tenant_id=$1 AND id=$2 AND reserved_benefit>=$3::numeric`,
+        [ctx.tenantId, benefit.scheme_id, benefit.net_reserved]
+      );
+      if (!released.rowCount) throw new ConflictException('Scheme budget reservation is inconsistent');
+      await client.query(
+        `INSERT INTO sv_data.distribution_scheme_budget_event
+         (tenant_id,scheme_id,sales_document_id,delta_amount,reason,actor_user_id)
+         VALUES($1,$2,$3,-$4::numeric,$5,$6)`,
+        [ctx.tenantId, benefit.scheme_id, salesDocumentId, benefit.net_reserved, reason.trim() || 'Primary sales document cancelled', ctx.userId]
+      );
+    }
   }
 
   async listClaims(client: PoolClient, ctx: VerifiedTenantContext) {

@@ -63,13 +63,16 @@ export class DistributionReportService {
           AND ($4::boolean OR (t.organization_id=ANY($5::uuid[]) AND t.branch_id=ANY($6::uuid[])))
         GROUP BY ${key} ORDER BY productive_visits DESC,subject_id ${page}`;
     } else if (kind==='SCHEME_UTILIZATION') {
-      sql = `SELECT s.id scheme_id,s.code,s.name,s.status,count(a.id) FILTER(WHERE d.id IS NOT NULL AND d.status<>'CANCELLED')::int applications,
-        coalesce(sum(a.monetary_benefit) FILTER(WHERE d.id IS NOT NULL AND d.status<>'CANCELLED'),0)::text applied_benefit,
+      sql = `SELECT s.id scheme_id,s.code,s.name,s.status,
+        count(a.id) FILTER(WHERE (d.id IS NOT NULL AND d.status<>'CANCELLED') OR (sd.id IS NOT NULL AND sd.status<>'CANCELLED'))::int applications,
+        coalesce(sum(a.monetary_benefit) FILTER(WHERE (d.id IS NOT NULL AND d.status<>'CANCELLED') OR (sd.id IS NOT NULL AND sd.status<>'CANCELLED')),0)::text applied_benefit,
         s.budget_amount::text budget_amount,s.reserved_benefit::text reserved_benefit
         FROM sv_data.distribution_scheme s
         LEFT JOIN sv_data.distribution_applied_scheme a ON a.tenant_id=s.tenant_id AND a.scheme_id=s.id
         LEFT JOIN sv_data.distribution_order d ON d.tenant_id=a.tenant_id AND d.id=a.order_id
           AND d.order_date BETWEEN $2::date AND $3::date
+        LEFT JOIN sv_data.sales_document sd ON sd.tenant_id=a.tenant_id AND sd.id=a.sales_document_id
+          AND sd.document_date BETWEEN $2::date AND $3::date
         WHERE s.tenant_id=$1 AND s.starts_on<=$3::date AND s.ends_on>=$2::date AND $7::uuid[] IS NOT NULL
           AND ${scope.replaceAll('organization_id','s.organization_id').replaceAll('branch_id','s.branch_id')}
         GROUP BY s.id ORDER BY s.code ${page}`;

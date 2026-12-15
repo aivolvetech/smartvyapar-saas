@@ -128,6 +128,42 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     const afterExpiry = await request('/distribution', '/orders', { ...orderInput, lines: [{ ...orderInput.lines[0], quantity: '1.500000' }] });
     assert.equal(afterExpiry.total, '265.5000');
     assert.equal((await admin.query('SELECT 1 FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND order_id=$2', [f.tenant, afterExpiry.id])).rowCount, 0);
+
+    // Primary-channel scheme verification (Sales ORDER/quote to DISTRIBUTOR customer)
+    const distributorId = randomUUID();
+    await admin.query(`INSERT INTO sv_data.customer(id,tenant_id,organization_id,branch_id,customer_code,normalized_code,name,customer_type,gstin,active,archived,owner_user_id,created_by,updated_by)
+      VALUES($1,$2,$3,$4,'DIST-PRIMARY','dist-primary','Primary Distributor','DISTRIBUTOR','27AAPFU0939F1ZV',true,false,$5,$5,$5)`,
+      [distributorId, f.tenant, f.organization, f.branch, f.owner.id]);
+    const primaryScheme = await request('/distribution', '/schemes', {
+      ...common, channel: 'PRIMARY', distributorId, code: 'PRIMARY-10', name: 'Primary Ten Percent', schemeType: 'PERCENT', discountPercent: '10', budgetAmount: '30.0000'
+    });
+    await request('/distribution', `/schemes/${primaryScheme.id}/transition`, { action: 'SUBMIT', reason: 'Submit primary scheme' });
+    await request('/distribution', `/schemes/${primaryScheme.id}/transition`, { action: 'APPROVE', reason: 'Approve primary scheme' }, f.approver);
+    await request('/distribution', `/schemes/${primaryScheme.id}/transition`, { action: 'ACTIVATE', reason: 'Activate primary scheme' }, f.approver);
+    const primarySaleInput = {
+      organizationId: f.organization, branchId: f.branch, warehouseId: f.warehouse,
+      customerId: distributorId, documentDate: date, placeOfSupply: '27',
+      lines: [{ productId: f.product, uomId: f.uom, quantity: '2' }]
+    };
+    const primaryQuote = await request('/sales', '/quote', primarySaleInput);
+    assert.equal(primaryQuote.total, '318.6000');
+    assert.deepEqual(primaryQuote.appliedSchemes.map((s) => s.code), ['PRIMARY-10']);
+    assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '0.0000');
+    const primaryOrder = await request('/sales', '/documents/ORDER', { ...primarySaleInput, idempotencyKey: 'm1061-primary-order-1' });
+    const primaryOrderRow = (await admin.query('SELECT total::text,version FROM sv_data.sales_document WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryOrder.id])).rows[0];
+    assert.equal(primaryOrderRow.total, '318.6000');
+    assert.equal((await admin.query('SELECT monetary_benefit::text FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND sales_document_id=$2', [f.tenant, primaryOrder.id])).rows[0].monetary_benefit, '30.0000');
+    assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '30.0000');
+    const utilization = await request('/distribution', `/reports?kind=SCHEME_UTILIZATION&from=${date}&to=${date}`);
+    const utilRow = utilization.rows.find((r) => r.code === 'PRIMARY-10');
+    assert.ok(utilRow && utilRow.applications === 1 && utilRow.applied_benefit === '30.0000');
+    await request('/sales', `/documents/ORDER/${primaryOrder.id}/transition/CANCEL`, { version: primaryOrderRow.version, reason: 'Cancel primary order' });
+    assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, primaryScheme.id])).rows[0].reserved_benefit, '0.0000');
+    const primaryBudgetEvents = (await admin.query('SELECT delta_amount::text FROM sv_data.distribution_scheme_budget_event WHERE tenant_id=$1 AND sales_document_id=$2 ORDER BY happened_at', [f.tenant, primaryOrder.id])).rows;
+    assert.deepEqual(primaryBudgetEvents.map((row) => row.delta_amount), ['30.0000', '-30.0000']);
+    const primarySchemeChecksum = createHash('sha256').update(readFileSync('packages/database/migrations/050_m10_6_1_primary_channel_schemes.sql')).digest('hex');
+    assert.equal((await admin.query('SELECT checksum FROM sv_control.schema_migrations WHERE version=$1', ['050_m10_6_1_primary_channel_schemes.sql'])).rows[0].checksum, primarySchemeChecksum);
+
     const checksum = createHash('sha256').update(readFileSync('packages/database/migrations/045_m10_6_1_distribution_schemes.sql')).digest('hex');
     const applied = (await admin.query('SELECT checksum FROM sv_control.schema_migrations WHERE version=$1', ['045_m10_6_1_distribution_schemes.sql'])).rows[0];
     assert.equal(applied.checksum, checksum);

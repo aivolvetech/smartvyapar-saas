@@ -28,6 +28,7 @@ import { validateInput, uuidSchema as uuid } from '../common/validation.js';
 import { SalesDocumentService } from './sales-document.service.js';
 import { SalesPostingService } from './sales-posting.service.js';
 import { SalesSettlementService } from './sales-settlement.service.js';
+import { DistributionService } from '../distribution/distribution.service.js';
 import {
   checkout,
   createSale,
@@ -53,7 +54,8 @@ export class SalesController {
     @Inject(DatabaseService) readonly db: DatabaseService,
     @Inject(SalesDocumentService) readonly docs: SalesDocumentService,
     @Inject(SalesPostingService) readonly posting: SalesPostingService,
-    @Inject(SalesSettlementService) readonly settlement: SalesSettlementService
+    @Inject(SalesSettlementService) readonly settlement: SalesSettlementService,
+    @Inject(DistributionService) readonly distribution: DistributionService
   ) {}
   async run<T>(
     req: Request,
@@ -178,8 +180,27 @@ export class SalesController {
   @Post('quote') quote(@Req() r: Request, @Param('tenantId') t: string, @Body() raw: unknown) {
     const input = validateInput(saleInput, raw);
     return this.run(r, t, 'INVOICE', 'sales.read', false, false, async (c, x) => {
-      const p = await this.docs.prepare(c, x, input, 'INVOICE');
-      return { total: p.total, currency: p.currency, lines: p.lines };
+      const baseline = await this.docs.prepare(c, x, input, 'INVOICE');
+      const promotion = await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, false);
+      if (!promotion.applied.length) {
+        return { total: baseline.total, currency: baseline.currency, lines: baseline.lines };
+      }
+      const adjusted = { ...input, lines: promotion.lines };
+      const p = await this.docs.prepare(c, x, adjusted, 'INVOICE', promotion.approvedIndexes);
+      return {
+        total: p.total,
+        currency: p.currency,
+        lines: p.lines,
+        appliedSchemes: promotion.applied.map((item) => ({
+          id: item.scheme.id,
+          code: item.scheme.code,
+          name: item.scheme.name,
+          paidLine: item.paidLine,
+          freeLine: item.freeLine,
+          monetaryBenefit: item.snapshot.monetaryBenefit,
+          freeQuantity: item.freeQty
+        }))
+      };
     });
   }
   @Post('documents/:kind') create(
@@ -199,8 +220,18 @@ export class SalesController {
       false,
       async (c, x) => ({
         id: await this.docs.idempotent(c, x, `CREATE_${kind}`, idempotencyKey, input, async () => {
-          const p = await this.docs.prepare(c, x, input, kind);
-          return (await this.docs.insert(c, x, kind, input, p)).id;
+          const baseline = await this.docs.prepare(c, x, input, kind);
+          if (kind !== 'QUOTATION' && input.customerId && input.source !== 'INTEGRATION') {
+            const promotion = await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, true);
+            if (promotion.applied.length) {
+              const adjusted = { ...input, lines: promotion.lines };
+              const prepared = await this.docs.prepare(c, x, adjusted, kind, promotion.approvedIndexes);
+              const doc = await this.docs.insert(c, x, kind, adjusted, prepared);
+              await this.distribution.recordPrimarySchemes(c, x, doc.id, promotion.applied);
+              return doc.id;
+            }
+          }
+          return (await this.docs.insert(c, x, kind, input, baseline)).id;
         })
       })
     );
@@ -222,6 +253,8 @@ export class SalesController {
       const d = await this.docs.document(c, x, id, true);
       if (d.kind !== kind || d.status !== 'DRAFT' || d.version !== version || d.source_document_id)
         throw new ConflictException('Only the current independent draft is editable');
+      if (await this.distribution.hasAppliedSchemesForSalesDocument(c, x, id))
+        throw new ConflictException('Create a new draft to change lines after scheme application');
       if (
         d.warehouse_id !== input.warehouseId ||
         d.customer_id !== (input.customerId ?? null) ||
@@ -294,7 +327,11 @@ export class SalesController {
       admin,
       async (c, x) => {
         await this.matchKind(c, x, id, kind);
-        return { id: await this.posting.action(c, x, id, action, v.version, v.reason) };
+        const resultId = await this.posting.action(c, x, id, action, v.version, v.reason);
+        if (action === 'CANCEL') {
+          await this.distribution.releasePrimarySchemesForSalesDocument(c, x, id, v.reason || 'Primary sales document cancelled');
+        }
+        return { id: resultId };
       }
     );
   }
