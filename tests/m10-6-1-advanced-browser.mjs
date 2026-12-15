@@ -224,7 +224,6 @@ try {
   });
   fs.writeFileSync(csvPath,csv);
   assert.ok(csv.includes('10.0000'));
-  await panel(page).getByRole('button',{name:'Print'}).click();
   await page.pdf({path:path.join(artifactDir,'claims-report-a4.pdf'),format:'A4',printBackground:true});
   await page.screenshot({path:path.join(artifactDir,'claims-report-desktop-light.png'),fullPage:true});
 
@@ -233,5 +232,6 @@ try {
   await page.getByRole('button',{name:'Dark theme'}).click();
   await page.locator('.rdms-app.rdms-dark').waitFor();
   await page.screenshot({path:path.join(artifactDir,'reports-modern-dark.png'),fullPage:true});
+  await panel(page).getByRole('button',{name:'Print'}).click();
   assert.equal((await admin.query('SELECT count(*)::int n FROM sv_data.distribution_stock_policy WHERE tenant_id=$1 AND id=$2',[f.tenant,policy.id])).rows[0].n,1);
 } finally { await browser.close(); await admin.end(); }
