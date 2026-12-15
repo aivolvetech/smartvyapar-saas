@@ -92,6 +92,24 @@ const NAV_SHORTCUTS: Partial<Record<NavSection, string>> = {
   settings: '⚙'
 };
 
+function formatDateTime(value: string | null | undefined) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
+}
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(parsed);
+}
+
+function statusClass(status: string | null | undefined) {
+  return `status-pill status-${(status ?? 'unknown').toLowerCase().replaceAll('_', '-')}`;
+}
+
 function PlatformAdminApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [section, setSection] = useState<NavSection>('overview');
@@ -125,7 +143,15 @@ function PlatformAdminApp() {
   const [tenantSearch, setTenantSearch] = useState('');
   const [tenantStatusFilter, setTenantStatusFilter] = useState<'ALL' | TenantLifecycleStatus>('ALL');
   const [tenantPage, setTenantPage] = useState(1);
+  const [subscriptionSearch, setSubscriptionSearch] = useState('');
+  const [subscriptionStatusFilter, setSubscriptionStatusFilter] = useState('ALL');
+  const [subscriptionPage, setSubscriptionPage] = useState(1);
+  const [planSearch, setPlanSearch] = useState('');
+  const [licenseSearch, setLicenseSearch] = useState('');
+  const [featureSearch, setFeatureSearch] = useState('');
+  const [operatorSearch, setOperatorSearch] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
+  const [auditPage, setAuditPage] = useState(1);
 
   // Tenant Inspect form states
   const [licStatus, setLicStatus] = useState<LicenseStatus>('ACTIVE');
@@ -352,14 +378,55 @@ function PlatformAdminApp() {
   const tenantPageCount = Math.max(1, Math.ceil(filteredTenants.length / tenantPageSize));
   const pagedTenants = filteredTenants.slice((tenantPage - 1) * tenantPageSize, tenantPage * tenantPageSize);
 
+  const filteredSubscriptions = subscriptions.filter((subscription) => {
+    const query = subscriptionSearch.trim().toLowerCase();
+    const matchesSearch = !query || [subscription.tenant_name, subscription.plan_name, subscription.billing_cycle].some((value) => value.toLowerCase().includes(query));
+    return matchesSearch && (subscriptionStatusFilter === 'ALL' || subscription.status === subscriptionStatusFilter);
+  });
+  const subscriptionPageSize = 8;
+  const subscriptionPageCount = Math.max(1, Math.ceil(filteredSubscriptions.length / subscriptionPageSize));
+  const pagedSubscriptions = filteredSubscriptions.slice((subscriptionPage - 1) * subscriptionPageSize, subscriptionPage * subscriptionPageSize);
+  const filteredPlans = plans.filter((plan) => {
+    const query = planSearch.trim().toLowerCase();
+    return !query || `${plan.code} ${plan.name} ${plan.billing_interval}`.toLowerCase().includes(query);
+  });
+  const filteredLicenseTypes = licenseTypes.filter((licenseType) => {
+    const query = licenseSearch.trim().toLowerCase();
+    return !query || `${licenseType.code} ${licenseType.name} ${licenseType.allowed_modules.join(' ')}`.toLowerCase().includes(query);
+  });
+  const filteredFeatures = features.filter((feature) => {
+    const query = featureSearch.trim().toLowerCase();
+    return !query || `${feature.code} ${feature.label} ${feature.category}`.toLowerCase().includes(query);
+  });
+  const filteredOperators = operators.filter((operator) => {
+    const query = operatorSearch.trim().toLowerCase();
+    return !query || `${operator.email ?? ''} ${operator.role} ${operator.user_id}`.toLowerCase().includes(query);
+  });
+  const filteredAuditLogs = auditLogs.filter((log) => {
+    const query = auditSearch.trim().toLowerCase();
+    return !query || `${log.action} ${log.actor} ${log.reason ?? ''} ${log.outcome}`.toLowerCase().includes(query);
+  });
+  const auditPageSize = 12;
+  const auditPageCount = Math.max(1, Math.ceil(filteredAuditLogs.length / auditPageSize));
+  const pagedAuditLogs = filteredAuditLogs.slice((auditPage - 1) * auditPageSize, auditPage * auditPageSize);
+
   useEffect(() => {
     setTenantPage(1);
   }, [tenantSearch, tenantStatusFilter]);
+
+  useEffect(() => {
+    setSubscriptionPage(1);
+  }, [subscriptionSearch, subscriptionStatusFilter]);
+
+  useEffect(() => {
+    setAuditPage(1);
+  }, [auditSearch]);
 
   function selectSection(nextSection: NavSection) {
     setSection(nextSection);
     setShowOnboarding(false);
     setMobileNavOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   const expiringSubs = subscriptions.filter(
@@ -655,8 +722,8 @@ function PlatformAdminApp() {
                               <tr key={s.id}>
                                 <td>{s.tenant_name}</td>
                                 <td>{s.plan_name}</td>
-                                <td>{s.status}</td>
-                                <td>{s.ends_at}</td>
+                                <td><span className={statusClass(s.status)}>{s.status}</span></td>
+                                <td title={formatDateTime(s.ends_at)}>{formatDateTime(s.ends_at)}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -678,7 +745,7 @@ function PlatformAdminApp() {
                                 <td>{a.action}</td>
                                 <td>{a.entity_type ?? '—'}</td>
                                 <td>{a.outcome}</td>
-                                <td>{a.created_at}</td>
+                                <td title={formatDateTime(a.created_at)}>{formatDateTime(a.created_at)}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -726,7 +793,7 @@ function PlatformAdminApp() {
                     <div className="detail-grid">
                     <div className="panel">
                       <div className="panel-heading"><div><p className="eyebrow">Lifecycle</p><h3>Tenant status</h3></div></div>
-                      <div className="detail-facts"><div><span>License</span><strong>{selectedTenant.license_status ?? 'Unlicensed'}</strong></div><div><span>Seats</span><strong>{selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</strong></div><div><span>Expires</span><strong>{selectedTenant.expires_at ? new Date(selectedTenant.expires_at).toLocaleDateString() : '—'}</strong></div></div>
+                      <div className="detail-facts"><div><span>License</span><strong>{selectedTenant.license_status ?? 'Unlicensed'}</strong></div><div><span>Seats</span><strong>{selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</strong></div><div><span>Expires</span><strong>{formatDate(selectedTenant.expires_at)}</strong></div></div>
                       <div className="actions">
                         {(['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
                           <button
@@ -911,17 +978,26 @@ function PlatformAdminApp() {
 
             {section === 'subscriptions' && (
               <div className="panel scroll">
-                <h1>Subscriptions ({subscriptions.length})</h1>
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Commercial operations</p><h1>Subscriptions</h1><p className="screen-summary">Search renewals, adjust plans and review lifecycle status without losing your place.</p></div>
+                  <span className="count-badge">{filteredSubscriptions.length} of {subscriptions.length}</span>
+                </div>
+                <div className="table-toolbar inline-toolbar">
+                  <label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search subscriptions" placeholder="Search tenant or plan" value={subscriptionSearch} onChange={(e) => setSubscriptionSearch(e.target.value)} /></label>
+                  <select aria-label="Filter subscription status" value={subscriptionStatusFilter} onChange={(e) => setSubscriptionStatusFilter(e.target.value)}>
+                    <option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="GRACE_PERIOD">Grace period</option><option value="SUSPENDED">Suspended</option><option value="CANCELLED">Cancelled</option>
+                  </select>
+                </div>
                 <table>
                   <thead><tr><th>Tenant</th><th>Plan</th><th>Cycle</th><th>Status</th><th>Ends</th><th>Actions</th></tr></thead>
                   <tbody>
-                    {subscriptions.map((s) => (
+                    {pagedSubscriptions.map((s) => (
                       <tr key={s.id}>
                         <td>{s.tenant_name}</td>
                         <td>{s.plan_name}</td>
                         <td>{s.billing_cycle}</td>
-                        <td>{s.status}</td>
-                        <td>{s.ends_at}</td>
+                        <td><span className={statusClass(s.status)}>{s.status.replaceAll('_', ' ')}</span></td>
+                        <td title={formatDateTime(s.ends_at)}>{formatDateTime(s.ends_at)}</td>
                         <td className="actions">
                           <button
                             type="button"
@@ -980,6 +1056,7 @@ function PlatformAdminApp() {
                     ))}
                   </tbody>
                 </table>
+                {filteredSubscriptions.length === 0 ? <div className="empty-state large"><span>⌕</span><h3>No subscriptions found</h3><p>Try another tenant, plan or status.</p></div> : <div className="pagination"><span>Showing {(subscriptionPage - 1) * subscriptionPageSize + 1}–{Math.min(subscriptionPage * subscriptionPageSize, filteredSubscriptions.length)} of {filteredSubscriptions.length}</span><div><button type="button" disabled={subscriptionPage === 1} onClick={() => setSubscriptionPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{subscriptionPage} / {subscriptionPageCount}</span><button type="button" disabled={subscriptionPage === subscriptionPageCount} onClick={() => setSubscriptionPage((page) => Math.min(subscriptionPageCount, page + 1))}>Next</button></div></div>}
                 <h2>Client Upgrade Requests ({upgradeRequests.length})</h2>
                 <table>
                   <thead><tr><th>Tenant</th><th>Seats</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
@@ -1028,12 +1105,16 @@ function PlatformAdminApp() {
 
             {(section === 'licenses' || section === 'usage') && (
               <div className="panel scroll">
-                <h1>{NAV_ITEMS.find((i) => i.id === section)?.label}</h1>
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Capacity and access</p><h1>{NAV_ITEMS.find((i) => i.id === section)?.label}</h1><p className="screen-summary">Keep seat capacity and access packages understandable at a glance.</p></div>
+                  <span className="count-badge">{licenseTypes.length} types</span>
+                </div>
+                <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search license types" placeholder="Search code, name or module" value={licenseSearch} onChange={(e) => setLicenseSearch(e.target.value)} /></label><span className="toolbar-count">{filteredLicenseTypes.length} matching</span></div>
                 <h2>Configurable License Types ({licenseTypes.length})</h2>
                 <table>
                   <thead><tr><th>Code</th><th>Name</th><th>Modules</th><th>Read-Only</th><th>API</th><th>Desktop</th><th>Mobile</th><th>Active</th></tr></thead>
                   <tbody>
-                    {licenseTypes.map((lt) => (
+                    {filteredLicenseTypes.map((lt) => (
                       <tr key={lt.id}>
                         <td>{lt.code}</td>
                         <td>{lt.name}</td>
@@ -1049,11 +1130,12 @@ function PlatformAdminApp() {
                 </table>
 
                 <h3>Create Configurable License Type</h3>
-                <div className="actions">
-                  <input placeholder="code_slug" value={newLtCode} onChange={(e) => setNewLtCode(e.target.value)} />
-                  <input placeholder="Display Name" value={newLtName} onChange={(e) => setNewLtName(e.target.value)} />
-                  <input placeholder="allowed_modules comma-separated" value={newLtModules} onChange={(e) => setNewLtModules(e.target.value)} />
-                  <input type="number" min={1} value={newLtMaxPerms} onChange={(e) => setNewLtMaxPerms(Number(e.target.value))} placeholder="Max Perms" />
+                <div className="compact-form">
+                  <label>Code slug<input aria-label="License type code" placeholder="e.g. growth" value={newLtCode} onChange={(e) => setNewLtCode(e.target.value)} /></label>
+                  <label>Display name<input aria-label="License type name" placeholder="e.g. Growth workspace" value={newLtName} onChange={(e) => setNewLtName(e.target.value)} /></label>
+                  <label className="wide-field">Allowed modules<input aria-label="Allowed modules" placeholder="sales_orders, reports" value={newLtModules} onChange={(e) => setNewLtModules(e.target.value)} /></label>
+                  <label>Maximum permissions<input type="number" min={1} value={newLtMaxPerms} onChange={(e) => setNewLtMaxPerms(Number(e.target.value))} placeholder="150" /></label>
+                  <div className="check-row" aria-label="License access capabilities">
                   <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
                     <input type="checkbox" style={{ width: 'auto' }} checked={newLtApi} onChange={(e) => setNewLtApi(e.target.checked)} /> API
                   </label>
@@ -1066,6 +1148,7 @@ function PlatformAdminApp() {
                   <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
                     <input type="checkbox" style={{ width: 'auto' }} checked={newLtReadOnly} onChange={(e) => setNewLtReadOnly(e.target.checked)} /> Read-Only
                   </label>
+                  </div>
                   <button
                     type="button"
                     className="primary"
@@ -1102,7 +1185,7 @@ function PlatformAdminApp() {
                         <td>{t.status ?? 'Unlicensed'}</td>
                         <td>{t.assigned}</td>
                         <td>{t.seats ?? 0}</td>
-                        <td>{t.expires_at ?? '—'}</td>
+                        <td>{formatDate(t.expires_at)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1112,11 +1195,15 @@ function PlatformAdminApp() {
 
             {section === 'plans' && (
               <div className="panel scroll">
-                <h1>Subscription Plans ({plans.length})</h1>
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Commercial catalog</p><h1>Subscription plans</h1><p className="screen-summary">Publish clear plan limits and pricing for the tenant portfolio.</p></div>
+                  <span className="count-badge">{plans.length} plans</span>
+                </div>
+                <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search subscription plans" placeholder="Search code, name or interval" value={planSearch} onChange={(e) => setPlanSearch(e.target.value)} /></label><span className="toolbar-count">{filteredPlans.length} matching</span></div>
                 <table>
                   <thead><tr><th>Code</th><th>Name</th><th>Interval</th><th>Max Seats</th><th>Price (Minor)</th></tr></thead>
                   <tbody>
-                    {plans.map((p) => (
+                    {filteredPlans.map((p) => (
                       <tr key={p.id}>
                         <td>{p.code}</td>
                         <td>{p.name}</td>
@@ -1129,16 +1216,16 @@ function PlatformAdminApp() {
                 </table>
 
                 <h3>Create Subscription Plan</h3>
-                <div className="actions">
-                  <input placeholder="PLAN_CODE" value={newPlanCode} onChange={(e) => setNewPlanCode(e.target.value)} />
-                  <input placeholder="Plan Name" value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} />
-                  <select value={newPlanInterval} onChange={(e) => setNewPlanInterval(e.target.value as 'MONTHLY' | 'ANNUAL' | 'CUSTOM')}>
+                <div className="compact-form">
+                  <label>Plan code<input aria-label="Plan code" placeholder="e.g. BUSINESS" value={newPlanCode} onChange={(e) => setNewPlanCode(e.target.value)} /></label>
+                  <label>Plan name<input aria-label="Plan name" placeholder="e.g. Business" value={newPlanName} onChange={(e) => setNewPlanName(e.target.value)} /></label>
+                  <label>Billing interval<select aria-label="Billing interval" value={newPlanInterval} onChange={(e) => setNewPlanInterval(e.target.value as 'MONTHLY' | 'ANNUAL' | 'CUSTOM')}>
                     <option value="MONTHLY">MONTHLY</option>
                     <option value="ANNUAL">ANNUAL</option>
                     <option value="CUSTOM">CUSTOM</option>
-                  </select>
-                  <input type="number" min={1} value={newPlanSeats} onChange={(e) => setNewPlanSeats(Number(e.target.value))} placeholder="Max Seats" />
-                  <input type="number" min={0} value={newPlanPrice} onChange={(e) => setNewPlanPrice(Number(e.target.value))} placeholder="Price Minor" />
+                  </select></label>
+                  <label>Maximum seats<input type="number" min={1} value={newPlanSeats} onChange={(e) => setNewPlanSeats(Number(e.target.value))} placeholder="10" /></label>
+                  <label>Monthly price (minor)<input type="number" min={0} value={newPlanPrice} onChange={(e) => setNewPlanPrice(Number(e.target.value))} placeholder="199900" /></label>
                   <button
                     type="button"
                     className="primary"
@@ -1167,12 +1254,16 @@ function PlatformAdminApp() {
 
             {section === 'features' && (
               <div className="panel scroll">
-                <h1>Commercial Feature Catalog ({features.length})</h1>
-                <p>Implementation availability is tracked independently of tenant commercial entitlements. Toggle per-tenant features inside Tenants &rarr; Inspect.</p>
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Entitlements</p><h1>Feature catalog</h1><p className="screen-summary">Search implementation readiness before assigning a commercial entitlement.</p></div>
+                  <span className="count-badge">{features.length} features</span>
+                </div>
+                <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search feature catalog" placeholder="Search feature, code or category" value={featureSearch} onChange={(e) => setFeatureSearch(e.target.value)} /></label><span className="toolbar-count">{filteredFeatures.length} matching</span></div>
+                <p className="screen-note">Implementation availability is tracked independently of tenant commercial entitlements. Toggle per-tenant features inside Tenants &rarr; Inspect.</p>
                 <table>
                   <thead><tr><th>Code</th><th>Label</th><th>Category</th><th>Implemented</th><th>Dependencies</th></tr></thead>
                   <tbody>
-                    {features.map((f) => (
+                    {filteredFeatures.map((f) => (
                       <tr key={f.code}>
                         <td>{f.code}</td>
                         <td>{f.label}</td>
@@ -1188,11 +1279,15 @@ function PlatformAdminApp() {
 
             {section === 'operators' && (
               <div className="panel scroll">
-                <h1>Platform Operators ({operators.length})</h1>
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Governance</p><h1>Platform operators</h1><p className="screen-summary">Review privileged access and suspend an operator without leaving this view.</p></div>
+                  <span className="count-badge">{operators.length} operators</span>
+                </div>
+                <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search platform operators" placeholder="Search email, role or user ID" value={operatorSearch} onChange={(e) => setOperatorSearch(e.target.value)} /></label><span className="toolbar-count">{filteredOperators.length} matching</span></div>
                 <table>
                   <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
                   <tbody>
-                    {operators.map((op) => (
+                    {filteredOperators.map((op) => (
                       <tr key={op.user_id}>
                         <td>{op.user_id}</td>
                         <td>{op.email ?? '—'}</td>
@@ -1219,16 +1314,16 @@ function PlatformAdminApp() {
                 </table>
 
                 <h3>Grant Platform Operator Role</h3>
-                <div className="actions">
-                  <input placeholder="Provisioned User UUID" value={newOpUserId} onChange={(e) => setNewOpUserId(e.target.value)} />
-                  <input type="email" placeholder="Operator Email" value={newOpEmail} onChange={(e) => setNewOpEmail(e.target.value)} />
-                  <select value={newOpRole} onChange={(e) => setNewOpRole(e.target.value as PlatformRole)}>
+                <div className="compact-form">
+                  <label>User UUID<input aria-label="Provisioned user UUID" placeholder="Paste provisioned user ID" value={newOpUserId} onChange={(e) => setNewOpUserId(e.target.value)} /></label>
+                  <label>Operator email<input type="email" aria-label="Operator email" placeholder="operator@company.com" value={newOpEmail} onChange={(e) => setNewOpEmail(e.target.value)} /></label>
+                  <label>Role<select aria-label="Operator role" value={newOpRole} onChange={(e) => setNewOpRole(e.target.value as PlatformRole)}>
                     <option value="PLATFORM_ADMIN">PLATFORM_ADMIN</option>
                     <option value="BILLING_ADMIN">BILLING_ADMIN</option>
                     <option value="SUPPORT_ADMIN">SUPPORT_ADMIN</option>
                     <option value="SECURITY_AUDITOR">SECURITY_AUDITOR</option>
                     <option value="READ_ONLY">READ_ONLY</option>
-                  </select>
+                  </select></label>
                   <button
                     type="button"
                     className="primary"
@@ -1254,13 +1349,17 @@ function PlatformAdminApp() {
 
             {section === 'audit' && (
               <div className="panel scroll">
-                <h1>Platform Audit Logs</h1>
-                <div className="actions" style={{ marginBottom: 12 }}>
-                  <input
+                <div className="screen-heading">
+                  <div><p className="eyebrow">Governance trail</p><h1>Audit logs</h1><p className="screen-summary">Search immutable control-plane activity and inspect outcomes.</p></div>
+                  <span className="count-badge">{filteredAuditLogs.length} events</span>
+                </div>
+                <div className="table-toolbar inline-toolbar">
+                  <label className="search-field"><span aria-hidden="true">⌕</span><input
+                    aria-label="Search audit logs"
                     placeholder="Filter by action or reason..."
                     value={auditSearch}
                     onChange={(e) => setAuditSearch(e.target.value)}
-                  />
+                  /></label>
                   <button type="button" onClick={() => void loadControlPlane()}>
                     Search Logs
                   </button>
@@ -1268,17 +1367,18 @@ function PlatformAdminApp() {
                 <table>
                   <thead><tr><th>Action</th><th>Actor</th><th>Outcome</th><th>Reason</th><th>Timestamp</th></tr></thead>
                   <tbody>
-                    {auditLogs.map((log) => (
+                    {pagedAuditLogs.map((log) => (
                       <tr key={log.id}>
                         <td>{log.action}</td>
                         <td>{log.actor}</td>
-                        <td>{log.outcome}</td>
+                        <td><span className={statusClass(log.outcome)}>{log.outcome}</span></td>
                         <td>{log.reason ?? '—'}</td>
-                        <td>{log.created_at}</td>
+                        <td title={formatDateTime(log.created_at)}>{formatDateTime(log.created_at)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {filteredAuditLogs.length === 0 ? <div className="empty-state large"><span>⌕</span><h3>No audit events found</h3><p>Try a different action, actor or reason.</p></div> : <div className="pagination"><span>Showing {(auditPage - 1) * auditPageSize + 1}–{Math.min(auditPage * auditPageSize, filteredAuditLogs.length)} of {filteredAuditLogs.length}</span><div><button type="button" disabled={auditPage === 1} onClick={() => setAuditPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{auditPage} / {auditPageCount}</span><button type="button" disabled={auditPage === auditPageCount} onClick={() => setAuditPage((page) => Math.min(auditPageCount, page + 1))}>Next</button></div></div>}
               </div>
             )}
 
