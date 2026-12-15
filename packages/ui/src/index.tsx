@@ -20,7 +20,8 @@ export function BrandHeader({
   return (
     <header>
       <div className="brand">
-        <span>{branding.shortCode}</span> {branding.productName} <small>{subtitle}</small>
+        <img className="brand-logo" src="/brand-logo.svg" alt="Smart Vyapar RDMS" />
+        <span className="brand-context"><strong>{branding.productName}</strong><small>{subtitle}</small></span>
       </div>
       <div className="actions">
         {apiStatus && (
