@@ -638,12 +638,12 @@ export class DistributionService {
   }
 
   private async applyActiveSchemes(client: PoolClient, ctx: VerifiedTenantContext, input: DistributionOrderInput, saleInput: SaleInput,
-    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>) {
+    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>, reserve = true) {
     const schemes = (await client.query<SchemeRow>(`SELECT * FROM sv_data.distribution_scheme
       WHERE tenant_id=$1 AND organization_id=$2 AND branch_id=$3 AND status='ACTIVE'
         AND starts_on<=$4::date AND ends_on>=$4::date AND channel IN ('SECONDARY','BOTH')
         AND (distributor_id IS NULL OR distributor_id=$5) AND (retailer_id IS NULL OR retailer_id=$6)
-      ORDER BY priority ASC,id FOR UPDATE`, [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null, input.retailerId])).rows;
+      ORDER BY priority ASC,id ${reserve ? 'FOR UPDATE' : ''}`, [ctx.tenantId, input.organizationId, input.branchId, saleInput.documentDate, input.distributorId ?? null, input.retailerId])).rows;
     if (!schemes.length) return { lines: saleInput.lines, approvedIndexes: new Set<number>(), applied: [] as Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }> };
     const lines = saleInput.lines.map((line) => ({ ...line }));
     const approvedIndexes = new Set<number>();
@@ -707,10 +707,10 @@ export class DistributionService {
       }
     }
     if (lines.length > 100) throw new BadRequestException('Order exceeds the Sales engine line limit after free goods');
-    for (const [schemeId, benefit] of benefitByScheme) {
-      const reserved = await client.query(`UPDATE sv_data.distribution_scheme SET reserved_benefit=reserved_benefit+$3::numeric,updated_at=now()
-        WHERE tenant_id=$1 AND id=$2 AND (budget_amount IS NULL OR reserved_benefit+$3::numeric<=budget_amount)`, [ctx.tenantId, schemeId, money(benefit)]);
-      if (!reserved.rowCount) throw new ConflictException('Scheme budget exhausted by a concurrent order');
+    if (reserve) for (const [schemeId, benefit] of benefitByScheme) {
+        const reserved = await client.query(`UPDATE sv_data.distribution_scheme SET reserved_benefit=reserved_benefit+$3::numeric,updated_at=now()
+          WHERE tenant_id=$1 AND id=$2 AND (budget_amount IS NULL OR reserved_benefit+$3::numeric<=budget_amount)`, [ctx.tenantId, schemeId, money(benefit)]);
+        if (!reserved.rowCount) throw new ConflictException('Scheme budget exhausted by a concurrent order');
     }
     return { lines, approvedIndexes, applied };
   }
@@ -1091,7 +1091,7 @@ export class DistributionService {
     )).rows;
   }
 
-  async createOrder(client: PoolClient, ctx: VerifiedTenantContext, data: DistributionOrderInput) {
+  async createOrder(client: PoolClient, ctx: VerifiedTenantContext, data: DistributionOrderInput, previewOnly = false) {
     this.assertOrgBranch(ctx, data.organizationId, data.branchId); this.assertWarehouse(ctx, data.warehouseId);
     this.requirePermission(ctx, 'sales.order.create');
     const retailer = (await client.query('SELECT customer_type,parent_distributor_id,organization_id,branch_id,archived FROM sv_data.customer WHERE tenant_id=$1 AND id=$2', [ctx.tenantId, data.retailerId])).rows[0];
@@ -1152,18 +1152,26 @@ export class DistributionService {
       }))
     };
     const baseline = await this.salesDocs.prepare(client, ctx, saleInput, 'ORDER');
-    const promotion = await this.applyActiveSchemes(client, ctx, data, saleInput, baseline);
+    const promotion = await this.applyActiveSchemes(client, ctx, data, saleInput, baseline, !previewOnly);
     saleInput.lines = promotion.lines;
     const prepared = promotion.applied.length
       ? await this.salesDocs.prepare(client, ctx, saleInput, 'ORDER', promotion.approvedIndexes)
       : baseline;
-    const salesOrder = await this.salesDocs.insert(client, ctx, 'ORDER', saleInput, prepared);
     const taxTotal = prepared.lines.reduce((sum, line) => sum + scaled(String(line.tax_snapshot.total_tax_amount), 4), 0n);
     const subtotal = prepared.lines.reduce((sum, line) => sum + scaled(String(line.gross_amount), 4) - scaled(String(line.tax_snapshot.total_tax_amount), 4), 0n);
     const discountTotal = prepared.lines.reduce((sum, line) => sum +
       roundedPositiveDivide(scaled(String(line.unit_discount), 4) * scaled(String(line.quantity), 6), 1000000n) +
       scaled(String(line.product_snapshot.documentDiscount ?? '0'), 4), 0n);
     const total = scaled(prepared.total, 4);
+    if (previewOnly) return {
+      subtotal: money(subtotal), discountTotal: money(discountTotal), taxTotal: money(taxTotal), total: money(total),
+      appliedSchemes: promotion.applied.map((item) => ({ id: item.scheme.id, code: item.scheme.code, name: item.scheme.name,
+        paidLine: item.paidLine, freeLine: item.freeLine, monetaryBenefit: money(item.benefit), freeQuantity: item.freeQty })),
+      lines: prepared.lines.map((line, index) => ({ productId: saleInput.lines[index]!.productId,
+        quantity: String(line.quantity), unitPrice: String(line.unit_price), unitDiscount: String(line.unit_discount),
+        grossAmount: String(line.gross_amount), taxAmount: String(line.tax_snapshot.total_tax_amount) }))
+    };
+    const salesOrder = await this.salesDocs.insert(client, ctx, 'ORDER', saleInput, prepared);
     const order = (await client.query(
       `INSERT INTO sv_data.distribution_order(tenant_id,order_number,organization_id,branch_id,warehouse_id,distributor_id,retailer_id,route_id,sales_document_id,order_date,requested_delivery_date,currency,subtotal,discount_total,tax_total,total,notes,owner_user_id,created_by,updated_by)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'INR',$12,$13,$14,$15,$16,$17,$17,$17) RETURNING *`,

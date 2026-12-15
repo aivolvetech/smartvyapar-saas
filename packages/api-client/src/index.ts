@@ -3556,6 +3556,9 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`),
     createDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`, 'POST', body),
+    previewDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
+      request<{ total: string; subtotal: string; discountTotal: string; taxTotal: string; appliedSchemes: Array<{ code: string; name: string; monetaryBenefit: string; freeQuantity: string }> }>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/orders/preview`, 'POST', body),
     transitionDistributionOrder: (tenantId: string, orderId: string, action: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/${encodeURIComponent(action)}`, 'POST'),
     returnDistributionOrder: (tenantId: string, orderId: string, body: Record<string, unknown>) =>

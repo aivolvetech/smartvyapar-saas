@@ -291,6 +291,10 @@ export class DistributionController {
     const data = validateInput(stopSchema, body); return this.run(req, tenantId, 'distribution.route.manage', true, (c, x) => this.service.addStop(c, x, data));
   }
   @Get('orders') orders(@Req() req: Request, @Param('tenantId') tenantId: string) { return this.run(req, tenantId, 'distribution.read', false, (c, x) => this.service.listOrders(c, x)); }
+  @Post('orders/preview') previewOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const data = validateInput(orderSchema, body); return this.run(req, tenantId, 'distribution.order.create', false,
+      (c, x) => this.service.createOrder(c, x, data, true), data);
+  }
   @Post('orders') createOrder(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() body: unknown) {
     const data = validateInput(orderSchema, body); return this.run(req, tenantId, 'distribution.order.create', true, (c, x) => this.service.createOrder(c, x, data), data);
   }

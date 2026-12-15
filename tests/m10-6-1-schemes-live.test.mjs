@@ -59,6 +59,13 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     await request('/distribution', `/schemes/${percent.id}/transition`, { action: 'ACTIVATE', reason: 'Campaign launch' }, f.approver);
     const orderInput = { organizationId: f.organization, branchId: f.branch, warehouseId: f.warehouse, retailerId: f.customer,
       lines: [{ productId: f.product, uomId: f.uom, quantity: '2' }] };
+    const preview = await request('/distribution', '/orders/preview', orderInput);
+    assert.equal(preview.total, '318.6000');
+    assert.deepEqual(preview.appliedSchemes.map((scheme) => scheme.code), ['TEN-PERCENT']);
+    assert.equal((await call('/distribution', '/orders/preview', orderInput, f.outsider)).status, 403,
+      'A user without distribution order permission cannot preview commercial prices');
+    assert.equal((await admin.query('SELECT reserved_benefit::text FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2', [f.tenant, percent.id])).rows[0].reserved_benefit, '0.0000', 'Preview must not reserve campaign budget');
+    assert.equal((await admin.query('SELECT count(*)::int n FROM sv_data.distribution_order WHERE tenant_id=$1', [f.tenant])).rows[0].n, 0, 'Preview must not create an order');
     const discounted = await request('/distribution', '/orders', orderInput);
     assert.equal(discounted.total, '318.6000');
     const appliedPercent = (await admin.query('SELECT monetary_benefit::text,snapshot_json FROM sv_data.distribution_applied_scheme WHERE tenant_id=$1 AND order_id=$2', [f.tenant, discounted.id])).rows;
@@ -80,6 +87,9 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     await request('/distribution', `/schemes/${free.id}/transition`, { action: 'SUBMIT', reason: 'Ready for approval' });
     await request('/distribution', `/schemes/${free.id}/transition`, { action: 'APPROVE', reason: 'Approved free goods' }, f.approver);
     await request('/distribution', `/schemes/${free.id}/transition`, { action: 'ACTIVATE', reason: 'Free goods launch' }, f.approver);
+    const freePreview = await request('/distribution', '/orders/preview', orderInput);
+    assert.equal(freePreview.total, '354.0000');
+    assert.deepEqual(freePreview.appliedSchemes.map((scheme) => [scheme.code, scheme.freeQuantity]), [['BUY2GET1', '1.000000']]);
     const freeOrder = await request('/distribution', '/orders', orderInput);
     assert.equal(freeOrder.total, '354.0000');
     const orderLines = (await admin.query('SELECT quantity::text,unit_price::text FROM sv_data.distribution_order_line WHERE tenant_id=$1 AND order_id=$2 ORDER BY line_number', [f.tenant, freeOrder.id])).rows;
