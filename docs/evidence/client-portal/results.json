@@ -1,0 +1,8 @@
+{
+  "authenticatedLogin": true,
+  "totpMfa": true,
+  "orderStatus": "DRAFT",
+  "orderTotal": "20.0000",
+  "quantity": "2.000000",
+  "errors": []
+}

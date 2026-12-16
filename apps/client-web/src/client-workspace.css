@@ -1,0 +1,56 @@
+/* Client-only presentation: shared Admin styles and API contracts are unchanged. */
+.rdms-app { --rdms-ink: #25282e; --rdms-border: #dfe1e5; --rdms-surface: #fff; background: #f5f5f6; }
+.rdms-app .panel, .rdms-app .rdms-kpi, .rdms-app .rdms-welcome { border-radius: 5px; box-shadow: none; }
+.rdms-app button, .rdms-app input, .rdms-app select { border-radius: 4px; font-size: 13px; }
+.rdms-app button { transition: background-color .12s; box-shadow: none; }
+.rdms-app button:hover { transform: none; box-shadow: none; }
+.rdms-app button:focus-visible, .rdms-app input:focus-visible, .rdms-app select:focus-visible { outline: 2px solid #8065aa; outline-offset: 2px; }
+.rdms-app h1 { font-size: 22px; letter-spacing: -.3px; }
+.rdms-app h2 { font-size: 17px; }
+.rdms-app .rdms-sidebar { background: #25252c; color: #eeedf1; border-right: 1px solid #36343e; }
+.rdms-app .rdms-sidebar button { color: #d5d3dc; border-radius: 3px; }
+.rdms-app .rdms-sidebar button.active { background: #494052; color: #fff; border-left: 3px solid #bfa5dd; }
+.rdms-app .rdms-sidebar-brand { border-bottom: 1px solid #48444f; }
+.rdms-app .rdms-sidebar-brand span { background: #65508c; }
+.rdms-app .rdms-nav-group { margin-bottom: 12px; }
+.rdms-app .rdms-topbar { background: var(--rdms-surface); box-shadow: none; border-bottom: 1px solid var(--rdms-border); }
+.rdms-app .rdms-tabbar { background: #ededf0; border-bottom: 1px solid var(--rdms-border); gap: 4px; }
+.rdms-app .rdms-tabbar-list { min-width: 0; overflow-x: auto; }
+.rdms-app .rdms-wtab { border-radius: 4px 4px 0 0; box-shadow: none; border: 1px solid transparent; }
+.rdms-app .rdms-wtab.active { background: var(--rdms-surface); border-color: var(--rdms-border); border-top: 2px solid #65508c; }
+.rdms-app .rdms-wtab-title { font-weight: 500; }
+.rdms-app .rdms-welcome { background: var(--rdms-surface); border: 1px solid var(--rdms-border); padding: 14px 16px; }
+.rdms-app .rdms-welcome h1 { font-size: 22px; }
+.rdms-app .rdms-kpi-grid { gap: 0; border: 1px solid var(--rdms-border); border-radius: 4px; overflow: hidden; }
+.rdms-app .rdms-kpi { border: 0; border-right: 1px solid var(--rdms-border); padding: 12px; background: var(--rdms-surface); }
+.rdms-app .rdms-kpi:last-child { border-right: 0; }
+.rdms-app .rdms-content { padding: 18px 16px 28px; }
+.rdms-app .rdms-welcome + .panel { margin-top: 14px; }
+.rdms-app .panel > h2 { margin-top: 0; }
+.rdms-app td, .rdms-app th { font-size: 13px; padding: 9px 10px; vertical-align: middle; }
+.rdms-app th { background: #f4f4f6; color: #52525e; font-size: 11px; }
+.rdms-app td { font-variant-numeric: tabular-nums; }
+.rdms-app tbody tr:hover { background: #f8f7fa; }
+.client-product-master .rdms-kpi strong { font-size: 19px; }
+.client-product-master label { font-size: 12px; }
+.client-order-entry { border: 1px solid var(--rdms-border); border-radius: 5px; padding: 16px; }
+.client-order-entry h3 { margin: 0 0 14px; font-size: 18px; }
+.client-order-entry .sales-product-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(190px,1fr)); max-height: 160px; overflow-y: auto; gap: 4px; }
+.client-order-entry .sales-product-grid button { text-align: left; border: 1px solid var(--rdms-border); background: var(--rdms-surface); padding: 8px 10px; }
+.client-order-entry fieldset { margin: 12px 0; border: 1px solid var(--rdms-border); border-radius: 3px; }
+.client-order-entry .sales-fields { gap: 10px; }
+.entry-hint { color: #666371; font-size: 12px; margin: 8px 0; }
+.order-empty { padding: 24px 12px; border: 1px dashed #c7c3cf; text-align: center; color: #666371; font-size: 13px; }
+.client-order-entry .sales-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--rdms-surface); border-top: 1px solid var(--rdms-border); z-index: 2; }
+.rdms-app.rdms-dark { --rdms-surface: #20242d; --rdms-ink: #e4e6eb; --rdms-border: #3b404b; background: #171b23; }
+.rdms-dark .rdms-topbar { border-color: var(--rdms-border); }
+.rdms-dark th, .rdms-dark .rdms-tabbar { background: #292c35; color: #c9cbd4; }
+.rdms-dark tbody tr:hover { background: #2b2b38; }
+@media(max-width:700px) {
+  .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 220px; }
+  .rdms-app .rdms-tabbar { flex-wrap: wrap; }
+  .rdms-app .rdms-tabbar-list { width: 100%; }
+  .client-order-entry { padding: 10px; }
+  .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
+  .rdms-app .rdms-welcome h1 { font-size: 19px; }
+}

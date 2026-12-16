@@ -505,15 +505,6 @@ function Dashboard({
   onOpenRecord: (rec: ListRecord) => void;
   onCloseRecord: () => void;
 }) {
-  const cards = [
-    ['Sales overview', 'Live data pending (M06+)'],
-    ['Purchase overview', 'Live data pending (M06+)'],
-    ['Stock overview', 'Live data pending (M06+)'],
-    ['Receivables', 'Live data pending (M06+)'],
-    ['Payables', 'Live data pending (M06+)'],
-    ['Low stock alerts', 'Live data pending (M06+)']
-  ];
-
   const orgRecords: ListRecord[] = orgs.map((o) => ({
     id: `org:${o.id}`,
     name: `${o.code} — ${o.name} (Organization)`,
@@ -542,33 +533,10 @@ function Dashboard({
         <span className="rdms-status">LIVE ENTITLEMENT ACTIVE</span>
       </section>
 
-      <div className="rdms-kpi-grid">
-        {cards.map(([label, value]) => (
-          <article className="rdms-kpi" key={label}>
-            <p>{label}</p>
-            <strong>—</strong>
-            <small>{value}</small>
-          </article>
-        ))}
-      </div>
-
-      <section className="rdms-grid-2" style={{ marginBottom: 16 }}>
-        <div className="panel">
-          <h2>Recent transactions</h2>
-          <div className="rdms-empty">No transaction API is enabled for this workspace yet.</div>
-        </div>
-        <div className="panel">
-          <h2>Operational alerts</h2>
-          <div className="rdms-empty">
-            Low stock and due alerts will appear after inventory and accounting APIs are approved.
-          </div>
-        </div>
-      </section>
-
       <div className="panel">
-        <h2>Authorized Organizational Directory ({directoryRecords.length})</h2>
+        <h2>Your business locations ({directoryRecords.length})</h2>
         <p className="rdms-muted">
-          Backed by live PostgreSQL RLS (`sv_data.organization` and `sv_data.branch`).
+          Organizations and branches available to your account. Select a location to see its details.
         </p>
         <RecordList records={directoryRecords} onOpen={onOpenRecord} />
       </div>
@@ -1047,7 +1015,7 @@ export function RdmsWorkspace({
       className={`rdms-app ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
       data-density={density}
       data-ui-mode={ctx.uiMode}
-      style={{ '--rdms-teal': tenantBranding?.primary_color || '#0f766e' } as React.CSSProperties}
+      style={{ '--rdms-teal': tenantBranding?.primary_color || '#65508c' } as React.CSSProperties}
     >
       <aside className="rdms-sidebar" aria-label="RDMS navigation">
         <div className="rdms-sidebar-brand">
@@ -1252,8 +1220,8 @@ export function RdmsWorkspace({
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Filter nav…"
-              aria-label="Global search"
+              placeholder="Find a screen…"
+              aria-label="Find a screen"
             />
             <button
               type="button"

@@ -539,11 +539,11 @@ export function ProductMasterPanel({
   }
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="client-product-master" style={{ display: 'grid', gap: 16 }}>
       <section className="panel">
         <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
           <div>
-            <p className="eyebrow">M10.1 PRODUCT CATALOG</p>
+            <p className="eyebrow">PRODUCT CATALOG</p>
             <h2>Product Master</h2>
           </div>
           <div className="actions">
@@ -958,7 +958,7 @@ export function ProductMasterPanel({
               disabled={offset === 0}
               onClick={() => setOffset((o) => Math.max(0, o - pageLimit))}
             >
-              Prev Server Page
+              Previous page
             </button>
             <span className="rdms-muted">
               Showing {products.length} of {total}
@@ -968,7 +968,7 @@ export function ProductMasterPanel({
               disabled={offset + pageLimit >= total}
               onClick={() => setOffset((o) => o + pageLimit)}
             >
-              Next Server Page
+              Next page
             </button>
           </div>
         </section>

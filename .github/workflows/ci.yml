@@ -184,3 +184,41 @@ jobs:
       - name: Stop local services
         if: always()
         run: if [ -f "$RUNNER_TEMP/distribution-browser.pid" ]; then kill "$(cat "$RUNNER_TEMP/distribution-browser.pid")" || true; fi
+
+  client-portal-browser:
+    name: Client Portal prototype browser acceptance (Chromium)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes chromium
+          echo "CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)" >> "$GITHUB_ENV"
+      - name: Create disposable PostgreSQL 18 QA environment
+        run: node scripts/setup-local-qa.mjs
+        env:
+          SMARTVYAPAR_QA_DIR: ${{ runner.temp }}/smartvyapar-qa
+      - name: Build API and web applications
+        run: npm run build
+      - name: Run authenticated Client Portal prototype workflows
+        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/client-portal-prototype-browser.mjs
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/client-portal-browser-evidence
+      - name: Upload sanitized Client Portal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-portal-browser-evidence
+          path: ${{ runner.temp }}/client-portal-browser-evidence
+          if-no-files-found: warn

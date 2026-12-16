@@ -10,6 +10,7 @@ import {
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { RdmsWorkspace } from './RdmsWorkspace.js';
 import '@sv/ui/styles.css';
+import './client-workspace.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,

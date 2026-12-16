@@ -118,7 +118,7 @@ async function stopApi(api) {
   }
 }
 
-async function fixture(admin, auth) {
+async function fixture(admin, auth, onCredentials) {
   const suffix = randomBytes(5).toString('hex');
   const password = randomBytes(18).toString('base64url');
   const owner = await createBaUserWithSession(
@@ -145,6 +145,7 @@ async function fixture(admin, auth) {
     `m104-outsider-${suffix}@test.invalid`,
     password
   );
+  if (onCredentials) onCredentials({ password, owner });
   const tenant = randomUUID();
   const otherTenant = randomUUID();
   const organization = randomUUID();
