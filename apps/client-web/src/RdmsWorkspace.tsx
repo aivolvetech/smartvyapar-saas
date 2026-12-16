@@ -1299,9 +1299,6 @@ export function RdmsWorkspace({
                 </option>
               ))}
             </select>
-            <select disabled aria-label="Financial year (coming soon)">
-              <option>FY 2026–27</option>
-            </select>
           </div>
           <button
             type="button"
