@@ -1,6 +1,6 @@
 # Client Portal UI Prototype
 
-This branch contains the first four-screen Client Portal prototype, based on foundation merge `0009a12fc5d96a9352119c6fdb06c3e6d2843c98` (including the M10.6.1 distribution integration).
+This branch contains the first four-screen Client Portal prototype, rebased onto foundation merge `a25903a242155cd154e3c53b10da4cefcf6d7c70` (including the M10.6.1 distribution integration and M10.7 release-readiness changes).
 
 ## Scope
 
@@ -25,7 +25,9 @@ The existing authentication, TOTP MFA, tenant/branch/warehouse authorization, AP
 - `npm run security:secrets` passed.
 - authenticated Chromium prototype passed: real sign-in + TOTP, product search, server quote (`INR 20.0000`) and persisted order (`DRAFT`, quantity `2.000000`), with no page errors.
 
-Prisma engine validation could not download its checksum in this restricted environment (HTTP 403 from the Prisma CDN). The repository CI validation remains authoritative for that check. The full live regression suite is run separately against the disposable PostgreSQL 18 QA database before review.
+Prisma engine validation could not download its checksum in this restricted environment (HTTP 403 from the Prisma CDN). Foundation CI and both PR CI workflows validate Prisma successfully.
+
+The local disposable PostgreSQL suite completed 36/39 tests. The three failures reproduce byte-for-byte against a detached worktree at foundation `a25903a…`, using the same QA database and API build: M10.4 sales controls fails invoice retrieval with HTTP 500, M10.6.1 approved schemes fails order creation with HTTP 500, and M10.6.1 targets fails the scheme-utilization report with HTTP 500. This branch changes no API, database, authorization or failing-test source, and foundation CI run [49781230218](https://github.com/aivolvetech/smartvyapar-saas/actions/runs/49781230218) passed. They remain backend follow-up risks outside this UI PR.
 
 ## Deliberate limits
 
