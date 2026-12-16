@@ -29,6 +29,8 @@ Prisma engine validation could not download its checksum in this restricted envi
 
 The local disposable PostgreSQL suite completed 36/39 tests. The three failures reproduce byte-for-byte against a detached worktree at foundation `a25903a…`, using the same QA database and API build: M10.4 sales controls fails invoice retrieval with HTTP 500, M10.6.1 approved schemes fails order creation with HTTP 500, and M10.6.1 targets fails the scheme-utilization report with HTTP 500. This branch changes no API, database, authorization or failing-test source, and foundation CI run [49781230218](https://github.com/aivolvetech/smartvyapar-saas/actions/runs/49781230218) passed. They remain backend follow-up risks outside this UI PR.
 
+DEF-05 was reviewed during integration. The Client Portal does not expose a disabled Financial Year selector: secured year switching is not part of the available API contract, so the misleading control was removed rather than presenting a non-functional action.
+
 ## Deliberate limits
 
 This is an initial four-screen prototype. Other client modules keep their existing screens and are outside this branch's approved scope. No production, staging or desktop repository was changed, and no database migration or backend source was modified.
