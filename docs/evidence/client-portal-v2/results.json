@@ -1,7 +1,7 @@
 {
   "authenticated": true,
   "totpMfa": true,
-  "tenant": "qa-sales-0acf37c287",
+  "tenant": "qa-sales-3b7f44557f",
   "screens": [
     "Workspace",
     "Product master",
