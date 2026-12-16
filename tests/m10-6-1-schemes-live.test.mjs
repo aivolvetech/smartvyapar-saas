@@ -29,7 +29,7 @@ test('M10.6.1 approved schemes apply exact discounts and deduct actual free good
     await admin.query(`INSERT INTO sv_control.entitlement(tenant_id,feature_code,enabled) VALUES($1,'distribution_management',true)
       ON CONFLICT(tenant_id,feature_code) DO UPDATE SET enabled=true`, [f.tenant]);
     await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY[
-      'distribution.read','distribution.scheme.read','distribution.scheme.manage','distribution.scheme.approve','distribution.scheme.activate',
+      'distribution.read','distribution.report.read','distribution.scheme.read','distribution.scheme.manage','distribution.scheme.approve','distribution.scheme.activate',
       'distribution.order.create','distribution.order.approve','distribution.order.dispatch']::text[]
       WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`, [f.tenant, [f.owner.id, f.approver.id]]);
     const call = async (module, path, body, actor = f.owner, method = body === undefined ? 'GET' : 'POST') => {
