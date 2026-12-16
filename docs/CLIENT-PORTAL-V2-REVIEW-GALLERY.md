@@ -20,7 +20,7 @@ The table keeps product code, category, UOM, tax and status in one scan line. Se
 
 ## Sales Order Entry
 
-The V2 shell embeds the existing secured Sales workspace. Customer, warehouse and reference remain in a compact header, while the domain service owns pricing, tax, quote calculation and draft persistence.
+The entry prototype keeps customer, warehouse and reference in a compact header, then presents server-priced line entry beside a review summary. It does not post or create a document in this preview.
 
 ![Sales Order at 1366×768](./evidence/client-portal-v2/sales-order-1366.png)
 
@@ -28,19 +28,13 @@ The V2 shell embeds the existing secured Sales workspace. Customer, warehouse an
 
 ![Sales Order on mobile](./evidence/client-portal-v2/sales-order-390.png)
 
-Native secured workspace evidence: [desktop capture](./evidence/client-portal-v2/native-sales-order-1366.png) and [mobile capture](./evidence/client-portal-v2/native-sales-order-390.png).
-
 ## Purchase Order Entry
 
-The V2 shell embeds the existing secured Purchase workspace with the same compact grammar as Sales: live supplier and warehouse selectors, supplier reference, product/quantity/UOM entry, server-authoritative pricing/tax handoff, draft persistence and searchable order history.
+The list prototype uses the same record-management grammar as Sales: search, authorized warehouse scope, document date, supplier reference, total and lifecycle status.
 
 ![Purchase Order at 1366×768](./evidence/client-portal-v2/purchase-order-1366.png)
 
 ![Purchase Order at 1920×1080](./evidence/client-portal-v2/purchase-order-1920.png)
-
-Native secured workspace evidence: [desktop capture](./evidence/client-portal-v2/native-purchase-order-1366.png).
-
-The prior portal screenshots and a screen-by-screen audit are available in [CLIENT-PORTAL-V2-UI-UX-AUDIT.md](./CLIENT-PORTAL-V2-UI-UX-AUDIT.md). The desktop reference checkout was not available in the isolated workspace; the audit records this limitation and uses the repository's existing desktop-to-SaaS mapping.
 
 ## Inventory
 
@@ -57,18 +51,6 @@ The Accounting preview is deliberately controlled: it provides report entry poin
 ![Accounting at 1366×768](./evidence/client-portal-v2/accounting-1366.png)
 
 ![Accounting at 1920×1080](./evidence/client-portal-v2/accounting-1920.png)
-
-Native secured workspace evidence: [Accounting capture](./evidence/client-portal-v2/native-accounting-1366.png).
-
-## Classic density reference
-
-The Classic reference keeps the same screens and data contracts while using a flatter charcoal navigation and denser primary actions. It is a visual density preference, not a second business implementation.
-
-![Classic Sales Order at 1366×768](./evidence/client-portal-v2/sales-order-classic-1366.png)
-
-![Classic Sales Order at 1920×1080](./evidence/client-portal-v2/sales-order-classic-1920.png)
-
-![Classic Workspace at 1366×768](./evidence/client-portal-v2/workspace-classic-1366.png)
 
 ## Previous Portal versus V2
 
@@ -97,10 +79,10 @@ The Classic reference keeps the same screens and data contracts while using a fl
 | Authenticated Better Auth + TOTP | Working in disposable QA fixture |
 | Tenant, product and customer reads | Fixture-backed live API reads |
 | Product Master search/table | Working preview using live API records |
-| Sales Order selectors and line preview | Working through the existing secured Sales workspace; QA created a server-calculated quote and draft |
-| Purchase Order table | Working through the existing secured Purchase workspace; QA created a persisted draft |
-| Inventory table | Working through the existing warehouse-scoped Inventory overview; stock mutations remain in existing module |
-| Accounting reports | Existing secured Accounting workspace is embedded and remains authoritative; no client-side balances |
+| Sales Order selectors and line preview | Fixture-backed visual prototype; mutations intentionally disabled |
+| Purchase Order table | Fixture-backed read prototype; authoring workflow pending |
+| Inventory table | Warehouse-scoped read prototype; operational mutations remain in existing module |
+| Accounting reports | Review-only entry points; existing secured Accounting module remains authoritative |
 | Complete Client Portal redesign | Not started; requires Product Owner approval |
 
 Review evidence was captured with synthetic records in the isolated PostgreSQL QA environment. No production data, migrations, backend contracts or security controls were changed.
