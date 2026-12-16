@@ -149,7 +149,23 @@ jobs:
         run: |
           node --input-type=module -e 'for (const url of ["http://127.0.0.1:3344/v1/health/ready","http://127.0.0.1:5173"]) { let ok=false; for(let i=0;i<120;i++){try{const r=await fetch(url); if(r.ok){ok=true;break;}}catch{} await new Promise(r=>setTimeout(r,500));} if(!ok) throw new Error(`Target not ready: ${url}`); }'
       - name: Run real distribution browser workflows
-        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/m10-6-distribution-browser.mjs
+        run: |
+          run_browser() {
+            local script="$1" label="$2" log="$RUNNER_TEMP/$(basename "$1").log"
+            if node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" "$script" > "$log" 2>&1; then
+              tail -n 5 "$log"
+            else
+              python3 - "$log" "$label" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors='replace').splitlines()[-18:]
+          message = '%0A'.join(line.replace('%', '%25').replace('\r', '%0D') for line in lines)
+          print(f'::error title={sys.argv[2]}::{message}')
+          PY
+              exit 1
+            fi
+          }
+          run_browser tests/m10-6-distribution-browser.mjs 'Core distribution browser failure'
+          run_browser tests/m10-6-1-advanced-browser.mjs 'Advanced distribution browser failure'
         env:
           CLIENT_URL: http://127.0.0.1:5173
           API_URL: http://127.0.0.1:3344/v1
@@ -162,6 +178,8 @@ jobs:
           path: |
             ${{ runner.temp }}/m10-6-distribution-browser-evidence
             ${{ runner.temp }}/distribution-browser.log
+            ${{ runner.temp }}/m10-6-distribution-browser.mjs.log
+            ${{ runner.temp }}/m10-6-1-advanced-browser.mjs.log
           if-no-files-found: warn
       - name: Stop local services
         if: always()

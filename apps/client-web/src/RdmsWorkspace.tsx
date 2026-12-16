@@ -36,6 +36,7 @@ import {
 } from './workspace/UniversalSearchModal.js';
 import { AccountingWorkspace } from './accounting/AccountingWorkspace.js';
 import { DistributionWorkspace } from './distribution/DistributionWorkspace.js';
+import { AdvancedDistributionWorkspace, type AdvancedRoute } from './distribution/AdvancedDistributionWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -75,6 +76,13 @@ type StandardRoute =
   | 'distribution-stops'
   | 'distribution-orders'
   | 'distribution-collections'
+  | 'distribution-hierarchy'
+  | 'distribution-field-force'
+  | 'distribution-schemes'
+  | 'distribution-claims'
+  | 'distribution-targets'
+  | 'distribution-replenishment'
+  | 'distribution-reports'
   | 'customer-ledger'
   | 'supplier-ledger'
   | 'banking'
@@ -240,7 +248,14 @@ const NAVIGATION: NavGroup[] = [
       { route: 'distribution-routes', label: 'Routes & Beats' },
       { route: 'distribution-stops', label: 'Retailer Route Stops' },
       { route: 'distribution-orders', label: 'Secondary Sales Orders' },
-      { route: 'distribution-collections', label: 'Collections' }
+      { route: 'distribution-collections', label: 'Collections' },
+      { route: 'distribution-hierarchy', label: 'Hierarchy' },
+      { route: 'distribution-field-force', label: 'Sales Force & Visits' },
+      { route: 'distribution-schemes', label: 'Schemes & Promotions' },
+      { route: 'distribution-claims', label: 'Claims & Settlements' },
+      { route: 'distribution-targets', label: 'Sales Targets' },
+      { route: 'distribution-replenishment', label: 'Stock Replenishment' },
+      { route: 'distribution-reports', label: 'Distribution Reports' }
     ]
   },
   {
@@ -358,6 +373,13 @@ const DETAIL: Partial<Record<StandardRoute, { title: string; description: string
   'distribution-stops': { title: 'Retailer Route Stops', description: 'Assign authorized retailer customers to route stops.' },
   'distribution-orders': { title: 'Secondary Sales Orders', description: 'Capture retailer orders with exact quantity, pricing and GST totals.' },
   'distribution-collections': { title: 'Collections', description: 'Record and reverse distributor or retailer collection references with audit reasons.' },
+  'distribution-hierarchy': { title: 'Distribution Hierarchy', description: 'Configure distribution levels, nodes and dated assignments.' },
+  'distribution-field-force': { title: 'Sales Force & Visits', description: 'Assign representatives and manage outlet visits.' },
+  'distribution-schemes': { title: 'Schemes & Promotions', description: 'Configure and approve server-calculated promotions.' },
+  'distribution-claims': { title: 'Claims & Settlements', description: 'Review claims and settle approved reimbursements through Accounting.' },
+  'distribution-targets': { title: 'Sales Targets', description: 'Approve targets and compare actual posted performance.' },
+  'distribution-replenishment': { title: 'Stock Replenishment', description: 'Review stock shortages and create authorized draft Purchase Orders.' },
+  'distribution-reports': { title: 'Distribution Reports', description: 'Scope-aware operational reports with print and CSV export.' },
   'customer-ledger': {
     title: 'Customer Ledger',
     description: 'Customer transactions, receipts and running balance.'
@@ -1565,7 +1587,14 @@ export function RdmsWorkspace({
                   'distribution-routes',
                   'distribution-stops',
                   'distribution-orders',
-                  'distribution-collections'
+                  'distribution-collections',
+                  'distribution-hierarchy',
+                  'distribution-field-force',
+                  'distribution-schemes',
+                  'distribution-claims',
+                  'distribution-targets',
+                  'distribution-replenishment',
+                  'distribution-reports'
                 ].includes(route) && (
                   <button type="button" disabled className="primary">
                     Create {meta.title.replace(/s$/, '')}
@@ -1791,6 +1820,11 @@ export function RdmsWorkspace({
                               ? 'DEBIT_NOTE'
                               : 'ORDER'
                     }
+                  />
+                ) : ['distribution-hierarchy','distribution-field-force','distribution-schemes','distribution-claims','distribution-targets','distribution-replenishment','distribution-reports'].includes(tab.route) ? (
+                  <AdvancedDistributionWorkspace
+                    key={tab.id} api={api} tenantId={tenantId} route={tab.route as AdvancedRoute}
+                    organizations={orgs} branches={visibleBranches} warehouses={visibleWarehouses} onMessage={onMessage}
                   />
                 ) : tab.route.startsWith('distribution-') ? (
                   <DistributionWorkspace

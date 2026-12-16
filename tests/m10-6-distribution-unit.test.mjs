@@ -11,7 +11,7 @@ const controllerPath = 'apps/api/src/distribution/distribution.controller.ts';
 test('M10.6 migration is additive and follows the accounting baseline', () => {
   const names = listOrderedMigrations().map((migration) => migration.file);
   assert.ok(names.includes('040_m10_5_1_accounting_integrity_closure.sql'));
-  assert.equal(names.at(-1), '042_m10_6_distribution_domain_integrations.sql');
+  assert.equal(names.indexOf('042_m10_6_distribution_domain_integrations.sql'), names.indexOf('041_m10_6_distribution_management.sql') + 1);
   assert.equal(names.filter((name) => name === '041_m10_6_distribution_management.sql').length, 1);
   assert.equal(names.filter((name) => name === '042_m10_6_distribution_domain_integrations.sql').length, 1);
 });
@@ -87,4 +87,27 @@ test('distribution source explicitly injects domain services for tsx and CI runt
   assert.match(distribution, /@Inject\(SalesDocumentService\)/);
   assert.match(distribution, /@Inject\(FinancialEventProcessorService\)/);
   assert.match(financialEvents, /@Inject\(AccountingService\)/);
+});
+
+test('primary-channel schemes are additive, DB-constrained, and wired into Sales quotes, orders, and cancellations', () => {
+  const names = listOrderedMigrations().map((migration) => migration.file);
+  assert.equal(names.indexOf('050_m10_6_1_primary_channel_schemes.sql'), names.indexOf('049_m10_6_1_replenishment.sql') + 1);
+  const sql = fs.readFileSync('packages/database/migrations/050_m10_6_1_primary_channel_schemes.sql', 'utf8');
+  assert.match(sql, /distribution_applied_scheme_sales_doc_fk/);
+  assert.match(sql, /distribution_applied_scheme_target_chk/);
+  assert.match(sql, /distribution_scheme_budget_event_sales_doc_fk/);
+  assert.match(sql, /distribution_scheme_budget_event_target_chk/);
+  const distSource = fs.readFileSync(servicePath, 'utf8');
+  assert.match(distSource, /channel IN \('PRIMARY','BOTH'\)/);
+  assert.match(distSource, /AND retailer_id IS NULL/);
+  assert.match(distSource, /evaluatePrimarySchemes/);
+  assert.match(distSource, /recordPrimarySchemes/);
+  assert.match(distSource, /releasePrimarySchemesForSalesDocument/);
+  const salesCtrl = fs.readFileSync('apps/api/src/sales/sales.controller.ts', 'utf8');
+  assert.match(salesCtrl, /@Inject\(DistributionService\)/);
+  assert.match(salesCtrl, /evaluatePrimarySchemes/);
+  assert.match(salesCtrl, /recordPrimarySchemes/);
+  assert.match(salesCtrl, /releasePrimarySchemesForSalesDocument/);
+  const reportSource = fs.readFileSync('apps/api/src/distribution/distribution-report.service.ts', 'utf8');
+  assert.match(reportSource, /LEFT JOIN sv_data\.sales_document sd ON sd\.tenant_id=a\.tenant_id AND sd\.id=a\.sales_document_id/);
 });

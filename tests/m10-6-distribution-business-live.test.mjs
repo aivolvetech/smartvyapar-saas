@@ -39,7 +39,7 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
       `UPDATE sv_control.membership SET grants=grants || ARRAY[
         'distribution.read','distribution.report.read','distribution.order.create','distribution.order.approve','distribution.order.dispatch',
         'distribution.collection.create','distribution.collection.reverse','accounting.voucher.create','accounting.voucher.post',
-        'accounting.journal.approve','accounting.journal.reverse','accounting.allocation.create','accounting.read'
+        'accounting.journal.approve','accounting.journal.reverse','accounting.allocation.create','accounting.read','accounting.reports.read'
       ]::text[] WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`,
       [f.tenant, [f.owner.id, f.approver.id]]
     );
@@ -148,6 +148,9 @@ test('M10.6 integrated distribution order, collection and return reconcile autho
     assert.ok(linked?.credit_note_id);
     assert.deepEqual(await stock(), { quantity: 75, value: 7500 });
     await request('/accounting', '/events/process', { limit: 200 });
+    const outstandingReport = await request('/distribution', `/reports?kind=OUTSTANDING_COLLECTIONS&from=${date}&to=${date}`);
+    assert.equal(outstandingReport.rows.reduce((total, row) => total + Number(row.outstanding), 0), 2425,
+      'Distribution outstanding must include invoice, receipt and credit-note directions');
 
     const gl = (await admin.query(
       `SELECT a.code,a.control_type,coalesce(sum(l.debit),0)::text debit,coalesce(sum(l.credit),0)::text credit

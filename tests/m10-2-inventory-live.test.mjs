@@ -119,6 +119,7 @@ function startApiChild(port) {
       stdio: ['ignore', 'pipe', 'pipe']
     }
   );
+  child.stdout?.resume();
   child.stderr.on('data', (d) => process.stderr.write(d));
   return child;
 }

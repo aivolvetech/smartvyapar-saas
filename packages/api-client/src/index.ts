@@ -3469,6 +3469,77 @@ export function createApiClient(config: ApiClientConfig) {
     ,
     distributionDashboard: (tenantId: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/dashboard`),
+    distributionReport: (tenantId: string, kind: string, from: string, to: string, offset = 0, limit = 50) =>
+      request<{ kind: string; rows: Array<Record<string, unknown>>; hasMore: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/reports?kind=${encodeURIComponent(kind)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${offset}&limit=${limit}`),
+    listDistributionTargets: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets`),
+    distributionTargetDetail: (tenantId: string, targetId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets/${encodeURIComponent(targetId)}`),
+    createDistributionTarget: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets`, 'POST', body),
+    transitionDistributionTarget: (tenantId: string, targetId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/targets/${encodeURIComponent(targetId)}/action`, 'POST', body),
+    listDistributionStockPolicies: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies`),
+    createDistributionStockPolicy: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies`, 'POST', body),
+    distributionStockPolicyDetail: (tenantId: string, policyId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies/${encodeURIComponent(policyId)}`),
+    suggestDistributionStock: (tenantId: string, policyId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/stock-policies/${encodeURIComponent(policyId)}/suggest`, 'POST'),
+    listDistributionReplenishments: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/replenishments`),
+    transitionDistributionReplenishment: (tenantId: string, suggestionId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/replenishments/${encodeURIComponent(suggestionId)}/action`, 'POST', body),
+    listDistributionHierarchyLevels: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/levels?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionHierarchyLevel: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/levels`, 'POST', body),
+    listDistributionHierarchyNodes: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionHierarchyNode: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes`, 'POST', body),
+    listDistributionHierarchyAssignments: (tenantId: string, nodeId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/assignments`),
+    assignDistributionHierarchyNode: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/assignments`, 'POST', body),
+    setDistributionHierarchyStatus: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/status`, 'POST', body),
+    authorizeDistributionHierarchyProduct: (tenantId: string, nodeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/hierarchy/nodes/${encodeURIComponent(nodeId)}/products`, 'POST', body),
+    listDistributionSalesForceAssignments: (tenantId: string, territoryId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/sales-force/assignments?territoryId=${encodeURIComponent(territoryId)}`),
+    assignDistributionSalesForce: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/sales-force/assignments`, 'POST', body),
+    listDistributionBeatPlans: (tenantId: string, from: string, to: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/beat-plans?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    createDistributionBeatPlan: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/beat-plans`, 'POST', body),
+    listDistributionOutletVisits: (tenantId: string, planId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/beat-plans/${encodeURIComponent(planId)}/visits`),
+    transitionDistributionOutletVisit: (tenantId: string, visitId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/outlet-visits/${encodeURIComponent(visitId)}/transition`, 'POST', body),
+    reviewDistributionOutletVisit: (tenantId: string, visitId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/outlet-visits/${encodeURIComponent(visitId)}/review`, 'POST', body),
+    listDistributionSchemes: (tenantId: string, organizationId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes?organizationId=${encodeURIComponent(organizationId)}`),
+    createDistributionScheme: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes`, 'POST', body),
+    transitionDistributionScheme: (tenantId: string, schemeId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/schemes/${encodeURIComponent(schemeId)}/transition`, 'POST', body),
+    listDistributionClaims: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims`),
+    createDistributionClaim: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims`, 'POST', body),
+    distributionClaimDetail: (tenantId: string, claimId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}`),
+    transitionDistributionClaim: (tenantId: string, claimId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}/transition`, 'POST', body),
+    createDistributionClaimSettlement: (tenantId: string, claimId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claims/${encodeURIComponent(claimId)}/settlements`, 'POST', body),
+    transitionDistributionClaimSettlement: (tenantId: string, settlementId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/claim-settlements/${encodeURIComponent(settlementId)}/transition`, 'POST', body),
     listDistributionTerritories: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/territories`),
     createDistributionTerritory: (tenantId: string, body: Record<string, unknown>) =>
@@ -3485,6 +3556,9 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`),
     createDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders`, 'POST', body),
+    previewDistributionOrder: (tenantId: string, body: Record<string, unknown>) =>
+      request<{ total: string; subtotal: string; discountTotal: string; taxTotal: string; appliedSchemes: Array<{ code: string; name: string; monetaryBenefit: string; freeQuantity: string }> }>(
+        `/tenants/${encodeURIComponent(tenantId)}/distribution/orders/preview`, 'POST', body),
     transitionDistributionOrder: (tenantId: string, orderId: string, action: string) =>
       request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/distribution/orders/${encodeURIComponent(orderId)}/${encodeURIComponent(action)}`, 'POST'),
     returnDistributionOrder: (tenantId: string, orderId: string, body: Record<string, unknown>) =>

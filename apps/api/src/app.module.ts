@@ -45,6 +45,7 @@ import { AccountingService } from './accounting/accounting.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
+import { DistributionReportService } from './distribution/distribution-report.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -118,6 +119,7 @@ export const APP_ENV = 'APP_ENV';
     AccountingService,
     FinancialEventProcessorService,
     DistributionService,
+    DistributionReportService,
     WorkspaceService
   ]
 })
