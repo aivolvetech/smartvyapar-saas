@@ -13,6 +13,7 @@ import { parseEnv } from './config/env.js';
 async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.enableShutdownHooks();
   app.useGlobalFilters(new AllExceptionsFilter());
 
   // Enforce strict origin CORS BEFORE Better Auth handler so cross-origin auth & preflight OPTIONS work cleanly.
@@ -54,13 +55,6 @@ async function bootstrap(): Promise<void> {
       crossOriginEmbedderPolicy: true
     })
   );
-
-  app.enableCors({
-    origin: [env.CLIENT_WEB_ORIGIN, env.PLATFORM_ADMIN_ORIGIN],
-    methods: ['GET', 'PATCH', 'POST', 'PUT', 'DELETE'],
-    allowedHeaders: ['Authorization', 'Content-Type'],
-    credentials: true
-  });
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
