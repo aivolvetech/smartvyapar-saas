@@ -21,12 +21,12 @@ This document maps the read-only desktop reference application (`aivolvetech/sma
 | Dashboard | Sales, purchases, inventory, receivables, payables, cash/bank, low stock | Dashboard workspace | Authorized summary KPIs, live organizational directory (`RecordList`/`RecordDetail`), and M06+ financial placeholders |
 | Product & pricing | Products, barcode, HSN, UOM, categories, brands, tax, price books | Master Data | Implemented in M10.1 (relational + M07 standard object adapter; stock balances pending M10.2; statutory GST filing disabled) |
 | Customers & suppliers | Directories, multi-address, distributor hierarchy, bank masking, credit terms | Master Data + Accounting | Directory & credit caps implemented in M10.1 (AR/AP ledger balances & payments pending M10.4) |
-| Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Navigation, entitlement probe (`GET /sales/access`), and prototype screens; posting disabled |
-| Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Orders, receipts, invoice matching, direct purchase, returns, and buyer debit notes through M10.3 |
-| Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Navigation and prototype screens; transaction operations disabled |
-| Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | M10.5 book/chart, immutable journals, event bridge and trial balance foundation; bank-provider import, ageing and settlement allocation remain gated |
-| Import/export | Master and transaction CSV/Excel imports, import history/templates | Module-level import affordance | Disabled until validation/audit API is approved |
-| Reports | Sales, purchase, stock, GST, returns, outstanding, collection, notes | Reports | Report workspace prototype; data API pending |
+| Sales | Orders, confirmation, invoices, POS, returns, receipt, cancellation, e-invoice | Sales Management | Implemented in M10.4 (orders, quotes, delivery, GST invoices, POS sessions, returns, credit notes, A4/thermal print); statutory e-invoice/e-way/GST filing disabled |
+| Purchases | Draft/post purchase bills, supplier invoice, purchase return/cancel | Purchase Management | Implemented in M10.3 (orders, receipts, 2-way/3-way invoice matching, direct purchase, returns, buyer debit notes) |
+| Inventory | On-hand, add stock, ledger, adjustment, damage/expiry/loss, transfer, locations | Inventory | Implemented in M10.2 (multi-warehouse balances, FIFO/MWA valuation, batches, serials, transfers, reservations, physical counts, alerts) |
+| Banking & ledger | Bank/cash books, receipts, payments, reconciliation, customer/supplier ledger | Accounting | Implemented in M10.5/M10.5.1 (chart of accounts, vouchers, journals, open-item allocations, ledgers, aging, trial balance, P&L, balance sheet, CSV bank import/reconciliation); live bank-provider APIs remain gated |
+| Import/export | Master and transaction CSV/Excel imports, import history/templates | Module-level import affordance | Bulk import disabled until validation/audit API is approved; formula-safe CSV & A4 PDF exports implemented in M10.5.1/M10.6.1 |
+| Reports | Sales, purchase, stock, GST, returns, outstanding, collection, notes | Reports | Implemented in M10.5.1/M10.6.1 (Accounting & Distribution scoped reports with CSV/PDF export); statutory GST return reports remain gated |
 | Settings/users | Company, DMS users, invoice preferences, number series, backup | Administration | Existing SaaS tenant APIs retained for organization, users, RBAC and licensing |
 
 ## SaaS Security Requirements for Every Future Module

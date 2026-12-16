@@ -26,9 +26,11 @@ export function listOrderedMigrations(dir = MIGRATIONS_DIR) {
     }
     seenPrefixes.add(prefix);
     const fullPath = path.join(dir, file);
-    const sql = fs.readFileSync(fullPath, 'utf8');
+    const rawSql = fs.readFileSync(fullPath, 'utf8');
+    const sql = rawSql.replace(/\r\n/g, '\n');
     const checksum = createHash('sha256').update(sql, 'utf8').digest('hex');
-    parsed.push({ prefix, file, fullPath, sql, checksum });
+    const legacyCrlfChecksum = createHash('sha256').update(sql.replace(/\n/g, '\r\n'), 'utf8').digest('hex');
+    parsed.push({ prefix, file, fullPath, sql, checksum, legacyCrlfChecksum });
   }
 
   return parsed;
@@ -57,7 +59,8 @@ export async function runMigrations(connectionString) {
         [migration.file]
       );
       if (existing.rowCount && existing.rows[0]) {
-        if (existing.rows[0].checksum !== migration.checksum) {
+        const stored = existing.rows[0].checksum;
+        if (stored !== migration.checksum && stored !== migration.legacyCrlfChecksum) {
           throw new Error(`Migration checksum mismatch for ${migration.file}`);
         }
         console.info(`[skip] ${migration.file} already applied`);
