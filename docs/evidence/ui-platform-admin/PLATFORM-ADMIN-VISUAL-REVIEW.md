@@ -39,11 +39,13 @@ Authenticated captures are stored locally (not committed with credentials) under
 ## Refinements delivered
 
 - Added clear screen-level hierarchy and operational summaries for commercial, entitlement and governance screens.
+- Reframed the dashboard as a concise control-plane snapshot with a single restrained summary strip instead of a greeting-led card grid.
 - Added client-side search/filter/pagination for subscriptions and audit logs, plus search for plans, license types, features and operators.
 - Added human-readable dates, status pills, empty states and result counts to reduce scanning effort.
 - Reworked plan, license and operator forms with persistent labels and grouped controls instead of placeholder-only fields.
 - Contained dashboard activity tables at 1366×768 with deliberate ellipsis behavior and preserved mobile overflow handling.
 - Reset scroll position on section changes so the sticky header cannot cover the active screen heading.
+- Restored the primary sidebar position after MFA step-up so verification does not strand the operator in the lower utility actions.
 - Gave System Health, Support Center and Platform Settings intentional read-only layouts with clear status, protection and configuration hierarchy.
 
 ## Changed files

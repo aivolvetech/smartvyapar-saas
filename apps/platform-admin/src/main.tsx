@@ -367,6 +367,7 @@ function PlatformAdminApp() {
     setCode('');
     setNotice('MFA verified (aal2). Control plane access unlocked.');
     await loadControlPlane();
+    document.querySelector<HTMLElement>('.workspace > aside')?.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   const filteredTenants = tenants.filter((t) => {
@@ -686,8 +687,8 @@ function PlatformAdminApp() {
                 <div className="section-intro">
                   <div>
                     <p className="eyebrow">Live control-plane telemetry</p>
-                    <h2>Good morning, operator</h2>
-                    <p>Monitor tenant health, commercial capacity and governance from one place.</p>
+                    <h2>Control plane snapshot</h2>
+                    <p>Review tenant health, commercial capacity and governance from one place.</p>
                   </div>
                   <button type="button" className="primary" onClick={() => void loadControlPlane()} disabled={busy}>
                     {busy ? 'Refreshing…' : 'Refresh metrics'}
