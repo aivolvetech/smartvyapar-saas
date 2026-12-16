@@ -1,0 +1,88 @@
+# Client Portal V2 — Product Owner Review Gallery
+
+This gallery is intentionally limited to the representative preview. It is not approval to migrate the remaining Client Portal modules.
+
+## Dashboard
+
+V2 focuses the first screen on authorized work queues and operational context. Counts are loaded from the live API; empty or unavailable data is called out rather than replaced with invented revenue or stock values.
+
+![Dashboard at 1366×768](./evidence/client-portal-v2/workspace-1366.png)
+
+![Dashboard at 1920×1080](./evidence/client-portal-v2/workspace-1920.png)
+
+## Product Master
+
+The table keeps product code, category, UOM, tax and status in one scan line. Search and status filtering stay close to the data rather than behind a modal.
+
+![Product Master at 1366×768](./evidence/client-portal-v2/product-master-1366.png)
+
+![Product Master at 1920×1080](./evidence/client-portal-v2/product-master-1920.png)
+
+## Sales Order Entry
+
+The entry prototype keeps customer, warehouse and reference in a compact header, then presents server-priced line entry beside a review summary. It does not post or create a document in this preview.
+
+![Sales Order at 1366×768](./evidence/client-portal-v2/sales-order-1366.png)
+
+![Sales Order at 1920×1080](./evidence/client-portal-v2/sales-order-1920.png)
+
+![Sales Order on mobile](./evidence/client-portal-v2/sales-order-390.png)
+
+## Purchase Order Entry
+
+The list prototype uses the same record-management grammar as Sales: search, authorized warehouse scope, document date, supplier reference, total and lifecycle status.
+
+![Purchase Order at 1366×768](./evidence/client-portal-v2/purchase-order-1366.png)
+
+![Purchase Order at 1920×1080](./evidence/client-portal-v2/purchase-order-1920.png)
+
+## Inventory
+
+The inventory view makes available, reserved, valuation visibility and stock status explicit while preserving warehouse scope. Restricted valuation is labelled instead of inferred.
+
+![Inventory at 1366×768](./evidence/client-portal-v2/inventory-1366.png)
+
+![Inventory at 1920×1080](./evidence/client-portal-v2/inventory-1920.png)
+
+## Accounting
+
+The Accounting preview is deliberately controlled: it provides report entry points and displays the active authorization context without calculating balances in React.
+
+![Accounting at 1366×768](./evidence/client-portal-v2/accounting-1366.png)
+
+![Accounting at 1920×1080](./evidence/client-portal-v2/accounting-1920.png)
+
+## Previous Portal versus V2
+
+| Area | Previous Client Portal | V2 preview |
+| --- | --- | --- |
+| Navigation | Large module tree with many low-level routes visible at once | Compact operations-first sidebar plus browser-style preview tabs |
+| Record work | Existing module panels and generic page headers | Dense, searchable record tables with consistent status, scope and row actions |
+| Dashboard | Executive/placeholder widgets mixed with module navigation | Operational queue, live API counts and explicit empty/readiness states |
+| Sales entry | Existing Sales workspace is functional but visually dense | Focused two-column entry/review pattern; server pricing and GST handoff are clear |
+| Purchase/Inventory | Separate legacy workspace layouts | Same table and scope grammar across purchase and stock records |
+| Accounting | Existing secured Accounting workspace | Review-only report entry points with no fabricated client-side balances |
+| Responsive behavior | Existing responsive rules vary by module | Shared mobile navigation, horizontal record tables and stacked entry summary |
+
+## Design references applied
+
+- Smart Vyapar Desktop: fast operational navigation, compact entry, visible quantities/UOM and minimal clicks.
+- Salesforce Lightning: persistent navigation, workspace tabs, record hierarchy, scoped selectors and consistent table actions.
+- Modern SaaS: restrained surfaces, clear typography, predictable spacing and purposeful status feedback.
+- Classic/Modern: one information architecture with a visual mode reference; no duplicate business logic or separate screens.
+- AIVOLVE Tech: purple active states, charcoal navigation, and restrained use of the Smart Vyapar mark.
+
+## Capability status
+
+| Capability | Status in this checkpoint |
+| --- | --- |
+| Authenticated Better Auth + TOTP | Working in disposable QA fixture |
+| Tenant, product and customer reads | Fixture-backed live API reads |
+| Product Master search/table | Working preview using live API records |
+| Sales Order selectors and line preview | Fixture-backed visual prototype; mutations intentionally disabled |
+| Purchase Order table | Fixture-backed read prototype; authoring workflow pending |
+| Inventory table | Warehouse-scoped read prototype; operational mutations remain in existing module |
+| Accounting reports | Review-only entry points; existing secured Accounting module remains authoritative |
+| Complete Client Portal redesign | Not started; requires Product Owner approval |
+
+Review evidence was captured with synthetic records in the isolated PostgreSQL QA environment. No production data, migrations, backend contracts or security controls were changed.
