@@ -1,0 +1,6 @@
+{
+  "authenticatedLogin": true,
+  "totpMfa": true,
+  "tenantDetailCaptured": true,
+  "errors": []
+}

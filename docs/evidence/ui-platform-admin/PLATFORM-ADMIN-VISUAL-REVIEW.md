@@ -14,7 +14,7 @@ The authenticated Platform Admin shell, grouped navigation, dashboard compositio
 | 1920×1080 | [before](./before/platform-admin-before-1920x1080.png) | Authenticated captures in local QA evidence folder |
 | 390×844 | — | Authenticated mobile captures in local QA evidence folder |
 
-Authenticated captures are stored locally (not committed with credentials) under `/workspace/scratch/sv-rdms-local-qa/screenshots-final/`, including 1366×768, 1920×1080 and 390×844 views.
+Authenticated captures are preserved in this branch under [`authenticated/`](./authenticated/), including dashboard, tenant list/detail, subscriptions and collapsed navigation at 1366×768, 1920×1080 and 390×844. The broader sweep remains available in the isolated QA evidence directory `/workspace/scratch/sv-rdms-local-qa/screenshots-final/`; no credentials or session cookies are stored in Git.
 
 ## Browser observations
 
@@ -24,7 +24,7 @@ Authenticated captures are stored locally (not committed with credentials) under
 - The authenticated sweep covered dashboard, tenant list/search/pagination, tenant detail, onboarding step/review, subscriptions/search/status filter/pagination, license management, plans/search, feature catalog/search, platform operators/search, audit log search/pagination, system health, platform settings and expanded/collapsed navigation.
 - The sweep also covered a 390×844 mobile tenant view and the open mobile navigation drawer. Section changes now return to the top of the view so sticky headers never obscure screen headings.
 - The final automated sweep reported `consoleErrors: []`, `failedResponses: []`, authenticated API access, and no horizontal overflow at the mobile viewport (`scrollWidth = 390`).
-- The QA dataset was read from the live API: 91 tenants, 11 subscription plans, 77 licenses and 35 feature catalog records.
+- The final focused Chromium capture reported `authenticatedLogin: true`, `totpMfa: true`, `tenantDetailCaptured: true` and no page errors. The tenant table showed live API-backed records (including long organization names, status pills, seat counts and pagination); no fabricated rows were added.
 
 ## Validation
 
@@ -35,6 +35,7 @@ Authenticated captures are stored locally (not committed with credentials) under
 - Secret scan: passed with 0 findings.
 - `git diff --check`: passed.
 - Authenticated Chromium sweep: passed through the isolated QA operator with real Better Auth + TOTP MFA, no console errors and no 5xx responses.
+- Focused evidence run: passed with real Better Auth + TOTP MFA, dashboard/list/detail/subscription navigation, responsive captures and collapsed navigation.
 
 ## Refinements delivered
 
