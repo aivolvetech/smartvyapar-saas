@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { closeDatabasePools, createDatabasePool, withTenantContext } from '@sv/database';
+import { createDatabasePool, withTenantContext } from '@sv/database';
 
 const tenantDbUrl = process.env.TENANT_DATABASE_URL || process.env.DATABASE_URL;
 const adminDbUrl = process.env.ADMIN_DATABASE_URL || process.env.MIGRATION_DATABASE_URL;
@@ -258,7 +258,8 @@ if (!tenantDbUrl || !adminDbUrl) {
     } finally {
       await adminPool.query(`DELETE FROM sv_control.tenant WHERE id = ANY($1::uuid[])`, [[tenantId, otherTenantId]]);
       await adminPool.query(`DELETE FROM sv_auth."user" WHERE id = $1`, [userId]);
-      await closeDatabasePools([adminPool, tenantPool]);
+      await adminPool.end();
+      await tenantPool.end();
     }
   });
 }
