@@ -64,6 +64,7 @@ jobs:
   accounting-browser:
     name: Accounting browser acceptance (Chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -78,9 +79,10 @@ jobs:
         run: npm ci
       - name: Install Chromium on the runner
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes chromium
-          echo "CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)" >> "$GITHUB_ENV"
+          npx playwright install --with-deps chromium
+          CHROMIUM_PATH=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath());")
+          test -x "$CHROMIUM_PATH"
+          echo "CHROMIUM_EXECUTABLE_PATH=$CHROMIUM_PATH" >> "$GITHUB_ENV"
       - name: Create disposable PostgreSQL 18 QA environment
         run: node scripts/setup-local-qa.mjs
         env:
@@ -118,6 +120,7 @@ jobs:
   distribution-browser:
     name: Distribution browser acceptance (Chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -132,9 +135,10 @@ jobs:
         run: npm ci
       - name: Install Chromium on the runner
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes chromium
-          echo "CHROMIUM_EXECUTABLE_PATH=$(command -v chromium)" >> "$GITHUB_ENV"
+          npx playwright install --with-deps chromium
+          CHROMIUM_PATH=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath());")
+          test -x "$CHROMIUM_PATH"
+          echo "CHROMIUM_EXECUTABLE_PATH=$CHROMIUM_PATH" >> "$GITHUB_ENV"
       - name: Create disposable PostgreSQL 18 QA environment
         run: node scripts/setup-local-qa.mjs
         env:
