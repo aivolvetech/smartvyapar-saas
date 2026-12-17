@@ -9,7 +9,9 @@ import {
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { RdmsWorkspace } from './RdmsWorkspace.js';
+import { ClientPortalV2Preview } from './ClientPortalV2Preview.js';
 import '@sv/ui/styles.css';
+import '../../../packages/ui/src/styles.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,
@@ -58,6 +60,9 @@ function ClientApp() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [previewMode, setPreviewMode] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ui-preview') === 'client-v2'
+  );
 
   const api = useMemo(
     () =>
@@ -231,13 +236,15 @@ function ClientApp() {
 
   return (
     <div className="shell">
-      <BrandHeader
-        branding={branding}
-        subtitle="CLIENT PORTAL"
-        authenticated={Boolean(session)}
-        apiStatus={apiStatus}
-        onSignOut={() => void authClient.signOut()}
-      />
+      {(!previewMode || !ctx) && (
+        <BrandHeader
+          branding={branding}
+          subtitle="CLIENT PORTAL"
+          authenticated={Boolean(session)}
+          apiStatus={apiStatus}
+          onSignOut={() => void authClient.signOut()}
+        />
+      )}
 
       {!session ? (
         <div>
@@ -443,28 +450,44 @@ function ClientApp() {
           />
         </main>
       ) : ctx ? (
-        <RdmsWorkspace
-          tenantId={ctx.tenantId}
-          tenants={tenants}
-          ctx={ctx}
-          api={api}
-          userEmail={session.user.email ?? 'User'}
-          branding={branding}
-          onMessage={showMessage}
-          onPreference={(mode) =>
-            run(async () => {
-              await api.updatePreference(ctx.tenantId, mode);
-              setCtx({ ...ctx, uiMode: mode });
-            }, `UI mode updated to ${mode}.`)
-          }
-          onSetupMfa={() => void run(setupMfa)}
-          onSwitchWorkspace={() => setCtx(null)}
-          onSignOutAll={
-            authClient.revokeAllSessions
-              ? () => void run(() => authClient.revokeAllSessions!())
-              : undefined
-          }
-        />
+        previewMode ? (
+          <ClientPortalV2Preview
+            tenantId={ctx.tenantId}
+            tenant={tenants.find((item) => item.id === ctx.tenantId) ?? { id: ctx.tenantId, name: 'Current workspace', role: ctx.role }}
+            tenants={tenants}
+            ctx={ctx}
+            api={api}
+            branding={branding}
+            warehouses={[]}
+            branches={[]}
+            userEmail={session.user.email ?? 'User'}
+            onMessage={showMessage}
+            onExit={() => setPreviewMode(false)}
+          />
+        ) : (
+          <RdmsWorkspace
+            tenantId={ctx.tenantId}
+            tenants={tenants}
+            ctx={ctx}
+            api={api}
+            userEmail={session.user.email ?? 'User'}
+            branding={branding}
+            onMessage={showMessage}
+            onPreference={(mode) =>
+              run(async () => {
+                await api.updatePreference(ctx.tenantId, mode);
+                setCtx({ ...ctx, uiMode: mode });
+              }, `UI mode updated to ${mode}.`)
+            }
+            onSetupMfa={() => void run(setupMfa)}
+            onSwitchWorkspace={() => setCtx(null)}
+            onSignOutAll={
+              authClient.revokeAllSessions
+                ? () => void run(() => authClient.revokeAllSessions!())
+                : undefined
+            }
+          />
+        )
       ) : (
         <main className="workspace-picker">
           <section className="panel">

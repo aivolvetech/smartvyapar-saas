@@ -1,0 +1,14 @@
+{
+  "authenticated": true,
+  "totpMfa": true,
+  "tenant": "qa-sales-0acf37c287",
+  "screens": [
+    "Workspace",
+    "Product master",
+    "Sales order",
+    "Purchase order",
+    "Inventory",
+    "Accounting"
+  ],
+  "errors": []
+}

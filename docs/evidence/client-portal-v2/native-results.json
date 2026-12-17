@@ -1,0 +1,9 @@
+{
+  "authenticated": true,
+  "totpMfa": true,
+  "salesDraftCreated": true,
+  "purchaseDraftCreated": true,
+  "inventoryLoaded": true,
+  "accountingLoaded": true,
+  "errors": []
+}
