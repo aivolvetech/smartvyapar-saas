@@ -461,6 +461,7 @@ function ClientApp() {
             warehouses={[]}
             branches={[]}
             userEmail={session.user.email ?? 'User'}
+            onMessage={showMessage}
             onExit={() => setPreviewMode(false)}
           />
         ) : (
