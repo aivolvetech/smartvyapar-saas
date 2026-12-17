@@ -7,6 +7,7 @@ import {
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
+import { assertAndConsumeQuota } from '../common/quota.helper.js';
 import { AccountingService } from '../accounting/accounting.service.js';
 import { MasterDataCatalogService } from '../master-data/master-data-catalog.service.js';
 import { MasterDataPartyService } from '../master-data/master-data-party.service.js';
@@ -73,6 +74,13 @@ type RowError = { row: number; field?: string; code: string; message: string };
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 5000;
 const MAX_COLUMNS = 64;
+
+function decodeCsvBase64(value: string): Buffer {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 === 1) throw new BadRequestException('contentBase64 must be valid base64');
+  const content = Buffer.from(value, 'base64');
+  if (!content.length) throw new BadRequestException('CSV must be non-empty');
+  return content;
+}
 
 function sha256(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
@@ -171,6 +179,7 @@ export class OnboardingService {
     if (operation.payload_sha256 !== digest) throw new ConflictException('IDEMPOTENCY_KEY_REUSED');
     if (operation.status === 'SUCCEEDED') return { operation, replayed: true };
     if (operation.status === 'PENDING' && !inserted.rows[0]) throw new ConflictException('Operation is already in progress');
+    if (operation.status === 'FAILED' && !inserted.rows[0]) throw new ConflictException('Operation failed; use a new idempotency key');
     return { operation, replayed: false };
   }
 
@@ -199,18 +208,27 @@ export class OnboardingService {
     return op;
   }
 
-  async readiness(client: PoolClient, tenantId: string): Promise<Record<string, unknown>> {
-    const counts = (await client.query<{ organizations: string; branches: string; warehouses: string; years: string; books: string; products: string; customers: string; suppliers: string }>(
+  async readiness(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext): Promise<Record<string, unknown>> {
+    const isTenantAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+    const organizations = isTenantAdmin ? null : ctx.allowedOrganizations;
+    const branches = isTenantAdmin ? null : ctx.allowedBranches;
+    const warehouses = isTenantAdmin ? null : ctx.allowedWarehouses;
+    const counts = (await client.query<{ profile: string; organizations: string; branches: string; warehouses: string; years: string; books: string; products: string; customers: string; suppliers: string }>(
       `SELECT
-        (SELECT count(*) FROM sv_data.organization WHERE tenant_id=$1 AND active)::text organizations,
-        (SELECT count(*) FROM sv_data.branch WHERE tenant_id=$1 AND active)::text branches,
-        (SELECT count(*) FROM sv_data.warehouse WHERE tenant_id=$1 AND active)::text warehouses,
-        (SELECT count(*) FROM sv_data.financial_year WHERE tenant_id=$1 AND status='OPEN')::text years,
-        (SELECT count(*) FROM sv_data.accounting_book WHERE tenant_id=$1)::text books,
-        (SELECT count(*) FROM sv_data.product WHERE tenant_id=$1 AND active AND NOT archived)::text products,
-        (SELECT count(*) FROM sv_data.customer WHERE tenant_id=$1 AND NOT archived)::text customers,
-        (SELECT count(*) FROM sv_data.supplier WHERE tenant_id=$1 AND NOT archived)::text suppliers`, [tenantId])).rows[0]!;
+        (SELECT count(*) FROM sv_data.company_profile
+          WHERE tenant_id=$1
+            AND (NULLIF(trim(legal_name), '') IS NOT NULL OR NULLIF(trim(display_name), '') IS NOT NULL)
+            AND currency_code IS NOT NULL)::text profile,
+        (SELECT count(*) FROM sv_data.organization WHERE tenant_id=$1 AND active AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[])))::text organizations,
+        (SELECT count(*) FROM sv_data.branch WHERE tenant_id=$1 AND active AND ($3::uuid[] IS NULL OR id=ANY($3::uuid[])))::text branches,
+        (SELECT count(*) FROM sv_data.warehouse WHERE tenant_id=$1 AND active AND ($4::uuid[] IS NULL OR id=ANY($4::uuid[])))::text warehouses,
+        (SELECT count(*) FROM sv_data.financial_year WHERE tenant_id=$1 AND status='OPEN' AND ($2::uuid[] IS NULL OR organization_id=ANY($2::uuid[])))::text years,
+        (SELECT count(*) FROM sv_data.accounting_book WHERE tenant_id=$1 AND ($2::uuid[] IS NULL OR organization_id=ANY($2::uuid[])))::text books,
+        (SELECT count(*) FROM sv_data.product WHERE tenant_id=$1 AND active AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text products,
+        (SELECT count(*) FROM sv_data.customer WHERE tenant_id=$1 AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text customers,
+        (SELECT count(*) FROM sv_data.supplier WHERE tenant_id=$1 AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text suppliers`, [tenantId, organizations, branches, warehouses])).rows[0]!;
     const checks = [
+      ['COMPANY_PROFILE', Number(counts.profile) > 0, 'SETUP_COMPANY_PROFILE'],
       ['ACTIVE_ORGANIZATION', Number(counts.organizations) > 0, 'SETUP_STRUCTURE'],
       ['ACTIVE_BRANCH', Number(counts.branches) > 0, 'SETUP_STRUCTURE'],
       ['ACTIVE_WAREHOUSE', Number(counts.warehouses) > 0, 'SETUP_STRUCTURE'],
@@ -227,28 +245,53 @@ export class OnboardingService {
     const started = await this.beginOperation(client, tenantId, ctx.userId, 'BOOTSTRAP', key, payload);
     if (started.replayed) return { operationId: started.operation.id, status: started.operation.status, replayed: true, result: started.operation.result_json };
     try {
+      await client.query('SAVEPOINT onboarding_operation_work');
+      const existingOrg = (await client.query<{ id: string; active: boolean }>(
+        `SELECT id, active FROM sv_data.organization WHERE tenant_id=$1 AND code=$2 FOR UPDATE`,
+        [tenantId, input.organization.code]
+      )).rows[0];
+      if (!existingOrg || !existingOrg.active) await assertAndConsumeQuota(client, tenantId, 'organizations', 1);
       const org = (await client.query<{ id: string }>(
         `INSERT INTO sv_data.organization(tenant_id,code,name,legal_name,tax_id)
-         VALUES($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,code) DO UPDATE SET name=EXCLUDED.name
+         VALUES($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,code) DO UPDATE SET name=EXCLUDED.name, legal_name=EXCLUDED.legal_name, tax_id=EXCLUDED.tax_id, active=true
          RETURNING id`, [tenantId, input.organization.code, input.organization.name, input.organization.legalName, input.organization.taxId ?? null])).rows[0]!;
       await client.query('INSERT INTO sv_data.organization_settings(tenant_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [tenantId, org.id]);
+      const existingBranch = (await client.query<{ id: string; active: boolean }>(
+        `SELECT id, active FROM sv_data.branch WHERE tenant_id=$1 AND organization_id=$2 AND code=$3 FOR UPDATE`,
+        [tenantId, org.id, input.branch.code]
+      )).rows[0];
+      if (!existingBranch || !existingBranch.active) await assertAndConsumeQuota(client, tenantId, 'branches', 1);
       const branch = (await client.query<{ id: string }>(
         `INSERT INTO sv_data.branch(tenant_id,organization_id,code,name) VALUES($1,$2,$3,$4)
-         ON CONFLICT (tenant_id,organization_id,code) DO UPDATE SET name=EXCLUDED.name RETURNING id`, [tenantId, org.id, input.branch.code, input.branch.name])).rows[0]!;
+         ON CONFLICT (tenant_id,organization_id,code) DO UPDATE SET name=EXCLUDED.name, active=true RETURNING id`, [tenantId, org.id, input.branch.code, input.branch.name])).rows[0]!;
+      const existingWarehouse = (await client.query<{ id: string; active: boolean }>(
+        `SELECT id, active FROM sv_data.warehouse WHERE tenant_id=$1 AND organization_id=$2 AND code=$3 FOR UPDATE`,
+        [tenantId, org.id, input.warehouse.code]
+      )).rows[0];
+      if (!existingWarehouse || !existingWarehouse.active) await assertAndConsumeQuota(client, tenantId, 'warehouses', 1);
       const warehouse = (await client.query<{ id: string }>(
         `INSERT INTO sv_data.warehouse(tenant_id,organization_id,branch_id,code,name) VALUES($1,$2,$3,$4,$5)
-         ON CONFLICT (tenant_id,organization_id,code) DO UPDATE SET name=EXCLUDED.name,branch_id=EXCLUDED.branch_id RETURNING id`, [tenantId, org.id, branch.id, input.warehouse.code, input.warehouse.name])).rows[0]!;
+         ON CONFLICT (tenant_id,organization_id,code) DO UPDATE SET name=EXCLUDED.name,branch_id=EXCLUDED.branch_id,active=true RETURNING id`, [tenantId, org.id, branch.id, input.warehouse.code, input.warehouse.name])).rows[0]!;
       const fy = (await client.query<{ id: string }>(
         `INSERT INTO sv_data.financial_year(tenant_id,organization_id,code,starts_on,ends_on) VALUES($1,$2,$3,$4,$5)
          ON CONFLICT (tenant_id,organization_id,code) DO UPDATE SET starts_on=EXCLUDED.starts_on,ends_on=EXCLUDED.ends_on RETURNING id`, [tenantId, org.id, input.financialYear.code, input.financialYear.startsOn, input.financialYear.endsOn])).rows[0]!;
-      if (input.initializeAccounting !== false) await this.accounting.initialize(client, ctx, org.id);
+      if (input.initializeAccounting !== false) {
+        // The admin context was resolved before the idempotent upsert. Extend only
+        // the already-authorized organization scope so AccountingService can reuse
+        // its normal scope guard for the newly-created organization.
+        const accountingCtx = ctx.allowedOrganizations.includes(org.id)
+          ? ctx
+          : { ...ctx, allowedOrganizations: [...ctx.allowedOrganizations, org.id] };
+        await this.accounting.initialize(client, accountingCtx, org.id);
+      }
       const result = { organizationId: org.id, branchId: branch.id, warehouseId: warehouse.id, financialYearId: fy.id };
       await this.finish(client, tenantId, started.operation.id, ctx.userId, 'SUCCEEDED', result);
       return { operationId: started.operation.id, status: 'SUCCEEDED', replayed: false, result };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Bootstrap failed';
+      await client.query('ROLLBACK TO SAVEPOINT onboarding_operation_work');
       await this.finish(client, tenantId, started.operation.id, ctx.userId, 'FAILED', {}, [{ row: 0, code: 'BOOTSTRAP_FAILED', message }]);
-      throw error;
+      return { operationId: started.operation.id, status: 'FAILED', replayed: false, errors: [{ row: 0, code: 'BOOTSTRAP_FAILED', message }] };
     }
   }
 
@@ -280,8 +323,9 @@ export class OnboardingService {
   }
 
   async dryRunImport(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, entity: OnboardingEntity, input: CsvImportInput, key: string) {
-    const content = Buffer.from(input.contentBase64, 'base64');
-    if (!content.length || content.length > MAX_CSV_BYTES) throw new BadRequestException('CSV must be non-empty and at most 5 MiB');
+    if (input.options?.duplicatePolicy === 'UPDATE_EXISTING') throw new BadRequestException('UPDATE_EXISTING is not supported in M10.9; use duplicatePolicy=REJECT');
+    const content = decodeCsvBase64(input.contentBase64);
+    if (content.length > MAX_CSV_BYTES) throw new BadRequestException('CSV must be at most 5 MiB');
     const text = content.toString('utf8');
     const parsed = parseCsv(text);
     const validation = this.validateImport(entity, parsed, input.options ?? {});
@@ -294,8 +338,9 @@ export class OnboardingService {
   }
 
   async commitImport(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, entity: OnboardingEntity, input: CsvImportInput & { dryRunOperationId: string }, key: string) {
-    const content = Buffer.from(input.contentBase64, 'base64');
-    if (!content.length || content.length > MAX_CSV_BYTES) throw new BadRequestException('CSV must be non-empty and at most 5 MiB');
+    if (input.options?.duplicatePolicy === 'UPDATE_EXISTING') throw new BadRequestException('UPDATE_EXISTING is not supported in M10.9; use duplicatePolicy=REJECT');
+    const content = decodeCsvBase64(input.contentBase64);
+    if (content.length > MAX_CSV_BYTES) throw new BadRequestException('CSV must be at most 5 MiB');
     const parsed = parseCsv(content.toString('utf8'));
     const validation = this.validateImport(entity, parsed, input.options ?? {});
     if (validation.errors.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', errors: validation.errors });
@@ -306,18 +351,26 @@ export class OnboardingService {
     const started = await this.beginOperation(client, tenantId, ctx.userId, opType, key, JSON.stringify({ entity, sourceSha256, rows: parsed.rows }));
     if (started.replayed) return { operationId: started.operation.id, status: started.operation.status, replayed: true, result: started.operation.result_json };
     const created: string[] = [];
-    for (const row of validation.valid) {
-      const common = { organizationId: row.organization_id || null, branchId: row.branch_id || null };
-      if (entity === 'products') {
-        const item = await this.catalog.createProduct(client, tenantId, ctx, { productCode: row.product_code!, name: row.name!, baseUomId: row.base_uom_id!, purchasePrice: row.purchase_price || undefined, sellingPrice: row.selling_price || undefined, ...common });
-        created.push(item.id);
-      } else if (entity === 'customers') {
-        const item = await this.party.createCustomer(client, tenantId, ctx, { customerCode: row.customer_code!, name: row.name!, creditLimit: row.credit_limit || undefined, creditPeriodDays: row.credit_period_days ? Number(row.credit_period_days) : undefined, ...common });
-        created.push(item.id);
-      } else {
-        const item = await this.party.createSupplier(client, tenantId, ctx, { supplierCode: row.supplier_code!, name: row.name!, creditPeriodDays: row.credit_period_days ? Number(row.credit_period_days) : undefined, ...common });
-        created.push(item.id);
+    try {
+      await client.query('SAVEPOINT onboarding_operation_work');
+      for (const row of validation.valid) {
+        const common = { organizationId: row.organization_id || null, branchId: row.branch_id || null };
+        if (entity === 'products') {
+          const item = await this.catalog.createProduct(client, tenantId, ctx, { productCode: row.product_code!, name: row.name!, baseUomId: row.base_uom_id!, purchasePrice: row.purchase_price || undefined, sellingPrice: row.selling_price || undefined, ...common });
+          created.push(item.id);
+        } else if (entity === 'customers') {
+          const item = await this.party.createCustomer(client, tenantId, ctx, { customerCode: row.customer_code!, name: row.name!, creditLimit: row.credit_limit || undefined, creditPeriodDays: row.credit_period_days ? Number(row.credit_period_days) : undefined, ...common });
+          created.push(item.id);
+        } else {
+          const item = await this.party.createSupplier(client, tenantId, ctx, { supplierCode: row.supplier_code!, name: row.name!, creditPeriodDays: row.credit_period_days ? Number(row.credit_period_days) : undefined, ...common });
+          created.push(item.id);
+        }
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Import failed';
+      await client.query('ROLLBACK TO SAVEPOINT onboarding_operation_work');
+      await this.finish(client, tenantId, started.operation.id, ctx.userId, 'FAILED', { entity, sourceSha256 }, [{ row: 0, code: 'IMPORT_FAILED', message }], { total: parsed.rows.length, valid: 0, invalid: parsed.rows.length });
+      return { operationId: started.operation.id, status: 'FAILED', replayed: false, errors: [{ row: 0, code: 'IMPORT_FAILED', message }] };
     }
     const result = { entity, sourceSha256, createdCount: created.length, createdIds: created };
     await this.finish(client, tenantId, started.operation.id, ctx.userId, 'SUCCEEDED', result, [], { total: parsed.rows.length, valid: created.length, invalid: 0 });
@@ -334,36 +387,45 @@ export class OnboardingService {
     });
     const payload = JSON.stringify(rows);
     const started = await this.beginOperation(client, tenantId, ctx.userId, 'OPENING_STOCK_IMPORT', key, payload);
-    if (!started.replayed) await this.finish(client, tenantId, started.operation.id, ctx.userId, errors.length ? 'FAILED' : 'SUCCEEDED', { rows }, errors, { total: rows.length, valid: rows.length - errors.length, invalid: errors.length });
+    const sourceSha256 = sha256(payload);
+    if (!started.replayed) await this.finish(client, tenantId, started.operation.id, ctx.userId, errors.length ? 'FAILED' : 'SUCCEEDED', { rows, sourceSha256 }, errors, { total: rows.length, valid: rows.length - errors.length, invalid: errors.length });
     return { operationId: started.operation.id, status: errors.length ? 'FAILED' : 'SUCCEEDED', replayed: started.replayed, totalRows: rows.length, validRows: rows.length - errors.length, invalidRows: errors.length, errors };
   }
 
   async commitOpeningStock(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, rows: OpeningStockRow[], dryRunOperationId: string, key: string) {
     const dry = await this.getOperation(client, tenantId, dryRunOperationId);
-    if (dry.status !== 'SUCCEEDED') throw new ConflictException('Opening stock dry-run is not successful');
+    const sourceSha256 = sha256(JSON.stringify(rows));
+    if (dry.operation_type !== 'OPENING_STOCK_IMPORT' || dry.status !== 'SUCCEEDED' || dry.result_json['sourceSha256'] !== sourceSha256) throw new ConflictException('Opening stock dry-run source does not match commit source');
     const started = await this.beginOperation(client, tenantId, ctx.userId, 'OPENING_STOCK_IMPORT', key, JSON.stringify(rows));
     if (started.replayed) return { operationId: started.operation.id, status: started.operation.status, replayed: true, result: started.operation.result_json };
     const ids: string[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const r = rows[i]!;
-      const tx = await this.inventory.createTransaction(client, tenantId, ctx, {
-        idempotencyKey: `m10.9-opening-${started.operation.id}-${i + 1}`,
-        transactionType: 'OPENING_STOCK', organizationId: r.organizationId || null, branchId: r.branchId || null,
-        warehouseId: r.warehouseId!, financialYearId: r.financialYearId || null, effectiveDate: r.effectiveDate!,
-        referenceType: 'ONBOARDING_OPENING_STOCK', referenceNumber: r.referenceNumber || undefined,
-        lines: [{ productId: r.productId!, locationId: r.locationId || null, inputUomId: r.inputUomId!, inputQuantity: r.quantity!, unitCost: r.unitCost || '0', batchNumber: r.batchNumber || undefined, expiryDate: r.expiryDate || undefined }], postImmediately: true
-      });
-      ids.push(tx.id);
+    try {
+      await client.query('SAVEPOINT onboarding_operation_work');
+      for (let i = 0; i < rows.length; i += 1) {
+        const r = rows[i]!;
+        const tx = await this.inventory.createTransaction(client, tenantId, ctx, {
+          idempotencyKey: `m10.9-opening-${started.operation.id}-${i + 1}`,
+          transactionType: 'OPENING_STOCK', organizationId: r.organizationId || null, branchId: r.branchId || null,
+          warehouseId: r.warehouseId!, financialYearId: r.financialYearId || null, effectiveDate: r.effectiveDate!,
+          referenceType: 'ONBOARDING_OPENING_STOCK', referenceNumber: r.referenceNumber || undefined,
+          lines: [{ productId: r.productId!, locationId: r.locationId || null, inputUomId: r.inputUomId!, inputQuantity: r.quantity!, unitCost: r.unitCost || '0', batchNumber: r.batchNumber || undefined, expiryDate: r.expiryDate || undefined }], postImmediately: true
+        });
+        ids.push(tx.id);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Opening stock import failed';
+      await client.query('ROLLBACK TO SAVEPOINT onboarding_operation_work');
+      await this.finish(client, tenantId, started.operation.id, ctx.userId, 'FAILED', { sourceSha256 }, [{ row: 0, code: 'OPENING_STOCK_FAILED', message }], { total: rows.length, valid: 0, invalid: rows.length });
+      return { operationId: started.operation.id, status: 'FAILED', replayed: false, errors: [{ row: 0, code: 'OPENING_STOCK_FAILED', message }] };
     }
     const result = { postedCount: ids.length, transactionIds: ids };
     await this.finish(client, tenantId, started.operation.id, ctx.userId, 'SUCCEEDED', result, [], { total: rows.length, valid: ids.length, invalid: 0 });
     return { operationId: started.operation.id, status: 'SUCCEEDED', replayed: false, result };
   }
 
-  async retryOperation(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, id: string, key: string) {
+  async retryOperation(client: PoolClient, tenantId: string, id: string, key: string) {
     const op = await this.getOperation(client, tenantId, id);
     if (op.status !== 'FAILED') throw new ConflictException('Only FAILED operations may be retried');
-    await client.query(`UPDATE sv_data.onboarding_operation SET status='PENDING',updated_by=$3,updated_at=now(),completed_at=NULL WHERE tenant_id=$1 AND id=$2`, [tenantId, id, ctx.userId]);
-    return { operationId: id, status: 'PENDING', retryKey: key, message: 'Retry accepted; resubmit the original operation with the new idempotency key' };
+    return { operationId: id, status: op.status, retryKey: key, message: 'Retry authorized; resubmit the original operation with the new idempotency key' };
   }
 }

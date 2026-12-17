@@ -72,8 +72,8 @@ export class OnboardingController {
   async readiness(@Req() req: Request, @Param('tenantId') tenantId: string) {
     const { identity, t } = await this.readContext(req, tenantId);
     return this.db.withTenant(identity.id, t, async (client) => {
-      await verifyTenantContext(client, identity, t, { category: 'CORE_TENANT', requiredPermission: 'core.context.read', write: false, admin: false, declaredChannel: extractDeclaredChannel(req) });
-      return this.service.readiness(client, t);
+      const ctx = await verifyTenantContext(client, identity, t, { category: 'CORE_TENANT', requiredPermission: 'core.context.read', write: false, admin: false, declaredChannel: extractDeclaredChannel(req) });
+      return this.service.readiness(client, t, ctx);
     });
   }
 
@@ -114,8 +114,8 @@ export class OnboardingController {
     const id = validateInput(uuidSchema, operationId);
     const key = operationKey(req);
     return this.db.withTenant(identity.id, t, async (client) => {
-      const ctx = await verifyTenantContext(client, identity, t, { category: 'CORE_ADMIN', requiredPermission: 'admin.organization', write: true, admin: true, declaredChannel: extractDeclaredChannel(req) });
-      return this.service.retryOperation(client, t, ctx, id, key);
+      await verifyTenantContext(client, identity, t, { category: 'CORE_ADMIN', requiredPermission: 'admin.organization', write: true, admin: true, declaredChannel: extractDeclaredChannel(req) });
+      return this.service.retryOperation(client, t, id, key);
     });
   }
 

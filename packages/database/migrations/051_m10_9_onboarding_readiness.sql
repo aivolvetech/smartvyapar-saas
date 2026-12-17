@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS sv_data.onboarding_operation (
     'BOOTSTRAP', 'IMPORT_PRODUCTS', 'IMPORT_CUSTOMERS', 'IMPORT_SUPPLIERS',
     'OPENING_STOCK_IMPORT'
   )),
-  idempotency_key text NOT NULL CHECK (length(trim(idempotency_key)) BETWEEN 8 AND 200),
+  idempotency_key text NOT NULL CHECK (length(trim(idempotency_key)) BETWEEN 1 AND 128),
   payload_sha256 char(64) NOT NULL CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
   status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','SUCCEEDED','FAILED')),
   total_rows integer NOT NULL DEFAULT 0 CHECK (total_rows >= 0),
