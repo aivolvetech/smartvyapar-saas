@@ -585,8 +585,8 @@ export class OnboardingReadinessService {
         for (const t of defaults) {
           if (!existingCodes.has(t.code)) {
             await client.query(
-              `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, active, created_by)
-               VALUES ($1, $2, $3, $4, 'GST', $5::numeric, $6::numeric, $6::numeric, $5::numeric, '2026-04-01', true, $7)`,
+              `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, owner_user_id, active, created_by, updated_by)
+               VALUES ($1, $2, $3, $4, 'GST', $5::numeric, $6::numeric, $6::numeric, $5::numeric, '2026-04-01', $7, true, $7, $7)`,
               [ctx.tenantId, t.code, t.code.toLowerCase(), t.name, t.rate, t.half, ctx.userId]
             );
             created++;
@@ -602,8 +602,8 @@ export class OnboardingReadinessService {
         );
         if (!existingPb.rows[0]) {
           const inserted = await client.query<{ id: string }>(
-            `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, is_default, active, created_by)
-             VALUES ($1, 'STD_DEFAULT', 'std_default', 'Standard Price Book', 'INR', $2, true, true, $3)
+            `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, is_default, owner_user_id, active, created_by, updated_by)
+             VALUES ($1, 'STD_DEFAULT', 'std_default', 'Standard Price Book', 'INR', $2, true, $3, true, $3, $3)
              ON CONFLICT DO NOTHING
              RETURNING id`,
             [ctx.tenantId, input.organizationId, ctx.userId]
