@@ -280,7 +280,7 @@ export class OnboardingReadinessService {
         [ctx.tenantId, allowedOrgs, allowedWarehouses]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.warehouse_location WHERE tenant_id = $1 AND is_active = true AND warehouse_id = ANY($2::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.warehouse_location WHERE tenant_id = $1 AND active = true AND warehouse_id = ANY($2::uuid[])`,
         [ctx.tenantId, allowedWarehouses]
       ),
       client.query<{ cnt: string }>(
@@ -292,7 +292,7 @@ export class OnboardingReadinessService {
         [ctx.tenantId, allowedOrgs]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.account a JOIN sv_data.accounting_book b ON b.tenant_id = a.tenant_id AND b.id = a.book_id WHERE a.tenant_id = $1 AND a.is_active = true AND b.organization_id = ANY($2::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.account a JOIN sv_data.accounting_book b ON b.tenant_id = a.tenant_id AND b.id = a.book_id WHERE a.tenant_id = $1 AND a.active = true AND b.organization_id = ANY($2::uuid[])`,
         [ctx.tenantId, allowedOrgs]
       ),
       client.query<{ cnt: string }>(
@@ -304,27 +304,27 @@ export class OnboardingReadinessService {
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.uom WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.tax_rate WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.tax_rate WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.price_book WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.price_book WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.product WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.product WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.customer WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.customer WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.supplier WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT count(*)::text AS cnt FROM sv_data.supplier WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
@@ -585,7 +585,7 @@ export class OnboardingReadinessService {
         for (const t of defaults) {
           if (!existingCodes.has(t.code)) {
             await client.query(
-              `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, is_active, created_by)
+              `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, active, created_by)
                VALUES ($1, $2, $3, $4, 'GST', $5::numeric, $6::numeric, $6::numeric, $5::numeric, '2026-04-01', true, $7)`,
               [ctx.tenantId, t.code, t.code.toLowerCase(), t.name, t.rate, t.half, ctx.userId]
             );
@@ -597,12 +597,12 @@ export class OnboardingReadinessService {
 
       if (input.seedDefaultPriceBook !== false) {
         const existingPb = await client.query<{ id: string }>(
-          `SELECT id FROM sv_data.price_book WHERE tenant_id = $1 AND is_default = true AND is_active = true LIMIT 1`,
+          `SELECT id FROM sv_data.price_book WHERE tenant_id = $1 AND is_default = true AND active = true LIMIT 1`,
           [ctx.tenantId]
         );
         if (!existingPb.rows[0]) {
           const inserted = await client.query<{ id: string }>(
-            `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, is_default, is_active, created_by)
+            `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, is_default, active, created_by)
              VALUES ($1, 'STD_DEFAULT', 'std_default', 'Standard Price Book', 'INR', $2, true, true, $3)
              ON CONFLICT DO NOTHING
              RETURNING id`,
@@ -727,19 +727,19 @@ export class OnboardingReadinessService {
       // Preload lookup maps for tenant
       const [uomRows, catRows, brandRows, taxRows] = await Promise.all([
         client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.uom WHERE tenant_id = $1 AND is_active = true`,
+          `SELECT id, upper(code) AS code FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND active = true`,
           [ctx.tenantId]
         ),
         client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.product_category WHERE tenant_id = $1 AND is_active = true`,
+          `SELECT id, upper(code) AS code FROM sv_data.product_category WHERE tenant_id = $1 AND active = true`,
           [ctx.tenantId]
         ),
         client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.brand WHERE tenant_id = $1 AND is_active = true`,
+          `SELECT id, upper(code) AS code FROM sv_data.brand WHERE tenant_id = $1 AND active = true`,
           [ctx.tenantId]
         ),
         client.query<{ id: string; code: string }>(
-          `SELECT id, upper(tax_code) AS code FROM sv_data.tax_rate WHERE tenant_id = $1 AND is_active = true`,
+          `SELECT id, upper(tax_code) AS code FROM sv_data.tax_rate WHERE tenant_id = $1 AND active = true`,
           [ctx.tenantId]
         )
       ]);
@@ -924,15 +924,15 @@ export class OnboardingReadinessService {
 
     const [prodRows, locRows, uomRows] = await Promise.all([
       client.query<{ id: string; product_code: string; base_uom_id: string }>(
-        `SELECT id, upper(product_code) AS product_code, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT id, upper(product_code) AS product_code, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ id: string; code: string }>(
-        `SELECT id, upper(code) AS code FROM sv_data.warehouse_location WHERE tenant_id = $1 AND warehouse_id = $2 AND is_active = true`,
+        `SELECT id, upper(code) AS code FROM sv_data.warehouse_location WHERE tenant_id = $1 AND warehouse_id = $2 AND active = true`,
         [ctx.tenantId, input.warehouseId]
       ),
       client.query<{ id: string; code: string }>(
-        `SELECT id, upper(code) AS code FROM sv_data.uom WHERE tenant_id = $1 AND is_active = true`,
+        `SELECT id, upper(code) AS code FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       )
     ]);
