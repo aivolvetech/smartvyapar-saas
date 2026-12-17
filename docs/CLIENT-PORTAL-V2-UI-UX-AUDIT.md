@@ -35,10 +35,10 @@ The requested `aivolvetech/smartvyapar` desktop repository was not present in th
 | --- | --- | --- | --- |
 | Dashboard | Reduced the page to operational counts, a recent-order queue and stock watch. Counts are live API reads and unavailable values remain explicit. | Better Auth + TOTP fixture, live products/customers/inventory/sales reads. | No invented revenue, margin or cash KPIs; secured Accounting remains the authority. |
 | Product Master | Added a compact searchable table with product code, category, UOM, tax configuration and status in one scan line. | Live product records and search interaction. | Create/edit actions remain in the existing master-data workspace. |
-| Sales Order Entry | Customer, warehouse, reference, product, quantity and UOM are visible before the review summary. Pricing and GST are clearly handed off to the Sales service. | Authenticated desktop and 390px mobile captures. | Save remains intentionally disabled in the visual prototype; no duplicate sales engine was introduced. |
-| Purchase Order Entry | Added the missing authoring surface: supplier, warehouse, supplier reference, product, quantity and UOM selectors now share the Sales entry grammar. A searchable order history remains below. | Live supplier/product/warehouse reads and responsive entry layout. | Save remains intentionally disabled; existing Purchase service owns posting and calculations. |
+| Sales Order Entry | Customer, warehouse, reference, product, quantity and UOM are visible before the review summary. Pricing and GST remain handed off to the Sales service. | Authenticated desktop and 390px mobile captures; QA created a server-calculated quote and persisted draft. | No duplicate sales engine was introduced; posting remains in the domain service. |
+| Purchase Order Entry | Supplier, warehouse, supplier reference, product, quantity and UOM selectors share the Sales entry grammar, with searchable history below. | Live supplier/product/warehouse reads and QA draft creation through the secured Purchase service. | Posting and calculations remain in the domain service. |
 | Inventory | Shows warehouse-scoped product, available and reserved quantities, valuation visibility and status with a clear restricted state. | Live inventory balance reads with warehouse selector. | Stock mutations continue through the existing Inventory workspace. |
-| Accounting | Keeps report entry points and access context together, with explicit copy that this preview never calculates balances in React. | Authenticated role/branch/warehouse context capture. | Vouchers and financial reports continue through the secured Accounting workspace. |
+| Accounting | Keeps report entry points and access context together, with explicit copy that the preview never calculates balances in React. | Authenticated Accounting workspace capture. | Vouchers and financial reports continue through the secured Accounting workspace. |
 
 ## Previous portal versus V2
 
@@ -73,4 +73,4 @@ The preview uses one component tree and one API contract. `Modern` changes spaci
 
 ## Approval status
 
-V2 is a review-ready representative prototype, not a full Client Portal rollout. Purchase entry has now been brought to parity with Sales visually, but transactional save, posting, accounting and inventory mutations remain in the existing secured workspaces. PR #10 should remain draft until the Product Owner approves this six-screen design.
+V2 is a review-ready representative shell, not a full Client Portal rollout. Sales and Purchase draft workflows, Inventory overview and Accounting workspace now run through existing secured domain components; transactional posting and financial/stock mutations remain owned by those services. PR #10 should remain draft until the Product Owner approves this six-screen design.
