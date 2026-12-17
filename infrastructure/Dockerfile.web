@@ -6,18 +6,28 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared-types/package.json packages/shared-types/
 COPY packages/api-client/package.json packages/api-client/
+COPY packages/auth-client/package.json packages/auth-client/
 COPY packages/ui/package.json packages/ui/
 COPY ${APP_DIR}/package.json ${APP_DIR}/
 
-RUN npm ci --workspace=@sv/shared-types --workspace=@sv/api-client --workspace=@sv/ui --workspace=${APP_NAME}
+RUN npm ci --workspace=@sv/shared-types --workspace=@sv/api-client --workspace=@sv/auth-client --workspace=@sv/ui --workspace=${APP_NAME}
 
 COPY packages/shared-types packages/shared-types
 COPY packages/api-client packages/api-client
+COPY packages/auth-client packages/auth-client
 COPY packages/ui packages/ui
 COPY ${APP_DIR} ${APP_DIR}
 
+ARG VITE_API_URL=http://127.0.0.1:3100/v1
+ARG VITE_BETTER_AUTH_URL=http://127.0.0.1:3100
+ARG VITE_AUTH_PROVIDER=better_auth
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_BETTER_AUTH_URL=$VITE_BETTER_AUTH_URL \
+    VITE_AUTH_PROVIDER=$VITE_AUTH_PROVIDER
+
 RUN npm run build -w @sv/shared-types \
  && npm run build -w @sv/api-client \
+ && npm run build -w @sv/auth-client \
  && npm run build -w @sv/ui \
  && npm run build -w ${APP_NAME}
 
