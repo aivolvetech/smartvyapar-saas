@@ -1167,7 +1167,8 @@ footer {
   flex-direction: column;
   min-height: 100vh;
 }
-.portal-v2-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.portal-v2-brand { display: flex; align-items: center; padding: 0 8px 18px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.portal-v2-brand img { display: block; width: 100%; max-width: 198px; height: auto; padding: 6px 7px; border-radius: 7px; background: #fff; }
 .portal-v2-logo { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: linear-gradient(145deg, #806dff, #4b3ac7); color: #fff; font-weight: 800; letter-spacing: -.06em; }
 .portal-v2-brand strong, .portal-v2-brand span { display: block; }
 .portal-v2-brand strong { font-size: 14px; color: #fff; letter-spacing: -.01em; }
@@ -1214,6 +1215,7 @@ footer {
 .portal-v2-primary, .portal-v2-secondary { border-radius: 7px; padding: 9px 13px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .portal-v2-primary { border: 1px solid var(--portal-brand); background: var(--portal-brand); color: #fff; box-shadow: 0 4px 9px rgba(93,78,229,.16); }
 .portal-v2-primary:hover { background: var(--portal-brand-dark); }
+.portal-v2-primary:disabled, .portal-v2-secondary:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
 .portal-v2-secondary { border: 1px solid var(--portal-line); background: #fff; color: var(--portal-ink); }
 .portal-v2-alert { border-left: 3px solid #c48a1a; padding: 10px 13px; margin-bottom: 16px; background: #fff7e7; color: #7c5919; font-size: 12px; }
 .portal-v2-loading { display: flex; align-items: center; gap: 9px; min-height: 120px; color: var(--portal-muted); font-size: 13px; }
@@ -1260,6 +1262,7 @@ footer {
 .portal-v2-toolbar select { max-width: 220px; }
 .portal-v2-result-count { margin-left: auto; color: #8a95a6; font-size: 11px; }
 .portal-v2-entry-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, .65fr); gap: 15px; align-items: start; }
+.portal-v2-purchase-history { margin-top: 15px; }
 .portal-v2-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; padding-bottom: 18px; border-bottom: 1px solid #edf0f4; }
 .portal-v2-form-grid label { display: grid; gap: 6px; color: #536078; font-size: 11px; font-weight: 650; }
 .portal-v2-form-wide { grid-column: 1 / -1; }

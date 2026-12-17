@@ -30,11 +30,13 @@ The entry prototype keeps customer, warehouse and reference in a compact header,
 
 ## Purchase Order Entry
 
-The list prototype uses the same record-management grammar as Sales: search, authorized warehouse scope, document date, supplier reference, total and lifecycle status.
+The entry prototype now uses the same compact grammar as Sales: live supplier and warehouse selectors, supplier reference, product/quantity/UOM entry, server-authoritative purchase pricing/tax handoff, review summary, and a searchable order history below.
 
 ![Purchase Order at 1366×768](./evidence/client-portal-v2/purchase-order-1366.png)
 
 ![Purchase Order at 1920×1080](./evidence/client-portal-v2/purchase-order-1920.png)
+
+The prior portal screenshots and a screen-by-screen audit are available in [CLIENT-PORTAL-V2-UI-UX-AUDIT.md](./CLIENT-PORTAL-V2-UI-UX-AUDIT.md). The desktop reference checkout was not available in the isolated workspace; the audit records this limitation and uses the repository's existing desktop-to-SaaS mapping.
 
 ## Inventory
 
@@ -51,6 +53,16 @@ The Accounting preview is deliberately controlled: it provides report entry poin
 ![Accounting at 1366×768](./evidence/client-portal-v2/accounting-1366.png)
 
 ![Accounting at 1920×1080](./evidence/client-portal-v2/accounting-1920.png)
+
+## Classic density reference
+
+The Classic reference keeps the same screens and data contracts while using a flatter charcoal navigation and denser primary actions. It is a visual density preference, not a second business implementation.
+
+![Classic Sales Order at 1366×768](./evidence/client-portal-v2/sales-order-classic-1366.png)
+
+![Classic Sales Order at 1920×1080](./evidence/client-portal-v2/sales-order-classic-1920.png)
+
+![Classic Workspace at 1366×768](./evidence/client-portal-v2/workspace-classic-1366.png)
 
 ## Previous Portal versus V2
 
