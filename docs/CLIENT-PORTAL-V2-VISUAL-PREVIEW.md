@@ -15,7 +15,7 @@ The workflow reference is Smart Vyapar Desktop: navigation stays close to daily 
 - Dashboard: live product, customer and inventory counts where the authorized API returns them; explicit review state for accounting readiness.
 - Product Master: searchable live product rows with category, UOM, tax and status columns.
 - Sales Order: customer, warehouse, product and quantity selectors with server-pricing/GST copy; mutation intentionally disabled in this visual checkpoint.
-- Purchase Order: warehouse-scoped live document table with status, date and total columns.
+- Purchase Order: supplier and warehouse entry selectors, supplier reference, product/quantity/UOM line preview, server-pricing/tax handoff and warehouse-scoped document history.
 - Inventory: warehouse-scoped live balances with available/reserved/valuation visibility.
 - Accounting: controlled report entry points and scope context; no client-side balance calculation.
 
@@ -30,6 +30,8 @@ Screenshots are stored under [`docs/evidence/client-portal-v2/`](./evidence/clie
 - Client Portal typecheck: passed.
 - Client Portal production build: passed.
 - Authenticated Chromium visual preview: passed with Better Auth + TOTP, six screens and mobile Sales Order capture.
+- Classic-density Sales Order and Workspace captures: passed.
+- UI/UX audit and rollout plan: [CLIENT-PORTAL-V2-UI-UX-AUDIT.md](./CLIENT-PORTAL-V2-UI-UX-AUDIT.md).
 - Existing Platform Admin PR #9 is unchanged; PR #8 remains draft and unmerged.
 
 ## Deliberate limits
