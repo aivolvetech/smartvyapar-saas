@@ -126,7 +126,7 @@ if (!tenantDbUrl || !adminDbUrl) {
           defaultOrganizationId: orgId,
           defaultBranchId: branchId
         });
-        assert.equal(dryProd.validCount, 1);
+        assert.equal(dryProd.validCount, 1, JSON.stringify(dryProd.errors));
         assert.equal(dryProd.errorCount, 0);
         assert.equal(dryProd.createdIds.length, 0);
 
@@ -208,7 +208,7 @@ if (!tenantDbUrl || !adminDbUrl) {
           financialYearId: fyId,
           effectiveDate: '2026-04-01'
         });
-        assert.equal(dryOpen.validCount, 1);
+        assert.equal(dryOpen.validCount, 1, JSON.stringify(dryOpen.errors));
         assert.equal(dryOpen.transactionId, null);
 
         const commitOpen = await readinessSvc.importOpeningStockCsv(client, ctx, {
