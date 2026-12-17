@@ -39,7 +39,7 @@ if (!tenantDbUrl || !adminDbUrl) {
     const fyId = randomUUID();
 
     // Seed isolated test tenant via admin pool
-    await adminPool.query(`INSERT INTO sv_auth."user"(id, email, name, is_active) VALUES ($1, $2, 'M10.9 Owner', true)`, [
+    await adminPool.query(`INSERT INTO sv_auth."user"(id, email, display_name, status) VALUES ($1, $2, 'M10.9 Owner', 'ACTIVE')`, [
       userId,
       `m10-9-${tenantId.slice(0, 8)}@example.com`
     ]);
@@ -48,33 +48,33 @@ if (!tenantDbUrl || !adminDbUrl) {
       [tenantId, `m109-${tenantId.slice(0, 8)}`, otherTenantId, `m109-other-${otherTenantId.slice(0, 8)}`]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.organization(id, tenant_id, code, name, is_active) VALUES ($1, $2, 'ORG1', 'Main Org', true)`,
+      `INSERT INTO sv_data.organization(id, tenant_id, code, name, legal_name, active) VALUES ($1, $2, 'ORG1', 'Main Org', 'M10.9 Agro Pvt Ltd', true)`,
       [orgId, tenantId]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.branch(id, tenant_id, organization_id, code, name, is_active) VALUES ($1, $2, $3, 'BR1', 'Main Branch', true)`,
+      `INSERT INTO sv_data.branch(id, tenant_id, organization_id, code, name, active) VALUES ($1, $2, $3, 'BR1', 'Main Branch', true)`,
       [branchId, tenantId, orgId]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.warehouse(id, tenant_id, branch_id, code, name, is_active) VALUES ($1, $2, $3, 'WH1', 'Main Warehouse', true)`,
-      [warehouseId, tenantId, branchId]
+      `INSERT INTO sv_data.warehouse(id, tenant_id, organization_id, branch_id, code, name, active) VALUES ($1, $2, $3, $4, 'WH1', 'Main Warehouse', true)`,
+      [warehouseId, tenantId, orgId, branchId]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.role(id, tenant_id, name, code) VALUES ($1, $2, 'Owner', 'OWNER')`,
+      `INSERT INTO sv_data.role(id, tenant_id, code, name) VALUES ($1, $2, 'OWNER', 'Owner')`,
       [roleId, tenantId]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.tenant_membership(tenant_id, user_id, role, status) VALUES ($1, $2, 'OWNER', 'ACTIVE')`,
+      `INSERT INTO sv_control.membership(tenant_id, user_id, active, role) VALUES ($1, $2, true, 'OWNER')`,
       [tenantId, userId]
     );
     await adminPool.query(
-      `INSERT INTO sv_data.company_profile(tenant_id, legal_name, updated_by) VALUES ($1, 'M10.9 Agro Pvt Ltd', $2)`,
-      [tenantId, userId]
+      `INSERT INTO sv_data.company_profile(tenant_id, legal_name) VALUES ($1, 'M10.9 Agro Pvt Ltd')`,
+      [tenantId]
     );
     await adminPool.query(
-      `INSERT INTO sv_data.financial_year(id, tenant_id, organization_id, code, name, starts_on, ends_on, status, created_by)
-       VALUES ($1, $2, $3, 'FY26-27', 'FY 2026-27', '2026-04-01', '2027-03-31', 'OPEN', $4)`,
-      [fyId, tenantId, orgId, userId]
+      `INSERT INTO sv_data.financial_year(id, tenant_id, organization_id, code, starts_on, ends_on, status)
+       VALUES ($1, $2, $3, 'FY26-27', '2026-04-01', '2027-03-31', 'OPEN')`,
+      [fyId, tenantId, orgId]
     );
 
     const ctx = {

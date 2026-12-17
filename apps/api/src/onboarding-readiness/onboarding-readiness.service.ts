@@ -268,15 +268,15 @@ export class OnboardingReadinessService {
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_control.organization WHERE tenant_id = $1 AND is_active = true AND id = ANY($2::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.organization WHERE tenant_id = $1 AND active = true AND id = ANY($2::uuid[])`,
         [ctx.tenantId, allowedOrgs]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_control.branch WHERE tenant_id = $1 AND is_active = true AND organization_id = ANY($2::uuid[]) AND id = ANY($3::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.branch WHERE tenant_id = $1 AND active = true AND organization_id = ANY($2::uuid[]) AND id = ANY($3::uuid[])`,
         [ctx.tenantId, allowedOrgs, allowedBranches]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_control.warehouse w JOIN sv_control.branch b ON b.tenant_id = w.tenant_id AND b.id = w.branch_id WHERE w.tenant_id = $1 AND w.is_active = true AND b.organization_id = ANY($2::uuid[]) AND w.id = ANY($3::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.warehouse w WHERE w.tenant_id = $1 AND w.active = true AND w.organization_id = ANY($2::uuid[]) AND w.id = ANY($3::uuid[])`,
         [ctx.tenantId, allowedOrgs, allowedWarehouses]
       ),
       client.query<{ cnt: string }>(
@@ -332,11 +332,11 @@ export class OnboardingReadinessService {
         [ctx.tenantId, allowedWarehouses]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_control.tenant_membership WHERE tenant_id = $1 AND status = 'ACTIVE'`,
+        `SELECT count(*)::text AS cnt FROM sv_control.membership WHERE tenant_id = $1 AND active = true`,
         [ctx.tenantId]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_control.role WHERE tenant_id = $1`,
+        `SELECT count(*)::text AS cnt FROM sv_data.role WHERE tenant_id = $1`,
         [ctx.tenantId]
       )
     ]);
@@ -548,7 +548,7 @@ export class OnboardingReadinessService {
     }
 
     const orgCheck = await client.query<{ id: string }>(
-      `SELECT id FROM sv_control.organization WHERE tenant_id = $1 AND id = $2 AND is_active = true`,
+      `SELECT id FROM sv_data.organization WHERE tenant_id = $1 AND id = $2 AND active = true`,
       [ctx.tenantId, input.organizationId]
     );
     if (!orgCheck.rows[0]) {
@@ -569,25 +569,25 @@ export class OnboardingReadinessService {
       }
 
       if (input.seedDefaultTaxRates !== false) {
-        const existingTax = await client.query<{ code: string }>(
-          `SELECT code FROM sv_data.tax_rate WHERE tenant_id = $1`,
+        const existingTax = await client.query<{ tax_code: string }>(
+          `SELECT tax_code FROM sv_data.tax_rate WHERE tenant_id = $1`,
           [ctx.tenantId]
         );
-        const existingCodes = new Set(existingTax.rows.map((r) => r.code.toUpperCase()));
+        const existingCodes = new Set(existingTax.rows.map((r) => r.tax_code.toUpperCase()));
         const defaults = [
-          { code: 'GST_0', name: 'GST 0% (Nil)', rate: '0.00' },
-          { code: 'GST_5', name: 'GST 5%', rate: '5.00' },
-          { code: 'GST_12', name: 'GST 12%', rate: '12.00' },
-          { code: 'GST_18', name: 'GST 18%', rate: '18.00' },
-          { code: 'GST_28', name: 'GST 28%', rate: '28.00' }
+          { code: 'GST_0', name: 'GST 0% (Nil)', rate: '0.00', half: '0.00' },
+          { code: 'GST_5', name: 'GST 5%', rate: '5.00', half: '2.50' },
+          { code: 'GST_12', name: 'GST 12%', rate: '12.00', half: '6.00' },
+          { code: 'GST_18', name: 'GST 18%', rate: '18.00', half: '9.00' },
+          { code: 'GST_28', name: 'GST 28%', rate: '28.00', half: '14.00' }
         ];
         let created = 0;
         for (const t of defaults) {
           if (!existingCodes.has(t.code)) {
             await client.query(
-              `INSERT INTO sv_data.tax_rate (tenant_id, code, name, tax_type, total_rate_percent, is_active, created_by)
-               VALUES ($1, $2, $3, 'GST', $4::numeric, true, $5)`,
-              [ctx.tenantId, t.code, t.name, t.rate, ctx.userId]
+              `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, is_active, created_by)
+               VALUES ($1, $2, $3, $4, 'GST', $5::numeric, $6::numeric, $6::numeric, $5::numeric, '2026-04-01', true, $7)`,
+              [ctx.tenantId, t.code, t.code.toLowerCase(), t.name, t.rate, t.half, ctx.userId]
             );
             created++;
           }
@@ -602,8 +602,8 @@ export class OnboardingReadinessService {
         );
         if (!existingPb.rows[0]) {
           const inserted = await client.query<{ id: string }>(
-            `INSERT INTO sv_data.price_book (tenant_id, code, name, currency, organization_id, is_default, is_active, created_by)
-             VALUES ($1, 'STD_DEFAULT', 'Standard Price Book', 'INR', $2, true, true, $3)
+            `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, is_default, is_active, created_by)
+             VALUES ($1, 'STD_DEFAULT', 'std_default', 'Standard Price Book', 'INR', $2, true, true, $3)
              ON CONFLICT DO NOTHING
              RETURNING id`,
             [ctx.tenantId, input.organizationId, ctx.userId]
@@ -739,7 +739,7 @@ export class OnboardingReadinessService {
           [ctx.tenantId]
         ),
         client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.tax_rate WHERE tenant_id = $1 AND is_active = true`,
+          `SELECT id, upper(tax_code) AS code FROM sv_data.tax_rate WHERE tenant_id = $1 AND is_active = true`,
           [ctx.tenantId]
         )
       ]);
