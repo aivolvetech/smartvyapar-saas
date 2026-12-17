@@ -17,8 +17,8 @@ if (!tenantDbUrl || !adminDbUrl) {
   const { StandardObjectAdapterService } = await import('../apps/api/dist/master-data/standard-object-adapter.service.js');
   const { OnboardingReadinessService } = await import('../apps/api/dist/onboarding-readiness/onboarding-readiness.service.js');
 
-  const adminPool = createDatabasePool(adminDbUrl);
-  const tenantPool = createDatabasePool(tenantDbUrl);
+  const adminPool = createDatabasePool({ connectionString: adminDbUrl, max: 4 });
+  const tenantPool = createDatabasePool({ connectionString: tenantDbUrl, max: 4 });
 
   const adapter = new StandardObjectAdapterService();
   const catalog = new MasterDataCatalogService(adapter);
