@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createDatabasePool, withTenantContext } from '@sv/database';
+import { createDatabasePool, withTenantScope } from '@sv/database';
 
 const tenantDbUrl = process.env.TENANT_DATABASE_URL || process.env.DATABASE_URL;
 const adminDbUrl = process.env.ADMIN_DATABASE_URL || process.env.MIGRATION_DATABASE_URL;
@@ -95,7 +95,7 @@ if (!tenantDbUrl || !adminDbUrl) {
     };
 
     try {
-      await withTenantContext(tenantPool, { userId, tenantId }, async (client) => {
+      await withTenantScope(tenantPool, userId, tenantId, async (client) => {
         // 1. Initial readiness should show missing accounting book, UOMs, tax rates, products
         const before = await readinessSvc.evaluateReadiness(client, ctx, orgId);
         assert.equal(before.overallReady, false);
