@@ -42,6 +42,8 @@ import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 import { AccountingController } from './accounting/accounting.controller.js';
 import { AccountingService } from './accounting/accounting.service.js';
+import { OnboardingReadinessController } from './onboarding-readiness/onboarding-readiness.controller.js';
+import { OnboardingReadinessService } from './onboarding-readiness/onboarding-readiness.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -78,7 +80,8 @@ export const APP_ENV = 'APP_ENV';
     SalesController,
     AccountingController,
     DistributionController,
-    WorkspaceController
+    WorkspaceController,
+    OnboardingReadinessController
   ],
   providers: [
     {
@@ -120,7 +123,8 @@ export const APP_ENV = 'APP_ENV';
     FinancialEventProcessorService,
     DistributionService,
     DistributionReportService,
-    WorkspaceService
+    WorkspaceService,
+    OnboardingReadinessService
   ]
 })
 export class AppModule {}

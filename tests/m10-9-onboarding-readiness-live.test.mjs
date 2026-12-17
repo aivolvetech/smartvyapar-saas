@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { closeDatabasePools, createDatabasePool, withTenantContext } from '@sv/database';
+
+const tenantDbUrl = process.env.TENANT_DATABASE_URL || process.env.DATABASE_URL;
+const adminDbUrl = process.env.ADMIN_DATABASE_URL || process.env.MIGRATION_DATABASE_URL;
+
+if (!tenantDbUrl || !adminDbUrl) {
+  test('M10.9 live tests skipped without DB env', { skip: 'TENANT_DATABASE_URL and ADMIN_DATABASE_URL required' }, () => {});
+} else {
+  const { AccountingService } = await import('../apps/api/dist/accounting/accounting.service.js');
+  const { InventoryLocationService } = await import('../apps/api/dist/inventory/inventory-location.service.js');
+  const { InventoryTransactionService } = await import('../apps/api/dist/inventory/inventory-transaction.service.js');
+  const { MasterDataCatalogService } = await import('../apps/api/dist/master-data/master-data-catalog.service.js');
+  const { MasterDataPartyService } = await import('../apps/api/dist/master-data/master-data-party.service.js');
+  const { StandardObjectAdapterService } = await import('../apps/api/dist/master-data/standard-object-adapter.service.js');
+  const { OnboardingReadinessService } = await import('../apps/api/dist/onboarding-readiness/onboarding-readiness.service.js');
+
+  const adminPool = createDatabasePool(adminDbUrl);
+  const tenantPool = createDatabasePool(tenantDbUrl);
+
+  const adapter = new StandardObjectAdapterService();
+  const catalog = new MasterDataCatalogService(adapter);
+  const party = new MasterDataPartyService(adapter);
+  const accounting = new AccountingService();
+  const invLoc = new InventoryLocationService();
+  const invTx = new InventoryTransactionService(adapter, invLoc);
+  const readinessSvc = new OnboardingReadinessService(catalog, party, adapter, accounting, invTx);
+
+  test('M10.9 live: readiness evaluator, operational bootstrap, CSV dry-run/commit, opening stock, and ledger reconciliation', async () => {
+    const tenantId = randomUUID();
+    const otherTenantId = randomUUID();
+    const userId = randomUUID();
+    const orgId = randomUUID();
+    const branchId = randomUUID();
+    const warehouseId = randomUUID();
+    const roleId = randomUUID();
+    const fyId = randomUUID();
+
+    // Seed isolated test tenant via admin pool
+    await adminPool.query(`INSERT INTO sv_auth."user"(id, email, name, is_active) VALUES ($1, $2, 'M10.9 Owner', true)`, [
+      userId,
+      `m10-9-${tenantId.slice(0, 8)}@example.com`
+    ]);
+    await adminPool.query(
+      `INSERT INTO sv_control.tenant(id, slug, name, status) VALUES ($1, $2, 'M10.9 Test Tenant', 'ACTIVE'), ($3, $4, 'Other Tenant', 'ACTIVE')`,
+      [tenantId, `m109-${tenantId.slice(0, 8)}`, otherTenantId, `m109-other-${otherTenantId.slice(0, 8)}`]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.organization(id, tenant_id, code, name, is_active) VALUES ($1, $2, 'ORG1', 'Main Org', true)`,
+      [orgId, tenantId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.branch(id, tenant_id, organization_id, code, name, is_active) VALUES ($1, $2, $3, 'BR1', 'Main Branch', true)`,
+      [branchId, tenantId, orgId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.warehouse(id, tenant_id, branch_id, code, name, is_active) VALUES ($1, $2, $3, 'WH1', 'Main Warehouse', true)`,
+      [warehouseId, tenantId, branchId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.role(id, tenant_id, name, code) VALUES ($1, $2, 'Owner', 'OWNER')`,
+      [roleId, tenantId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_control.tenant_membership(tenant_id, user_id, role, status) VALUES ($1, $2, 'OWNER', 'ACTIVE')`,
+      [tenantId, userId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.company_profile(tenant_id, legal_name, updated_by) VALUES ($1, 'M10.9 Agro Pvt Ltd', $2)`,
+      [tenantId, userId]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.financial_year(id, tenant_id, organization_id, code, name, starts_on, ends_on, status, created_by)
+       VALUES ($1, $2, $3, 'FY26-27', 'FY 2026-27', '2026-04-01', '2027-03-31', 'OPEN', $4)`,
+      [fyId, tenantId, orgId, userId]
+    );
+
+    const ctx = {
+      tenantId,
+      userId,
+      role: 'OWNER',
+      grants: ['*'],
+      effectivePermissions: ['*'],
+      licenseStatus: 'ACTIVE',
+      subscriptionStatus: 'ACTIVE',
+      licenseTypeId: randomUUID(),
+      licenseTypeCode: 'FULL_BUSINESS_USER',
+      isReadOnly: false,
+      allowedModules: ['product_catalog', 'customer_management', 'supplier_management', 'inventory', 'accounting'],
+      allowedOrganizations: [orgId],
+      allowedBranches: [branchId],
+      allowedWarehouses: [warehouseId]
+    };
+
+    try {
+      await withTenantContext(tenantPool, { userId, tenantId }, async (client) => {
+        // 1. Initial readiness should show missing accounting book, UOMs, tax rates, products
+        const before = await readinessSvc.evaluateReadiness(client, ctx, orgId);
+        assert.equal(before.overallReady, false);
+
+        // 2. Operational bootstrap + idempotent replay
+        const boot1 = await readinessSvc.bootstrapOperationalDefaults(client, ctx, {
+          organizationId: orgId,
+          idempotencyKey: `boot-${tenantId}`
+        });
+        assert.equal(boot1.replayed, false);
+        assert.equal(boot1.results.accounting.initialized, true);
+
+        const boot2 = await readinessSvc.bootstrapOperationalDefaults(client, ctx, {
+          organizationId: orgId,
+          idempotencyKey: `boot-${tenantId}`
+        });
+        assert.equal(boot2.replayed, true);
+
+        // 3. Dry-run VALIDATE product CSV must not persist rows
+        const prodCsv = [
+          'product_code,name,base_uom_code,tax_rate_code,purchase_price,selling_price,mrp',
+          'PRD-A1,Wheat Flour 10kg,PCS,GST_5,300.00,350.00,380.00'
+        ].join('\n');
+        const dryProd = await readinessSvc.importMasterDataCsv(client, ctx, {
+          entity: 'PRODUCT',
+          mode: 'VALIDATE',
+          csvText: prodCsv,
+          defaultOrganizationId: orgId,
+          defaultBranchId: branchId
+        });
+        assert.equal(dryProd.validCount, 1);
+        assert.equal(dryProd.errorCount, 0);
+        assert.equal(dryProd.createdIds.length, 0);
+
+        const prodCountAfterDry = await client.query(
+          `SELECT count(*)::int AS cnt FROM sv_data.product WHERE tenant_id = $1`,
+          [tenantId]
+        );
+        assert.equal(prodCountAfterDry.rows[0].cnt, 0);
+
+        // 4. COMMIT product, customer, supplier CSV + idempotent replay
+        const commitProd = await readinessSvc.importMasterDataCsv(client, ctx, {
+          entity: 'PRODUCT',
+          mode: 'COMMIT',
+          csvText: prodCsv,
+          idempotencyKey: `prod-${tenantId}`,
+          defaultOrganizationId: orgId,
+          defaultBranchId: branchId
+        });
+        assert.equal(commitProd.createdIds.length, 1);
+        assert.equal(commitProd.replayed, false);
+
+        const replayProd = await readinessSvc.importMasterDataCsv(client, ctx, {
+          entity: 'PRODUCT',
+          mode: 'COMMIT',
+          csvText: prodCsv,
+          idempotencyKey: `prod-${tenantId}`,
+          defaultOrganizationId: orgId,
+          defaultBranchId: branchId
+        });
+        assert.equal(replayProd.replayed, true);
+
+        // Partial failure in COMMIT must abort atomically
+        const badProdCsv = [
+          'product_code,name,base_uom_code,purchase_price,selling_price',
+          'PRD-OK,Good Item,PCS,10,12',
+          'PRD-BAD,Bad UOM Item,NO_SUCH_UOM,10,12'
+        ].join('\n');
+        await assert.rejects(
+          () =>
+            readinessSvc.importMasterDataCsv(client, ctx, {
+              entity: 'PRODUCT',
+              mode: 'COMMIT',
+              csvText: badProdCsv,
+              idempotencyKey: `prod-bad-${tenantId}`
+            }),
+          /aborted/
+        );
+        const prdOkRows = await client.query(
+          `SELECT id FROM sv_data.product WHERE tenant_id = $1 AND product_code = 'PRD-OK'`,
+          [tenantId]
+        );
+        assert.equal(prdOkRows.rows.length, 0);
+
+        await readinessSvc.importMasterDataCsv(client, ctx, {
+          entity: 'CUSTOMER',
+          mode: 'COMMIT',
+          csvText: 'customer_code,name,customer_type\nCUST-1,Retail Mart,RETAILER',
+          idempotencyKey: `cust-${tenantId}`,
+          defaultOrganizationId: orgId,
+          defaultBranchId: branchId
+        });
+        await readinessSvc.importMasterDataCsv(client, ctx, {
+          entity: 'SUPPLIER',
+          mode: 'COMMIT',
+          csvText: 'supplier_code,name\nSUP-1,National Mills',
+          idempotencyKey: `sup-${tenantId}`,
+          defaultOrganizationId: orgId,
+          defaultBranchId: branchId
+        });
+
+        // 5. Opening stock dry-run + COMMIT + idempotency + ledger reconciliation
+        const openCsv = 'product_code,uom_code,quantity,unit_cost\nPRD-A1,PCS,25,300.00';
+        const dryOpen = await readinessSvc.importOpeningStockCsv(client, ctx, {
+          mode: 'VALIDATE',
+          csvText: openCsv,
+          warehouseId,
+          organizationId: orgId,
+          branchId,
+          financialYearId: fyId,
+          effectiveDate: '2026-04-01'
+        });
+        assert.equal(dryOpen.validCount, 1);
+        assert.equal(dryOpen.transactionId, null);
+
+        const commitOpen = await readinessSvc.importOpeningStockCsv(client, ctx, {
+          mode: 'COMMIT',
+          csvText: openCsv,
+          warehouseId,
+          organizationId: orgId,
+          branchId,
+          financialYearId: fyId,
+          effectiveDate: '2026-04-01',
+          idempotencyKey: `open-${tenantId}`
+        });
+        assert.ok(commitOpen.transactionId);
+        assert.equal(commitOpen.replayed, false);
+
+        const replayOpen = await readinessSvc.importOpeningStockCsv(client, ctx, {
+          mode: 'COMMIT',
+          csvText: openCsv,
+          warehouseId,
+          organizationId: orgId,
+          branchId,
+          financialYearId: fyId,
+          effectiveDate: '2026-04-01',
+          idempotencyKey: `open-${tenantId}`
+        });
+        assert.equal(replayOpen.replayed, true);
+        assert.equal(replayOpen.transactionId, commitOpen.transactionId);
+
+        // Verify inventory_balance matches stock_ledger exactly
+        const recon = await client.query(
+          `SELECT count(*)::int AS diff_count
+           FROM sv_data.inventory_balance b
+           LEFT JOIN sv_data.stock_ledger l
+             ON l.tenant_id = b.tenant_id AND l.product_id = b.product_id AND l.warehouse_id = b.warehouse_id
+           WHERE b.tenant_id = $1
+           GROUP BY b.tenant_id, b.product_id, b.warehouse_id, b.on_hand_qty
+           HAVING b.on_hand_qty <> coalesce(sum(l.quantity_delta), 0)`,
+          [tenantId]
+        );
+        assert.equal(recon.rows.length, 0);
+
+        // 6. Final readiness should now be overallReady = true (100%)
+        const after = await readinessSvc.evaluateReadiness(client, ctx, orgId);
+        assert.equal(after.overallReady, true);
+        assert.equal(after.completionPercent, 100);
+      });
+    } finally {
+      await adminPool.query(`DELETE FROM sv_control.tenant WHERE id = ANY($1::uuid[])`, [[tenantId, otherTenantId]]);
+      await adminPool.query(`DELETE FROM sv_auth."user" WHERE id = $1`, [userId]);
+      await closeDatabasePools([adminPool, tenantPool]);
+    }
+  });
+}
