@@ -184,3 +184,32 @@ jobs:
       - name: Stop local services
         if: always()
         run: if [ -f "$RUNNER_TEMP/distribution-browser.pid" ]; then kill "$(cat "$RUNNER_TEMP/distribution-browser.pid")" || true; fi
+
+  docker-build:
+    name: Container image builds
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Build API container image
+        run: docker build -f infrastructure/Dockerfile.api -t smartvyapar-api:ci .
+      - name: Build Client Web container image
+        run: >-
+          docker build -f infrastructure/Dockerfile.web
+          --build-arg APP_NAME=@sv/client-web
+          --build-arg APP_DIR=apps/client-web
+          --build-arg VITE_API_URL=https://api.staging.invalid/v1
+          --build-arg VITE_BETTER_AUTH_URL=https://api.staging.invalid
+          --build-arg VITE_AUTH_PROVIDER=better_auth
+          -t smartvyapar-client-web:ci .
+      - name: Build Platform Admin container image
+        run: >-
+          docker build -f infrastructure/Dockerfile.web
+          --build-arg APP_NAME=@sv/platform-admin
+          --build-arg APP_DIR=apps/platform-admin
+          --build-arg VITE_API_URL=https://api.staging.invalid/v1
+          --build-arg VITE_BETTER_AUTH_URL=https://api.staging.invalid
+          --build-arg VITE_AUTH_PROVIDER=better_auth
+          -t smartvyapar-platform-admin:ci .
