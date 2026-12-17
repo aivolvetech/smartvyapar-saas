@@ -46,6 +46,8 @@ import { FinancialEventProcessorService } from './accounting/financial-event-pro
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
 import { DistributionReportService } from './distribution/distribution-report.service.js';
+import { OnboardingController } from './onboarding/onboarding.controller.js';
+import { OnboardingService } from './onboarding/onboarding.service.js';
 
 export const APP_ENV = 'APP_ENV';
 
@@ -78,6 +80,7 @@ export const APP_ENV = 'APP_ENV';
     SalesController,
     AccountingController,
     DistributionController,
+    OnboardingController,
     WorkspaceController
   ],
   providers: [
@@ -120,6 +123,7 @@ export const APP_ENV = 'APP_ENV';
     FinancialEventProcessorService,
     DistributionService,
     DistributionReportService,
+    OnboardingService,
     WorkspaceService
   ]
 })
