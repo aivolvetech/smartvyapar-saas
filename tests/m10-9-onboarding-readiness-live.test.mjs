@@ -256,8 +256,6 @@ if (!tenantDbUrl || !adminDbUrl) {
         assert.equal(after.completionPercent, 100);
       });
     } finally {
-      await adminPool.query(`DELETE FROM sv_control.tenant WHERE id = ANY($1::uuid[])`, [[tenantId, otherTenantId]]);
-      await adminPool.query(`DELETE FROM sv_auth."user" WHERE id = $1`, [userId]);
       await adminPool.end();
       await tenantPool.end();
     }
