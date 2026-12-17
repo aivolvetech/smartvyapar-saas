@@ -213,7 +213,7 @@ export class OnboardingService {
     const organizations = isTenantAdmin ? null : ctx.allowedOrganizations;
     const branches = isTenantAdmin ? null : ctx.allowedBranches;
     const warehouses = isTenantAdmin ? null : ctx.allowedWarehouses;
-    const counts = (await client.query<{ profile: string; organizations: string; branches: string; warehouses: string; years: string; books: string; products: string; customers: string; suppliers: string }>(
+    const counts = (await client.query<{ profile: string; organizations: string; branches: string; warehouses: string; years: string; books: string; products: string; customers: string; suppliers: string; pendingOperations: string; failedOperations: string }>(
       `SELECT
         (SELECT count(*) FROM sv_data.company_profile
           WHERE tenant_id=$1
@@ -222,11 +222,13 @@ export class OnboardingService {
         (SELECT count(*) FROM sv_data.organization WHERE tenant_id=$1 AND active AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[])))::text organizations,
         (SELECT count(*) FROM sv_data.branch WHERE tenant_id=$1 AND active AND ($3::uuid[] IS NULL OR id=ANY($3::uuid[])))::text branches,
         (SELECT count(*) FROM sv_data.warehouse WHERE tenant_id=$1 AND active AND ($4::uuid[] IS NULL OR id=ANY($4::uuid[])))::text warehouses,
-        (SELECT count(*) FROM sv_data.financial_year WHERE tenant_id=$1 AND status='OPEN' AND ($2::uuid[] IS NULL OR organization_id=ANY($2::uuid[])))::text years,
+        (SELECT count(*) FROM sv_data.financial_year WHERE tenant_id=$1 AND status='OPEN' AND CURRENT_DATE BETWEEN starts_on AND ends_on AND ($2::uuid[] IS NULL OR organization_id=ANY($2::uuid[])))::text years,
         (SELECT count(*) FROM sv_data.accounting_book WHERE tenant_id=$1 AND ($2::uuid[] IS NULL OR organization_id=ANY($2::uuid[])))::text books,
         (SELECT count(*) FROM sv_data.product WHERE tenant_id=$1 AND active AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text products,
         (SELECT count(*) FROM sv_data.customer WHERE tenant_id=$1 AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text customers,
-        (SELECT count(*) FROM sv_data.supplier WHERE tenant_id=$1 AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text suppliers`, [tenantId, organizations, branches, warehouses])).rows[0]!;
+        (SELECT count(*) FROM sv_data.supplier WHERE tenant_id=$1 AND NOT archived AND ($2::uuid[] IS NULL OR organization_id IS NULL OR organization_id=ANY($2::uuid[])) AND ($3::uuid[] IS NULL OR branch_id IS NULL OR branch_id=ANY($3::uuid[])))::text suppliers,
+        (SELECT count(*) FROM sv_data.onboarding_operation WHERE tenant_id=$1 AND status='PENDING')::text "pendingOperations",
+        (SELECT count(*) FROM sv_data.onboarding_operation WHERE tenant_id=$1 AND status='FAILED')::text "failedOperations"`, [tenantId, organizations, branches, warehouses])).rows[0]!;
     const checks = [
       ['COMPANY_PROFILE', Number(counts.profile) > 0, 'SETUP_COMPANY_PROFILE'],
       ['ACTIVE_ORGANIZATION', Number(counts.organizations) > 0, 'SETUP_STRUCTURE'],
@@ -234,7 +236,8 @@ export class OnboardingService {
       ['ACTIVE_WAREHOUSE', Number(counts.warehouses) > 0, 'SETUP_STRUCTURE'],
       ['OPEN_FINANCIAL_YEAR', Number(counts.years) > 0, 'SETUP_FINANCIAL_YEAR'],
       ['ACCOUNTING_BOOK', Number(counts.books) > 0, 'INITIALIZE_ACCOUNTING'],
-      ['MASTER_DATA', Number(counts.products) + Number(counts.customers) + Number(counts.suppliers) > 0, 'IMPORT_MASTER_DATA']
+      ['MASTER_DATA', Number(counts.products) + Number(counts.customers) + Number(counts.suppliers) > 0, 'IMPORT_MASTER_DATA'],
+      ['ONBOARDING_OPERATIONS_CLEAR', Number(counts.pendingOperations) === 0 && Number(counts.failedOperations) === 0, 'REVIEW_ONBOARDING_OPERATIONS']
     ].map(([code, pass, action]) => ({ code, severity: 'REQUIRED', status: pass ? 'PASS' : 'FAIL', summary: pass ? 'Configured' : 'Action required', action, count: pass ? 1 : 0 }));
     const status = checks.some((c) => c.status === 'FAIL') ? 'ACTION_REQUIRED' : 'READY';
     return { status, evaluatedAt: new Date().toISOString(), checks, counts: { ...counts } };
