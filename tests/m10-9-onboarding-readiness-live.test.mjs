@@ -10,6 +10,9 @@ if (!tenantDbUrl || !adminDbUrl) {
   test('M10.9 live tests skipped without DB env', { skip: 'TENANT_DATABASE_URL and ADMIN_DATABASE_URL required' }, () => {});
 } else {
   const { AccountingService } = await import('../apps/api/dist/accounting/accounting.service.js');
+  const { ApprovalService } = await import('../apps/api/dist/automation/approval.service.js');
+  const { AutomationEngineService } = await import('../apps/api/dist/automation/automation-engine.service.js');
+  const { DynamicRecordsService } = await import('../apps/api/dist/customization/dynamic-records.service.js');
   const { InventoryLocationService } = await import('../apps/api/dist/inventory/inventory-location.service.js');
   const { InventoryTransactionService } = await import('../apps/api/dist/inventory/inventory-transaction.service.js');
   const { MasterDataCatalogService } = await import('../apps/api/dist/master-data/master-data-catalog.service.js');
@@ -20,11 +23,14 @@ if (!tenantDbUrl || !adminDbUrl) {
   const adminPool = createDatabasePool({ connectionString: adminDbUrl, max: 4 });
   const tenantPool = createDatabasePool({ connectionString: tenantDbUrl, max: 4 });
 
-  const adapter = new StandardObjectAdapterService();
+  const records = new DynamicRecordsService();
+  const approvals = new ApprovalService(records);
+  const automation = new AutomationEngineService(records, approvals);
+  const adapter = new StandardObjectAdapterService(records, automation);
   const catalog = new MasterDataCatalogService(adapter);
   const party = new MasterDataPartyService(adapter);
   const accounting = new AccountingService();
-  const invLoc = new InventoryLocationService();
+  const invLoc = new InventoryLocationService(adapter);
   const invTx = new InventoryTransactionService(adapter, invLoc);
   const readinessSvc = new OnboardingReadinessService(catalog, party, adapter, accounting, invTx);
 
