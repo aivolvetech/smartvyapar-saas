@@ -13,7 +13,9 @@ import type {
   CustomerAddressDto,
   CustomerDto,
   CustomerType,
+  EmailDeliveryResultDto,
   InAppNotificationDto,
+  InvitationPreviewDto,
   InventoryBalanceDto,
   InventoryCostLayerDto,
   InventoryDashboardDto,
@@ -360,17 +362,39 @@ export function createApiClient(config: ApiClientConfig) {
       request<InvitationDto[]>(`/tenants/${encodeURIComponent(tenantId)}/invitations`),
     createInvitation: (
       tenantId: string,
-      payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' }
+      payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR'; recipientName?: string }
     ) =>
-      request<{ id: string; token: string; expiresAt: string }>(
+      request<{
+        id: string;
+        token: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
         `/tenants/${encodeURIComponent(tenantId)}/invitations`,
         'POST',
         payload
+      ),
+    resendInvitation: (tenantId: string, invitationId: string) =>
+      request<{
+        id: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+        'POST',
+        {}
       ),
     revokeInvitation: (tenantId: string, invitationId: string) =>
       request<{ ok: boolean }>(
         `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`,
         'DELETE'
+      ),
+    previewInvitation: (token: string) =>
+      request<InvitationPreviewDto>(
+        `/invitations/preview?token=${encodeURIComponent(token)}`,
+        'GET',
+        undefined,
+        false
       ),
     registerFromInvitation: (token: string, displayName: string, password: string) =>
       request<{ email: string; registered: boolean }>(
@@ -468,9 +492,28 @@ export function createApiClient(config: ApiClientConfig) {
       request<{
         tenantId: string;
         organizationId: string;
+        invitationId?: string;
         invitationToken: string;
         replayed: boolean;
+        emailDelivery?: EmailDeliveryResultDto;
       }>('/platform/tenants/onboard', 'POST', payload),
+    listPlatformTenantInvitations: (tenantId: string) =>
+      request<InvitationDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/invitations`),
+    resendPlatformTenantInvitation: (tenantId: string, invitationId: string) =>
+      request<{
+        id: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+        'POST',
+        {}
+      ),
+    revokePlatformTenantInvitation: (tenantId: string, invitationId: string) =>
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`,
+        'DELETE'
+      ),
     transitionTenantStatus: (tenantId: string, status: TenantLifecycleStatus, reason: string) =>
       request<{ ok: boolean }>(
         `/platform/tenants/${encodeURIComponent(tenantId)}/status`,

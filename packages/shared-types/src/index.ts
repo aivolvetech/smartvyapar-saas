@@ -163,14 +163,40 @@ export interface TenantUserDto {
   role_id: string | null;
 }
 
+export interface EmailDeliveryResultDto {
+  status: 'SENT' | 'FAILED' | 'NOT_CONFIGURED';
+  provider: 'none' | 'resend' | 'smtp';
+  messageId?: string;
+  error?: string;
+}
+
+export interface InvitationPreviewDto {
+  valid: boolean;
+  status: string;
+  reason?: string | null;
+  companyName?: string | null;
+  tenantName?: string | null;
+  email?: string | null;
+  recipientName?: string | null;
+  role?: TenantRole | null;
+  expiresAt?: string | null;
+  accountExists: boolean;
+}
+
 export interface InvitationDto {
   id: string;
   tenant_id: string;
   email: string;
+  recipient_name?: string | null;
   role: TenantRole;
   status: string;
   expires_at: string;
   created_at: string;
+  email_delivery_status?: 'PENDING' | 'SENT' | 'FAILED' | 'NOT_CONFIGURED';
+  email_sent_at?: string | null;
+  email_error?: string | null;
+  resend_count?: number;
+  last_resent_at?: string | null;
 }
 
 export interface ProfileDto {
@@ -298,6 +324,7 @@ export interface OnboardingRequestDto {
   initialOrgCode: string;
   initialOrgName: string;
   initialOrgLegalName: string;
+  adminName?: string;
   adminEmail: string;
 }
 

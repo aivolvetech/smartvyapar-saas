@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
-import type { FeatureCatalogDto, SubscriptionPlanDto } from '@sv/shared-types';
+import type { EmailDeliveryResultDto, FeatureCatalogDto, SubscriptionPlanDto } from '@sv/shared-types';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
 export interface OnboardingSuccessDetails {
   message: string;
   tenantId: string;
+  invitationId?: string;
   invitationToken: string;
   adminEmail: string;
+  emailDelivery?: EmailDeliveryResultDto;
 }
 
 export interface OnboardingWizardProps {
@@ -52,6 +54,7 @@ export function OnboardingWizard({
   const [orgCode, setOrgCode] = useState('HQ_ORG');
   const [orgName, setOrgName] = useState('');
   const [orgLegalName, setOrgLegalName] = useState('');
+  const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export function OnboardingWizard({
     setBusy(true);
     setError('');
     const resolvedAdminEmail = (adminEmail || contactEmail).trim();
+    const resolvedAdminName = (adminName || contactPerson).trim();
     try {
       const idempotencyKey = `onboard-${tenantCode}-${Date.now()}`;
       const res = await api.onboardTenant({
@@ -116,13 +120,16 @@ export function OnboardingWizard({
         initialOrgCode: orgCode.trim().toUpperCase(),
         initialOrgName: (orgName || companyName).trim(),
         initialOrgLegalName: (orgLegalName || companyName).trim(),
+        adminName: resolvedAdminName,
         adminEmail: resolvedAdminEmail
       });
       onComplete({
         message: `Tenant "${tenantName}" provisioned cleanly (ID: ${res.tenantId}).`,
         tenantId: res.tenantId,
+        invitationId: res.invitationId,
         invitationToken: res.invitationToken,
-        adminEmail: resolvedAdminEmail
+        adminEmail: resolvedAdminEmail,
+        emailDelivery: res.emailDelivery
       });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Provisioning failed.');
@@ -205,7 +212,23 @@ export function OnboardingWizard({
 
       {step === 5 && (
         <div className="form-grid">
-          <label>Primary Tenant Administrator Email<input type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder={contactEmail} /></label>
+          <label>
+            Primary Tenant Administrator Name
+            <input
+              value={adminName}
+              onChange={(e) => setAdminName(e.target.value)}
+              placeholder={contactPerson}
+            />
+          </label>
+          <label>
+            Primary Tenant Administrator Email
+            <input
+              type="email"
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder={contactEmail}
+            />
+          </label>
         </div>
       )}
 
@@ -215,7 +238,7 @@ export function OnboardingWizard({
           <p><strong>Seats:</strong> {seats} · <strong>Expires:</strong> {expiresAt}</p>
           <p><strong>Features:</strong> {selectedFeatures.join(', ') || 'None'}</p>
           <p><strong>Initial Org:</strong> {orgCode.toUpperCase()} — {orgName || companyName}</p>
-          <p><strong>Admin Invite:</strong> {adminEmail || contactEmail}</p>
+          <p><strong>Admin Invite:</strong> {adminName || contactPerson} &lt;{adminEmail || contactEmail}&gt;</p>
         </div>
       )}
       </div>

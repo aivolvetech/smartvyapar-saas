@@ -6,6 +6,7 @@ import {
   resolveBranding,
   type AuditLogDto,
   type FeatureCatalogDto,
+  type InvitationDto,
   type LicenseHistoryDto,
   type LicenseStatus,
   type LicenseTypeDto,
@@ -118,6 +119,7 @@ function PlatformAdminApp() {
   const [dashboard, setDashboard] = useState<PlatformDashboardDto | null>(null);
   const [tenants, setTenants] = useState<PlatformTenantSummary[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<PlatformTenantDetailDto | null>(null);
+  const [tenantInvitations, setTenantInvitations] = useState<InvitationDto[]>([]);
   const [tenantQuotas, setTenantQuotas] = useState<TenantQuotaDto[]>([]);
   const [tenantLicHistory, setTenantLicHistory] = useState<LicenseHistoryDto[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -282,14 +284,16 @@ function PlatformAdminApp() {
   }, [session, loadControlPlane]);
 
   async function inspectTenant(tenantId: string) {
-    const [detail, quotas, history] = await Promise.all([
+    const [detail, quotas, history, invs] = await Promise.all([
       api.getPlatformTenantDetail(tenantId),
       api.listPlatformQuotas(tenantId),
-      api.listLicenseHistory(tenantId)
+      api.listLicenseHistory(tenantId),
+      api.listPlatformTenantInvitations(tenantId).catch(() => [])
     ]);
     setSelectedTenant(detail);
     setTenantQuotas(quotas);
     setTenantLicHistory(history);
+    setTenantInvitations(invs);
     if (detail.license_status) setLicStatus(detail.license_status);
     if (detail.seats) setLicSeats(detail.seats);
     if (detail.expires_at) setLicExpiry(detail.expires_at);
@@ -675,10 +679,36 @@ function PlatformAdminApp() {
                 <p style={{ margin: '8px 0 4px', color: 'inherit' }}>
                   <strong>Initial Admin Email:</strong> {onboardingResult.adminEmail}
                 </p>
-                <p style={{ margin: '4px 0', color: 'inherit', wordBreak: 'break-all' }}>
-                  <strong>Client Admin Invitation Token (share securely once):</strong>{' '}
-                  <code>{onboardingResult.invitationToken}</code>
+                <p style={{ margin: '4px 0', color: 'inherit' }}>
+                  <strong>Invitation Email Delivery:</strong>{' '}
+                  {onboardingResult.emailDelivery?.status === 'SENT'
+                    ? `Sent via ${onboardingResult.emailDelivery.provider}`
+                    : onboardingResult.emailDelivery?.status === 'FAILED'
+                      ? `Failed (${onboardingResult.emailDelivery.error ?? 'delivery error'})`
+                      : `Not configured (${onboardingResult.emailDelivery?.error ?? 'configure EMAIL_PROVIDER'})`}
                 </p>
+                {onboardingResult.invitationId && (
+                  <div className="actions" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          const resent = await api.resendPlatformTenantInvitation(
+                            onboardingResult.tenantId,
+                            onboardingResult.invitationId!
+                          );
+                          setOnboardingResult({
+                            ...onboardingResult,
+                            emailDelivery: resent.emailDelivery
+                          });
+                        }, 'Invitation email re-sent (previous token rotated).')
+                      }
+                    >
+                      Resend Invitation Email
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -913,6 +943,68 @@ function PlatformAdminApp() {
                         </span>
                       ))}
                     </div>
+
+                    <h3>Tenant Invitations ({tenantInvitations.length})</h3>
+                    {tenantInvitations.length === 0 ? (
+                      <p>No invitations recorded.</p>
+                    ) : (
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th>Email Delivery</th>
+                            <th>Expires</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tenantInvitations.map((inv) => (
+                            <tr key={inv.id}>
+                              <td>{inv.email}</td>
+                              <td>{inv.role}</td>
+                              <td>{inv.status}</td>
+                              <td>
+                                {inv.email_delivery_status ?? 'PENDING'}
+                                {inv.email_error ? ` (${inv.email_error})` : ''}
+                              </td>
+                              <td>{inv.expires_at}</td>
+                              <td className="actions">
+                                {(inv.status === 'PENDING' || inv.status === 'EXPIRED') && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(async () => {
+                                        await api.resendPlatformTenantInvitation(selectedTenant.id, inv.id);
+                                        await inspectTenant(selectedTenant.id);
+                                      }, `Resent invitation to ${inv.email}.`)
+                                    }
+                                  >
+                                    Resend
+                                  </button>
+                                )}
+                                {inv.status === 'PENDING' && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(async () => {
+                                        await api.revokePlatformTenantInvitation(selectedTenant.id, inv.id);
+                                        await inspectTenant(selectedTenant.id);
+                                      }, `Revoked invitation for ${inv.email}.`)
+                                    }
+                                  >
+                                    Revoke
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
 
                     <h3>Quota Usage ({tenantQuotas.length})</h3>
                     <table>

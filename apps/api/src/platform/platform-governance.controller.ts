@@ -4,8 +4,11 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   Inject,
+  NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
@@ -15,6 +18,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { isValidTenantTransition } from '@sv/authorization';
 import type {
   FeatureCatalogDto,
+  InvitationDto,
   PlatformOperatorDto,
   SubscriptionPlanDto,
   TenantLifecycleStatus
@@ -24,6 +28,7 @@ import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
+import { EmailService, type EmailDeliveryResult } from '../notifications/email.service.js';
 import { verifyPlatformOperator } from './platform-guard.helper.js';
 
 const onboardSchema = z
@@ -46,6 +51,7 @@ const onboardSchema = z
     initialOrgCode: z.string().regex(/^[A-Z0-9_-]{2,32}$/),
     initialOrgName: z.string().trim().min(1).max(160),
     initialOrgLegalName: z.string().trim().min(1).max(200),
+    adminName: z.string().trim().min(1).max(120).optional(),
     adminEmail: z.email().max(320)
   })
   .strict();
@@ -106,7 +112,8 @@ const updateOperatorSchema = z
 export class PlatformGovernanceController {
   constructor(
     @Inject(AuthService) private readonly authService: AuthService,
-    @Inject(DatabaseService) private readonly databaseService: DatabaseService
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(EmailService) private readonly emailService?: EmailService
   ) {}
 
   @Post('tenants/onboard')
@@ -114,8 +121,9 @@ export class PlatformGovernanceController {
   async onboardTenant(@Req() req: Request, @Body() body: unknown) {
     const identity = await this.authService.verifyRequest(req);
     const data = validateInput(onboardSchema, body);
+    const resolvedAdminName = (data.adminName ?? data.contactPerson).trim();
 
-    return this.databaseService.withPlatform(async (client) => {
+    const provisioned = await this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
 
       const existingJob = (
@@ -129,7 +137,9 @@ export class PlatformGovernanceController {
         return {
           tenantId: existingJob.tenant_id,
           organizationId: existingJob.tenant_id,
+          invitationId: undefined as string | undefined,
           invitationToken: '[REDACTED_REPLAY]',
+          expiresAt: undefined as string | undefined,
           replayed: true
         };
       }
@@ -264,12 +274,12 @@ export class PlatformGovernanceController {
       const rawToken = randomBytes(32).toString('base64url');
       const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex');
       const inv = (
-        await client.query<{ id: string }>(
+        await client.query<{ id: string; expires_at: string }>(
           `INSERT INTO sv_auth.user_invitation
-             (tenant_id, email, role, token_hash, status, invited_by, expires_at)
-           VALUES ($1, lower($2), 'OWNER', $3, 'PENDING', $4, now() + interval '72 hours')
-           RETURNING id`,
-          [tenant.id, data.adminEmail, tokenHash, identity.id]
+             (tenant_id, email, recipient_name, role, token_hash, status, invited_by, expires_at)
+           VALUES ($1, lower($2), $3, 'OWNER', $4, 'PENDING', $5, now() + interval '72 hours')
+           RETURNING id, expires_at`,
+          [tenant.id, data.adminEmail, resolvedAdminName, tokenHash, identity.id]
         )
       ).rows[0]!;
 
@@ -288,9 +298,210 @@ export class PlatformGovernanceController {
       return {
         tenantId: tenant.id,
         organizationId: orgRes.org_id,
+        invitationId: inv.id,
         invitationToken: rawToken,
+        expiresAt: inv.expires_at,
         replayed: false
       };
+    });
+
+    if (provisioned.replayed || !provisioned.invitationId || !provisioned.expiresAt) {
+      return {
+        tenantId: provisioned.tenantId,
+        organizationId: provisioned.organizationId,
+        invitationToken: provisioned.invitationToken,
+        replayed: provisioned.replayed
+      };
+    }
+
+    const emailDelivery: EmailDeliveryResult = this.emailService
+      ? await this.emailService.sendInvitationEmail({
+          toEmail: data.adminEmail.toLowerCase(),
+          recipientName: resolvedAdminName,
+          companyName: data.companyName,
+          role: 'OWNER',
+          activationToken: provisioned.invitationToken,
+          expiresAt: provisioned.expiresAt
+        })
+      : {
+          status: 'NOT_CONFIGURED',
+          provider: 'none',
+          error: 'Email service unavailable.'
+        };
+
+    await this.databaseService.withPlatform(async (client) => {
+      await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET email_delivery_status = $2,
+             email_sent_at = CASE WHEN $2 = 'SENT' THEN now() ELSE email_sent_at END,
+             email_error = $3
+         WHERE id = $1`,
+        [provisioned.invitationId, emailDelivery.status, emailDelivery.error ?? null]
+      );
+    });
+
+    return {
+      tenantId: provisioned.tenantId,
+      organizationId: provisioned.organizationId,
+      invitationId: provisioned.invitationId,
+      invitationToken: provisioned.invitationToken,
+      replayed: false,
+      emailDelivery
+    };
+  }
+
+  @Get('tenants/:id/invitations')
+  @ApiOperation({ summary: 'List tenant invitations for Platform Admin visibility and delivery tracking' })
+  async listTenantInvitations(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<InvitationDto[]> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, [
+        'SUPER_ADMIN',
+        'PLATFORM_ADMIN',
+        'SUPPORT_ADMIN',
+        'SECURITY_AUDITOR'
+      ]);
+      const res = await client.query<InvitationDto>(
+        `SELECT id, tenant_id, email, recipient_name, role, status, expires_at, created_at,
+                email_delivery_status, email_sent_at, email_error, resend_count, last_resent_at
+         FROM sv_auth.user_invitation
+         WHERE tenant_id = $1
+         ORDER BY created_at DESC
+         LIMIT 100`,
+        [tenantId]
+      );
+      return res.rows;
+    });
+  }
+
+  @Post('tenants/:id/invitations/:invitationId/resend')
+  @ApiOperation({ summary: 'Rotate token and resend a pending tenant invitation email' })
+  async resendTenantInvitation(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('invitationId') rawInvId: string
+  ): Promise<{ id: string; expiresAt: string; emailDelivery: EmailDeliveryResult }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const invitationId = validateInput(uuidSchema, rawInvId);
+
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex');
+
+    const updated = await this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+
+      const tenant = (
+        await client.query<{ company_name: string; status: string }>(
+          `SELECT company_name, status FROM sv_control.tenant WHERE id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (!tenant || !['ACTIVE', 'TRIAL'].includes(tenant.status)) {
+        throw new BadRequestException('Tenant must be ACTIVE or TRIAL to resend an invitation');
+      }
+
+      const row = (
+        await client.query<{
+          id: string;
+          email: string;
+          recipient_name: string | null;
+          role: string;
+          expires_at: string;
+        }>(
+          `UPDATE sv_auth.user_invitation
+           SET token_hash = $3,
+               status = 'PENDING',
+               expires_at = now() + interval '72 hours',
+               resend_count = resend_count + 1,
+               last_resent_at = now(),
+               email_delivery_status = 'PENDING',
+               email_error = NULL
+           WHERE tenant_id = $1 AND id = $2 AND status IN ('PENDING', 'EXPIRED')
+           RETURNING id, email, recipient_name, role, expires_at`,
+          [tenantId, invitationId, tokenHash]
+        )
+      ).rows[0];
+
+      if (!row) {
+        throw new NotFoundException('Pending or expired invitation not found for this tenant');
+      }
+
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'INVITATION_RESENT', 'user_invitation', $3, $4)`,
+        [tenantId, identity.id, row.id, JSON.stringify({ email: row.email, role: row.role })]
+      );
+
+      return { ...row, companyName: tenant.company_name };
+    });
+
+    const emailDelivery: EmailDeliveryResult = this.emailService
+      ? await this.emailService.sendInvitationEmail({
+          toEmail: updated.email,
+          recipientName: updated.recipient_name,
+          companyName: updated.companyName,
+          role: updated.role,
+          activationToken: rawToken,
+          expiresAt: updated.expires_at
+        })
+      : {
+          status: 'NOT_CONFIGURED',
+          provider: 'none',
+          error: 'Email service unavailable.'
+        };
+
+    await this.databaseService.withPlatform(async (client) => {
+      await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET email_delivery_status = $2,
+             email_sent_at = CASE WHEN $2 = 'SENT' THEN now() ELSE email_sent_at END,
+             email_error = $3
+         WHERE id = $1`,
+        [updated.id, emailDelivery.status, emailDelivery.error ?? null]
+      );
+    });
+
+    return {
+      id: updated.id,
+      expiresAt: updated.expires_at,
+      emailDelivery
+    };
+  }
+
+  @Delete('tenants/:id/invitations/:invitationId')
+  @ApiOperation({ summary: 'Revoke a pending tenant invitation from Platform Admin' })
+  async revokeTenantInvitation(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('invitationId') rawInvId: string
+  ): Promise<{ ok: boolean }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const invitationId = validateInput(uuidSchema, rawInvId);
+
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+      const res = await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET status = 'REVOKED'
+         WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING'`,
+        [tenantId, invitationId]
+      );
+      if (!res.rowCount) {
+        throw new NotFoundException('Pending invitation not found');
+      }
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'INVITATION_REVOKED', 'user_invitation', $3, $4)`,
+        [tenantId, identity.id, invitationId, JSON.stringify({ scope: 'platform' })]
+      );
+      return { ok: true };
     });
   }
 
