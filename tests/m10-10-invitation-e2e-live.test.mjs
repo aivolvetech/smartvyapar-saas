@@ -312,10 +312,10 @@ test('M10.10 E2E live: Platform onboard -> SMTP email -> preview -> resend -> ac
     assert.equal(accept1.json.role, 'OWNER');
 
     // Pre-MFA: admin endpoint must deny with 403
-    const preMfaUsers = await jsonReq(baseUrl, `/v1/tenants/${onboard1.json.tenantId}/users`, {
+    const preMfaInvitations = await jsonReq(baseUrl, `/v1/tenants/${onboard1.json.tenantId}/invitations`, {
       cookie: ownerCookie
     });
-    assert.equal(preMfaUsers.status, 403);
+    assert.equal(preMfaInvitations.status, 403);
 
     // Enroll & verify TOTP MFA
     const ownerEnable = await jsonReq(baseUrl, '/api/auth/two-factor/enable', {
@@ -338,11 +338,11 @@ test('M10.10 E2E live: Platform onboard -> SMTP email -> preview -> resend -> ac
     const ownerVerifyCookie = ownerVerify.headers.get('set-cookie');
     if (ownerVerifyCookie) ownerCookie = ownerVerifyCookie.split(';')[0];
 
-    // Post-MFA: admin users endpoint succeeds
-    const postMfaUsers = await jsonReq(baseUrl, `/v1/tenants/${onboard1.json.tenantId}/users`, {
+    // Post-MFA: admin invitations endpoint succeeds
+    const postMfaInvitations = await jsonReq(baseUrl, `/v1/tenants/${onboard1.json.tenantId}/invitations`, {
       cookie: ownerCookie
     });
-    assert.equal(postMfaUsers.status, 200);
+    assert.equal(postMfaInvitations.status, 200);
 
     // Consumed token preview returns ACCEPTED / valid=false
     const usedPreview = await jsonReq(
