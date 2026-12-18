@@ -66,7 +66,7 @@ if (!tenantDbUrl || !adminDbUrl) {
       [tenantId, `m109-${tenantId.slice(0, 8)}`, otherTenantId, `m109-other-${otherTenantId.slice(0, 8)}`]
     );
     await adminPool.query(
-      `INSERT INTO sv_data.organization(id, tenant_id, code, name, legal_name, active) VALUES ($1, $2, 'ORG1', 'Main Org', 'M10.9 Agro Pvt Ltd', true)`,
+      `INSERT INTO sv_data.organization(id, tenant_id, code, name, legal_name, tax_id, active) VALUES ($1, $2, 'ORG1', 'Main Org', 'M10.9 Agro Pvt Ltd', '08AABCU9603R1ZM', true)`,
       [orgId, tenantId]
     );
     await adminPool.query(
@@ -141,8 +141,8 @@ if (!tenantDbUrl || !adminDbUrl) {
 
         // 3. Dry-run VALIDATE product CSV must not persist rows
         const prodCsv = [
-          'product_code,name,base_uom_code,tax_rate_code,purchase_price,selling_price,mrp',
-          'PRD-A1,Wheat Flour 10kg,PCS,GST_5,300.00,350.00,380.00'
+          'product_code,name,hsn_sac_code,base_uom_code,tax_rate_code,purchase_price,selling_price,mrp',
+          'PRD-A1,Wheat Flour 10kg,10063020,PCS,GST_5,300.00,350.00,380.00'
         ].join('\n');
         const dryProd = await readinessSvc.importMasterDataCsv(client, ctx, {
           entity: 'PRODUCT',
