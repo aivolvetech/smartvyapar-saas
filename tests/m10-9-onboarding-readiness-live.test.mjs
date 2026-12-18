@@ -87,10 +87,11 @@ if (!tenantDbUrl || !adminDbUrl) {
     );
     await adminPool.query(
       `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
-       VALUES ($1, 'sales_invoicing', true), ($1, 'inventory', true), ($1, 'accounting_core', true), ($1, 'product_catalog', true), ($1, 'customer_management', true), ($1, 'supplier_management', true)
+       SELECT $1, code, true FROM sv_control.feature_catalog
        ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
       [tenantId]
     );
+    const featureRows = await adminPool.query(`SELECT code FROM sv_control.feature_catalog`);
     await adminPool.query(
       `INSERT INTO sv_data.company_profile(tenant_id, legal_name) VALUES ($1, 'M10.9 Agro Pvt Ltd')`,
       [tenantId]
@@ -112,15 +113,7 @@ if (!tenantDbUrl || !adminDbUrl) {
       licenseTypeId: randomUUID(),
       licenseTypeCode: 'FULL_BUSINESS_USER',
       isReadOnly: false,
-      allowedModules: [
-        'product_catalog',
-        'customer_management',
-        'supplier_management',
-        'inventory',
-        'accounting',
-        'accounting_core',
-        'sales_invoicing'
-      ],
+      allowedModules: featureRows.rows.map((r) => r.code),
       allowedOrganizations: [orgId],
       allowedBranches: [branchId],
       allowedWarehouses: [warehouseId]
@@ -349,7 +342,7 @@ if (!tenantDbUrl || !adminDbUrl) {
         const createdInvoice = await salesDocs.insert(client, ctx, 'INVOICE', salePayload, preparedSale);
         await salesPosting.post(client, ctx, createdInvoice.id, {
           version: createdInvoice.version,
-          idempotencyKey: `inv-post-${tenantId}`
+          payments: []
         });
 
         // Verify inventory balance reduced from 25 -> 20 and reconciles with stock_ledger
@@ -362,8 +355,8 @@ if (!tenantDbUrl || !adminDbUrl) {
         // Process pending financial events and verify balanced Trial Balance
         await eventProcessor.processPending(client, ctx, 50, createdInvoice.id);
         const tb = await accounting.trialBalance(client, ctx, boot1.results.accounting.bookId);
-        const totalDebit = tb.rows.reduce((s, r) => s + Number(r.debit ?? 0), 0);
-        const totalCredit = tb.rows.reduce((s, r) => s + Number(r.credit ?? 0), 0);
+        const totalDebit = tb.reduce((s, r) => s + Number(r.debit ?? 0), 0);
+        const totalCredit = tb.reduce((s, r) => s + Number(r.credit ?? 0), 0);
         assert.ok(totalDebit > 0, 'Expected non-zero trial balance debits after sales posting');
         assert.equal(totalDebit.toFixed(4), totalCredit.toFixed(4));
       });
