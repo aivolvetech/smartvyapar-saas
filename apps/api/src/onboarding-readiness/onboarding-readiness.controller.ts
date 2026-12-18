@@ -63,7 +63,7 @@ export class OnboardingReadinessController {
         category: 'CORE_ADMIN',
         admin: true,
         write: false,
-        requiredPermission: 'admin.org',
+        requiredPermission: 'admin.organization',
         targetOrganizationId: organizationId,
         declaredChannel: extractDeclaredChannel(req)
       });
@@ -86,7 +86,7 @@ export class OnboardingReadinessController {
         category: 'CORE_ADMIN',
         admin: true,
         write: true,
-        requiredPermission: 'admin.org',
+        requiredPermission: 'admin.organization',
         targetOrganizationId: data.organizationId,
         declaredChannel: extractDeclaredChannel(req)
       });
@@ -205,7 +205,7 @@ export class OnboardingReadinessController {
         moduleCode: 'inventory',
         requireModuleImplemented: true,
         requiredPermission:
-          data.mode === 'COMMIT' ? 'inventory.transactions.post' : 'inventory.transactions.create',
+          data.mode === 'COMMIT' ? 'inventory.opening.post' : 'inventory.transaction.create',
         write: data.mode === 'COMMIT',
         admin: false,
         targetOrganizationId: data.organizationId ?? null,

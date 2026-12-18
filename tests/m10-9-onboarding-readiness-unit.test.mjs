@@ -66,9 +66,98 @@ test('M10.9 unit: controller enforces verifyTenantContext and service never muta
   assert.match(ctrlSrc, /requireModuleImplemented:\s*true/);
   assert.match(ctrlSrc, /targetOrganizationId:/);
   assert.match(ctrlSrc, /targetWarehouseId:\s*data\.warehouseId/);
+  assert.match(ctrlSrc, /requiredPermission:\s*'admin\.organization'/);
+  assert.match(ctrlSrc, /'inventory\.opening\.post'/);
+  assert.match(ctrlSrc, /'inventory\.transaction\.create'/);
+  assert.doesNotMatch(ctrlSrc, /'admin\.org'/);
+  assert.doesNotMatch(ctrlSrc, /'inventory\.transactions\.(create|post)'/);
 
   assert.match(svcSrc, /executeIdempotent\(/);
   assert.match(svcSrc, /this\.inventoryTx\.createTransaction\(/);
   assert.doesNotMatch(svcSrc, /INSERT\s+INTO\s+sv_data\.inventory_balance/i);
   assert.doesNotMatch(svcSrc, /UPDATE\s+sv_data\.inventory_balance/i);
+});
+
+const { evaluateEntitlementAccess } = await import('@sv/authorization');
+
+test('M10.9 unit: authorization-denial regression for admin.organization, inventory.opening.post, and module entitlement', () => {
+  const TENANT_A = '20000000-0000-4000-8000-000000000001';
+  const USER_1 = '10000000-0000-4000-8000-000000000001';
+  const baseInput = {
+    identity: {
+      id: USER_1,
+      email: 'operator@example.com',
+      emailVerified: true,
+      status: 'ACTIVE',
+      mfaLevel: 'aal2'
+    },
+    userActive: true,
+    membership: { tenantId: TENANT_A, userId: USER_1, active: true },
+    tenantActive: true,
+    license: { tenantId: TENANT_A, status: 'ACTIVE', expiresAt: '2030-01-01T00:00:00Z' },
+    feature: { tenantId: TENANT_A, enabled: true },
+    subscription: { tenantId: TENANT_A, status: 'ACTIVE', endsAt: '2030-01-01T00:00:00Z' },
+    userLicense: {
+      tenantId: TENANT_A,
+      userId: USER_1,
+      active: true,
+      expiresAt: '2030-01-01T00:00:00Z',
+      allowedModules: ['inventory']
+    },
+    licenseType: {
+      id: '40000000-0000-4000-8000-000000000099',
+      code: 'inventory_user',
+      active: true,
+      allowedModules: ['inventory'],
+      maxPermissions: 20,
+      userCapacity: 100,
+      apiAccess: true,
+      desktopAccess: true,
+      mobileAccess: true,
+      isReadOnly: false
+    },
+    moduleCode: 'inventory',
+    moduleImplemented: true,
+    targetTenantId: TENANT_A,
+    profilePermissions: ['inventory.read'],
+    permissionSetGrants: [],
+    now: Date.parse('2026-12-18T00:00:00Z')
+  };
+
+  // Operator without admin.organization is denied readiness/bootstrap
+  const denyAdmin = evaluateEntitlementAccess({
+    ...baseInput,
+    moduleCode: undefined,
+    feature: undefined,
+    requiredPermission: 'admin.organization',
+    write: false
+  });
+  assert.notEqual(denyAdmin, 'ALLOW');
+
+  // Operator without inventory.opening.post is denied bulk opening stock COMMIT
+  const denyOpening = evaluateEntitlementAccess({
+    ...baseInput,
+    requiredPermission: 'inventory.opening.post',
+    write: true
+  });
+  assert.notEqual(denyOpening, 'ALLOW');
+
+  // Read-only license is denied opening stock COMMIT even with permission
+  const denyReadOnly = evaluateEntitlementAccess({
+    ...baseInput,
+    licenseType: { ...baseInput.licenseType, isReadOnly: true },
+    profilePermissions: ['inventory.opening.post'],
+    requiredPermission: 'inventory.opening.post',
+    write: true
+  });
+  assert.notEqual(denyReadOnly, 'ALLOW');
+
+  // Operator with inventory.opening.post, active license, and inventory module is allowed
+  const allowOpening = evaluateEntitlementAccess({
+    ...baseInput,
+    profilePermissions: ['inventory.opening.post'],
+    requiredPermission: 'inventory.opening.post',
+    write: true
+  });
+  assert.equal(allowOpening, 'ALLOW');
 });
