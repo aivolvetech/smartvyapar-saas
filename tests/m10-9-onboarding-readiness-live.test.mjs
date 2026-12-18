@@ -10,15 +10,21 @@ if (!tenantDbUrl || !adminDbUrl) {
   test('M10.9 live tests skipped without DB env', { skip: 'TENANT_DATABASE_URL and ADMIN_DATABASE_URL required' }, () => {});
 } else {
   const { AccountingService } = await import('../apps/api/dist/accounting/accounting.service.js');
+  const { FinancialEventProcessorService } = await import('../apps/api/dist/accounting/financial-event-processor.service.js');
   const { ApprovalService } = await import('../apps/api/dist/automation/approval.service.js');
   const { AutomationEngineService } = await import('../apps/api/dist/automation/automation-engine.service.js');
   const { DynamicRecordsService } = await import('../apps/api/dist/customization/dynamic-records.service.js');
   const { InventoryLocationService } = await import('../apps/api/dist/inventory/inventory-location.service.js');
+  const { InventoryOperationsService } = await import('../apps/api/dist/inventory/inventory-operations.service.js');
   const { InventoryTransactionService } = await import('../apps/api/dist/inventory/inventory-transaction.service.js');
   const { MasterDataCatalogService } = await import('../apps/api/dist/master-data/master-data-catalog.service.js');
   const { MasterDataPartyService } = await import('../apps/api/dist/master-data/master-data-party.service.js');
+  const { PricingService } = await import('../apps/api/dist/master-data/pricing.service.js');
   const { StandardObjectAdapterService } = await import('../apps/api/dist/master-data/standard-object-adapter.service.js');
   const { OnboardingReadinessService } = await import('../apps/api/dist/onboarding-readiness/onboarding-readiness.service.js');
+  const { PurchaseOrderService } = await import('../apps/api/dist/purchase/purchase-order.service.js');
+  const { SalesDocumentService } = await import('../apps/api/dist/sales/sales-document.service.js');
+  const { SalesPostingService } = await import('../apps/api/dist/sales/sales-posting.service.js');
 
   const adminPool = createDatabasePool({ connectionString: adminDbUrl, max: 4 });
   const tenantPool = createDatabasePool({ connectionString: tenantDbUrl, max: 4 });
@@ -29,9 +35,15 @@ if (!tenantDbUrl || !adminDbUrl) {
   const adapter = new StandardObjectAdapterService(records, automation);
   const catalog = new MasterDataCatalogService(adapter);
   const party = new MasterDataPartyService(adapter);
+  const pricing = new PricingService(adapter);
   const accounting = new AccountingService();
+  const eventProcessor = new FinancialEventProcessorService(accounting);
   const invLoc = new InventoryLocationService(adapter);
   const invTx = new InventoryTransactionService(adapter, invLoc);
+  const invOps = new InventoryOperationsService(adapter, invLoc, invTx);
+  const purchaseOrders = new PurchaseOrderService(invLoc, catalog, adapter, approvals);
+  const salesDocs = new SalesDocumentService(purchaseOrders, adapter, pricing, catalog);
+  const salesPosting = new SalesPostingService(salesDocs, invTx, invOps, approvals);
   const readinessSvc = new OnboardingReadinessService(catalog, party, adapter, accounting, invTx);
 
   test('M10.9 live: readiness evaluator, operational bootstrap, CSV dry-run/commit, opening stock, and ledger reconciliation', async () => {
@@ -74,6 +86,12 @@ if (!tenantDbUrl || !adminDbUrl) {
       [tenantId, userId]
     );
     await adminPool.query(
+      `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
+       VALUES ($1, 'sales_invoicing', true), ($1, 'inventory', true), ($1, 'accounting_core', true), ($1, 'product_catalog', true), ($1, 'customer_management', true), ($1, 'supplier_management', true)
+       ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
+      [tenantId]
+    );
+    await adminPool.query(
       `INSERT INTO sv_data.company_profile(tenant_id, legal_name) VALUES ($1, 'M10.9 Agro Pvt Ltd')`,
       [tenantId]
     );
@@ -94,7 +112,15 @@ if (!tenantDbUrl || !adminDbUrl) {
       licenseTypeId: randomUUID(),
       licenseTypeCode: 'FULL_BUSINESS_USER',
       isReadOnly: false,
-      allowedModules: ['product_catalog', 'customer_management', 'supplier_management', 'inventory', 'accounting'],
+      allowedModules: [
+        'product_catalog',
+        'customer_management',
+        'supplier_management',
+        'inventory',
+        'accounting',
+        'accounting_core',
+        'sales_invoicing'
+      ],
       allowedOrganizations: [orgId],
       allowedBranches: [branchId],
       allowedWarehouses: [warehouseId]
@@ -260,6 +286,94 @@ if (!tenantDbUrl || !adminDbUrl) {
         const after = await readinessSvc.evaluateReadiness(client, ctx, orgId);
         assert.equal(after.overallReady, true);
         assert.equal(after.completionPercent, 100);
+
+        // 7. Security: out-of-scope org/warehouse and idempotency key mismatch must fail closed
+        const foreignId = randomUUID();
+        await assert.rejects(
+          () => readinessSvc.evaluateReadiness(client, ctx, foreignId),
+          /outside your authorized scope/
+        );
+        await assert.rejects(
+          () =>
+            readinessSvc.bootstrapOperationalDefaults(client, ctx, {
+              organizationId: foreignId
+            }),
+          /outside your authorized scope/
+        );
+        await assert.rejects(
+          () =>
+            readinessSvc.importOpeningStockCsv(client, ctx, {
+              mode: 'VALIDATE',
+              csvText: openCsv,
+              warehouseId: foreignId,
+              effectiveDate: '2026-04-01'
+            }),
+          /outside your authorized scope/
+        );
+        await assert.rejects(
+          () =>
+            readinessSvc.importMasterDataCsv(client, ctx, {
+              entity: 'PRODUCT',
+              mode: 'COMMIT',
+              csvText: prodCsv + '\nPRD-A2,Other,PCS,GST_5,10,12,15',
+              idempotencyKey: `prod-${tenantId}`
+            }),
+          /Idempotency key reused with different request payload/
+        );
+
+        // 8. Full E2E business workflow: Sales Invoice -> Inventory Issue -> Accounting Verification
+        const prodId = commitProd.createdIds[0];
+        const custRow = await client.query(`SELECT id FROM sv_data.customer WHERE tenant_id = $1 LIMIT 1`, [tenantId]);
+        const uomRow = await client.query(
+          `SELECT id FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND code = 'PCS' LIMIT 1`,
+          [tenantId]
+        );
+        const salePayload = {
+          organizationId: orgId,
+          branchId,
+          warehouseId,
+          customerId: custRow.rows[0].id,
+          documentDate: '2026-04-02',
+          placeOfSupply: '08',
+          source: 'MANUAL',
+          lines: [
+            {
+              productId: prodId,
+              uomId: uomRow.rows[0].id,
+              quantity: '5',
+              unitPrice: '350.00'
+            }
+          ]
+        };
+        const preparedSale = await salesDocs.prepare(client, ctx, salePayload, 'INVOICE');
+        const createdInvoice = await salesDocs.insert(client, ctx, 'INVOICE', salePayload, preparedSale);
+        await salesPosting.post(client, ctx, createdInvoice.id, {
+          version: createdInvoice.version,
+          idempotencyKey: `inv-post-${tenantId}`
+        });
+
+        // Verify inventory balance reduced from 25 -> 20 and reconciles with stock_ledger
+        const balAfterSale = await client.query(
+          `SELECT on_hand_qty::numeric::float8 AS qty FROM sv_data.inventory_balance WHERE tenant_id = $1 AND product_id = $2`,
+          [tenantId, prodId]
+        );
+        assert.equal(balAfterSale.rows[0].qty, 20);
+
+        // Process pending financial events and verify balanced Trial Balance
+        await eventProcessor.processPending(client, ctx, 50, createdInvoice.id);
+        const tb = await accounting.trialBalance(client, ctx, boot1.results.accounting.bookId);
+        const totalDebit = tb.rows.reduce((s, r) => s + Number(r.debit ?? 0), 0);
+        const totalCredit = tb.rows.reduce((s, r) => s + Number(r.credit ?? 0), 0);
+        assert.ok(totalDebit > 0, 'Expected non-zero trial balance debits after sales posting');
+        assert.equal(totalDebit.toFixed(4), totalCredit.toFixed(4));
+      });
+
+      // 9. Cross-tenant RLS isolation check
+      await withTenantScope(tenantPool, userId, otherTenantId, async (otherClient) => {
+        const leakedProducts = await otherClient.query(`SELECT id FROM sv_data.product`);
+        assert.equal(leakedProducts.rows.length, 0);
+        const leakedBalances = await otherClient.query(`SELECT id FROM sv_data.inventory_balance`);
+        assert.equal(leakedBalances.rows.length, 0);
       });
     } finally {
       await adminPool.end();

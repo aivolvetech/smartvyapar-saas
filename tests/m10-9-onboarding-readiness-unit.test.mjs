@@ -61,6 +61,12 @@ test('M10.9 unit: controller enforces verifyTenantContext and service never muta
   assert.equal(routeCount, 5);
   assert.equal(guardCount, 5);
 
+  assert.match(ctrlSrc, /category:\s*'CORE_ADMIN'/);
+  assert.match(ctrlSrc, /category:\s*'COMMERCIAL_MODULE'/);
+  assert.match(ctrlSrc, /requireModuleImplemented:\s*true/);
+  assert.match(ctrlSrc, /targetOrganizationId:/);
+  assert.match(ctrlSrc, /targetWarehouseId:\s*data\.warehouseId/);
+
   assert.match(svcSrc, /executeIdempotent\(/);
   assert.match(svcSrc, /this\.inventoryTx\.createTransaction\(/);
   assert.doesNotMatch(svcSrc, /INSERT\s+INTO\s+sv_data\.inventory_balance/i);
