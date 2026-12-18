@@ -16,11 +16,13 @@ import { SecurityCenterPanel } from './SecurityCenterPanel.js';
 import { UsersManagementPanel } from './UsersManagementPanel.js';
 import { ApplicationManagerPanel } from '../workspace/ApplicationManagerPanel.js';
 import { BrandingPersonalizationPanel } from '../workspace/BrandingPersonalizationPanel.js';
+import { OnboardingReadinessPanel } from './OnboardingReadinessPanel.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
 export type SetupSectionId =
   | 'home'
+  | 'onboarding'
   | 'users'
   | 'roles'
   | 'profiles'
@@ -59,6 +61,13 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     title: 'Setup Home',
     summary: 'Quick Find, recently visited tools, and client administration overview.',
     keywords: 'home setup overview search quick find'
+  },
+  {
+    id: 'onboarding',
+    category: 'Overview',
+    title: 'Go-live Readiness',
+    summary: 'Guided business setup, operational bootstrap and validated bulk imports.',
+    keywords: 'onboarding readiness checklist bootstrap csv import opening stock go live'
   },
   {
     id: 'users',
@@ -180,7 +189,8 @@ export function SetupWorkspace({
   onTabsUpdated,
   onAppsUpdated,
   onBrandingUpdated,
-  onPreferencesReset
+  onPreferencesReset,
+  onOpenRoute
 }: {
   tenantId: string;
   api: ApiClient;
@@ -190,6 +200,7 @@ export function SetupWorkspace({
   onAppsUpdated?: () => void;
   onBrandingUpdated?: (branding: TenantBrandingDto) => void;
   onPreferencesReset?: (prefs: WorkspacePreferenceDto) => void;
+  onOpenRoute: (route: string) => void;
 }) {
   const storageKey = `sv_setup_nav_${tenantId}`;
   const [activeSection, setActiveSection] = useState<SetupSectionId>(initialSection ?? 'home');
@@ -356,6 +367,16 @@ export function SetupWorkspace({
                 ))}
             </div>
           </div>
+        )}
+
+        {activeSection === 'onboarding' && (
+          <OnboardingReadinessPanel
+            tenantId={tenantId}
+            api={api}
+            onMessage={onMessage}
+            onOpenSetupSection={(section) => openSection(section)}
+            onOpenRoute={onOpenRoute}
+          />
         )}
 
         {activeSection === 'users' && (
