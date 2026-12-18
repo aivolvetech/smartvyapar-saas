@@ -25,6 +25,7 @@ if (!tenantDbUrl || !adminDbUrl) {
   const { PurchaseOrderService } = await import('../apps/api/dist/purchase/purchase-order.service.js');
   const { SalesDocumentService } = await import('../apps/api/dist/sales/sales-document.service.js');
   const { SalesPostingService } = await import('../apps/api/dist/sales/sales-posting.service.js');
+  const { createSale } = await import('../apps/api/dist/sales/sales.schemas.js');
 
   const adminPool = createDatabasePool({ connectionString: adminDbUrl, max: 4 });
   const tenantPool = createDatabasePool({ connectionString: tenantDbUrl, max: 4 });
@@ -321,7 +322,8 @@ if (!tenantDbUrl || !adminDbUrl) {
           `SELECT id FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND code = 'PCS' LIMIT 1`,
           [tenantId]
         );
-        const salePayload = {
+        const salePayload = createSale.parse({
+          idempotencyKey: `sale-create-${tenantId}`,
           organizationId: orgId,
           branchId,
           warehouseId,
@@ -337,7 +339,7 @@ if (!tenantDbUrl || !adminDbUrl) {
               unitPrice: '350.00'
             }
           ]
-        };
+        });
         const preparedSale = await salesDocs.prepare(client, ctx, salePayload, 'INVOICE');
         const createdInvoice = await salesDocs.insert(client, ctx, 'INVOICE', salePayload, preparedSale);
         await salesPosting.post(client, ctx, createdInvoice.id, {
