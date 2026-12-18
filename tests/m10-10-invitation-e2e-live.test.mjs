@@ -138,14 +138,15 @@ test('M10.10 E2E live: Platform onboard -> SMTP email -> preview -> resend -> ac
   const createdBaUsers = [];
   const createdTenantIds = [];
 
+  let authBundle = null;
   try {
     await waitForUrl(`${baseUrl}/v1/health/ready`);
 
     // Provision temporary SUPER_ADMIN with verified TOTP (aal2)
     const env = parseEnv({ ...process.env, BETTER_AUTH_URL: baseUrl });
-    const auth = createBetterAuthInstance(env);
-    assert.ok(auth);
-    const baCtx = await auth.$context;
+    authBundle = createBetterAuthInstance(env);
+    assert.ok(authBundle);
+    const baCtx = await authBundle.auth.$context;
 
     const superEmail = `m1010-super-${randomBytes(4).toString('hex')}@aivolvetech.invalid`;
     const superPass = `SuperPass!${randomBytes(6).toString('hex')}`;
@@ -459,5 +460,8 @@ test('M10.10 E2E live: Platform onboard -> SMTP email -> preview -> resend -> ac
       await adminPool.query(`DELETE FROM sv_auth.user_invitation WHERE tenant_id = $1`, [tid]).catch(() => {});
     }
     await adminPool.end();
+    if (authBundle?.pool) {
+      await authBundle.pool.end();
+    }
   }
 });
