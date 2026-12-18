@@ -209,7 +209,7 @@ if (!tenantDbUrl || !adminDbUrl) {
         await readinessSvc.importMasterDataCsv(client, ctx, {
           entity: 'CUSTOMER',
           mode: 'COMMIT',
-          csvText: 'customer_code,name,customer_type\nCUST-1,Retail Mart,RETAILER',
+          csvText: 'customer_code,name,customer_type,credit_limit\nCUST-1,Retail Mart,RETAILER,10000.00',
           idempotencyKey: `cust-${tenantId}`,
           defaultOrganizationId: orgId,
           defaultBranchId: branchId
@@ -322,7 +322,7 @@ if (!tenantDbUrl || !adminDbUrl) {
           `SELECT id FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND code = 'PCS' LIMIT 1`,
           [tenantId]
         );
-        const salePayload = createSale.parse({
+        const { idempotencyKey: _saleIdemKey, ...salePayload } = createSale.parse({
           idempotencyKey: `sale-create-${tenantId}`,
           organizationId: orgId,
           branchId,
@@ -340,6 +340,7 @@ if (!tenantDbUrl || !adminDbUrl) {
             }
           ]
         });
+        void _saleIdemKey;
         const preparedSale = await salesDocs.prepare(client, ctx, salePayload, 'INVOICE');
         const createdInvoice = await salesDocs.insert(client, ctx, 'INVOICE', salePayload, preparedSale);
         await salesPosting.post(client, ctx, createdInvoice.id, {
