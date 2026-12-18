@@ -1686,6 +1686,7 @@ export function RdmsWorkspace({
                         setOpenTabs([DEFAULT_DASHBOARD_TAB]);
                         setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
                       }}
+                      onOpenRoute={(targetRoute) => visit(targetRoute as Route)}
                     />
                   ) : (
                     <section className="panel rdms-denied">
