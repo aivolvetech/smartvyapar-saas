@@ -719,9 +719,7 @@ export class OnboardingReadinessService {
     const errors: CsvImportRowError[] = [];
     const createdIds: string[] = [];
 
-    if (rollbackAfterValidation) {
-      await client.query('SAVEPOINT m10_9_csv_validate');
-    }
+    await client.query('SAVEPOINT m10_9_csv_batch');
 
     try {
       // Preload lookup maps for tenant
@@ -874,10 +872,15 @@ export class OnboardingReadinessService {
       }
 
       if (input.mode === 'COMMIT' && errors.length > 0) {
+        await client.query('ROLLBACK TO SAVEPOINT m10_9_csv_batch');
         throw new BadRequestException({
           message: `CSV commit aborted: ${errors.length} row(s) failed validation`,
           errors
         });
+      }
+
+      if (!rollbackAfterValidation) {
+        await client.query('RELEASE SAVEPOINT m10_9_csv_batch');
       }
 
       return {
@@ -891,7 +894,7 @@ export class OnboardingReadinessService {
       };
     } finally {
       if (rollbackAfterValidation) {
-        await client.query('ROLLBACK TO SAVEPOINT m10_9_csv_validate');
+        await client.query('ROLLBACK TO SAVEPOINT m10_9_csv_batch');
       }
     }
   }
