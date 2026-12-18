@@ -345,7 +345,7 @@ if (!tenantDbUrl || !adminDbUrl) {
         const createdInvoice = await salesDocs.insert(client, ctx, 'INVOICE', salePayload, preparedSale);
         await salesPosting.post(client, ctx, createdInvoice.id, {
           version: createdInvoice.version,
-          payments: []
+          payments: [{ method: 'CASH', amount: createdInvoice.total }]
         });
 
         // Verify inventory balance reduced from 25 -> 20 and reconciles with stock_ledger
