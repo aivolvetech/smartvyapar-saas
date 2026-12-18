@@ -66,7 +66,7 @@ if (!tenantDbUrl || !adminDbUrl) {
       [tenantId, `m109-${tenantId.slice(0, 8)}`, otherTenantId, `m109-other-${otherTenantId.slice(0, 8)}`]
     );
     await adminPool.query(
-      `INSERT INTO sv_data.organization(id, tenant_id, code, name, legal_name, tax_id, active) VALUES ($1, $2, 'ORG1', 'Main Org', 'M10.9 Agro Pvt Ltd', '08AABCU9603R1ZM', true)`,
+      `INSERT INTO sv_data.organization(id, tenant_id, code, name, legal_name, gstin, active) VALUES ($1, $2, 'ORG1', 'Main Org', 'M10.9 Agro Pvt Ltd', '08AABCU9603R1ZM', true)`,
       [orgId, tenantId]
     );
     await adminPool.query(
