@@ -71,5 +71,5 @@ export async function createBaUserWithSession(
   });
   assert.equal(vRes.status, 200);
   const cookie = vRes.headers.get('set-cookie')?.split(';')[0] ?? aal1Cookie;
-  return { id: userId, email, cookie };
+  return { id: userId, email, cookie, totpSecret: secret };
 }

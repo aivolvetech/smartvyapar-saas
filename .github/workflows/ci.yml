@@ -217,3 +217,43 @@ jobs:
           --build-arg VITE_BETTER_AUTH_URL=https://api.staging.invalid
           --build-arg VITE_AUTH_PROVIDER=better_auth
           -t smartvyapar-platform-admin:ci .
+
+  client-portal-browser:
+    name: Client Portal prototype browser acceptance (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium on the runner
+        run: |
+          npx playwright install --with-deps chromium
+          CHROMIUM_PATH=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath());")
+          test -x "$CHROMIUM_PATH"
+          echo "CHROMIUM_EXECUTABLE_PATH=$CHROMIUM_PATH" >> "$GITHUB_ENV"
+      - name: Create disposable PostgreSQL 18 QA environment
+        run: node scripts/setup-local-qa.mjs
+        env:
+          SMARTVYAPAR_QA_DIR: ${{ runner.temp }}/smartvyapar-qa
+      - name: Build API and web applications
+        run: npm run build
+      - name: Run authenticated Client Portal prototype workflows
+        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/client-portal-prototype-browser.mjs
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/client-portal-browser-evidence
+      - name: Upload sanitized Client Portal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-portal-browser-evidence
+          path: ${{ runner.temp }}/client-portal-browser-evidence
+          if-no-files-found: warn

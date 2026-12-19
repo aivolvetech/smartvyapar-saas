@@ -224,7 +224,7 @@ export function SalesEntry({
     }
   }
   return (
-    <section className="sales-entry">
+    <section className={`sales-entry ${kind === 'ORDER' ? 'client-order-entry' : ''}`}>
       <h3>
         {editing ? 'Edit draft ' + editing.number : pos ? 'Checkout' : 'New ' + kind.toLowerCase()}
       </h3>
@@ -284,6 +284,8 @@ export function SalesEntry({
           </button>
         ))}
       </div>
+      {kind === 'ORDER' && <p className="entry-hint">Search or scan a product, then press Enter to add it. Quantities and prices remain editable before saving.</p>}
+      {kind === 'ORDER' && !lines.length && <div className="order-empty">No items yet. Select a product above to start this order.</div>}
       {lines.map((l, i) => (
         <fieldset key={l.row}>
           <legend>
@@ -461,7 +463,7 @@ export function SalesEntry({
           Calculate total
         </button>
         <strong aria-live="polite">{preview}</strong>
-        <button type="button" disabled={busy || !lines.length} onClick={() => void save(false)}>
+        <button type="button" className="primary" disabled={busy || !lines.length} onClick={() => void save(false)}>
           {pos ? 'Hold cart' : 'Save draft'}
         </button>
         {pos && (
