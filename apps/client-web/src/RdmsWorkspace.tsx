@@ -1221,7 +1221,7 @@ export function RdmsWorkspace({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Find a screen…"
-              aria-label="Find a screen"
+              aria-label="Global search"
             />
             <button
               type="button"
@@ -1651,6 +1651,7 @@ export function RdmsWorkspace({
                         setOpenTabs([DEFAULT_DASHBOARD_TAB]);
                         setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
                       }}
+                      onOpenRoute={(targetRoute) => visit(targetRoute as Route)}
                     />
                   ) : (
                     <section className="panel rdms-denied">

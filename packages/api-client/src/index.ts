@@ -13,7 +13,9 @@ import type {
   CustomerAddressDto,
   CustomerDto,
   CustomerType,
+  EmailDeliveryResultDto,
   InAppNotificationDto,
+  InvitationPreviewDto,
   InventoryBalanceDto,
   InventoryCostLayerDto,
   InventoryDashboardDto,
@@ -218,6 +220,97 @@ export function createApiClient(config: ApiClientConfig) {
     listTenants: () => request<TenantSummary[]>('/tenants'),
     getTenantContext: (tenantId: string) =>
       request<TenantContext>(`/tenants/${encodeURIComponent(tenantId)}/context`),
+    getOnboardingReadiness: (tenantId: string, organizationId?: string) => {
+      const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+      return request<{
+        tenantId: string;
+        organizationId: string | null;
+        overallReady: boolean;
+        completionPercent: number;
+        requiredCompleted: number;
+        requiredTotal: number;
+        checks: Array<{
+          key: string;
+          label: string;
+          category: 'COMPANY' | 'ORGANIZATION' | 'ACCOUNTING' | 'MASTER_DATA' | 'INVENTORY' | 'ACCESS';
+          status: 'COMPLETE' | 'MISSING' | 'OPTIONAL';
+          count: number;
+          requiredForGoLive: boolean;
+          setupRoute: string;
+          message: string;
+        }>;
+        nextActions: string[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/onboarding/readiness${query}`);
+    },
+    bootstrapOnboarding: (
+      tenantId: string,
+      payload: {
+        organizationId: string;
+        seedUoms?: boolean;
+        seedStandardObjects?: boolean;
+        seedDefaultTaxRates?: boolean;
+        seedDefaultPriceBook?: boolean;
+        initializeAccounting?: boolean;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<{
+        organizationId: string;
+        replayed?: boolean;
+        results: Record<string, unknown>;
+        readiness: Record<string, unknown>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/onboarding/bootstrap`, 'POST', payload),
+    getOnboardingImportTemplate: (tenantId: string, entity: 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER' | 'OPENING_STOCK') =>
+      request<{ filename: string; content: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/onboarding/import-templates/${entity}`
+      ),
+    importOnboardingMasterData: (
+      tenantId: string,
+      payload: {
+        entity: 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER';
+        mode: 'VALIDATE' | 'COMMIT';
+        csvText: string;
+        idempotencyKey?: string;
+        defaultOrganizationId?: string | null;
+        defaultBranchId?: string | null;
+      }
+    ) =>
+      request<{
+        entity: 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER';
+        mode: 'VALIDATE' | 'COMMIT';
+        replayed?: boolean;
+        totalRows: number;
+        validCount: number;
+        errorCount: number;
+        createdIds: string[];
+        errors: Array<{ rowNumber: number; code: string | null; field: string; message: string }>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/onboarding/imports/master-data`, 'POST', payload),
+    importOnboardingOpeningStock: (
+      tenantId: string,
+      payload: {
+        mode: 'VALIDATE' | 'COMMIT';
+        csvText: string;
+        warehouseId: string;
+        effectiveDate: string;
+        organizationId?: string | null;
+        branchId?: string | null;
+        financialYearId?: string | null;
+        reason?: string;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<{
+        entity: 'OPENING_STOCK';
+        mode: 'VALIDATE' | 'COMMIT';
+        replayed?: boolean;
+        warehouseId: string;
+        totalRows: number;
+        validCount: number;
+        errorCount: number;
+        transactionId: string | null;
+        transactionNumber: string | null;
+        errors: Array<{ rowNumber: number; code: string | null; field: string; message: string }>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/onboarding/imports/opening-stock`, 'POST', payload),
     updatePreference: (tenantId: string, uiMode: UiMode) =>
       request<{ uiMode: UiMode }>(`/tenants/${encodeURIComponent(tenantId)}/preference`, 'PATCH', {
         uiMode
@@ -269,17 +362,39 @@ export function createApiClient(config: ApiClientConfig) {
       request<InvitationDto[]>(`/tenants/${encodeURIComponent(tenantId)}/invitations`),
     createInvitation: (
       tenantId: string,
-      payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' }
+      payload: { email: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR'; recipientName?: string }
     ) =>
-      request<{ id: string; token: string; expiresAt: string }>(
+      request<{
+        id: string;
+        token: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
         `/tenants/${encodeURIComponent(tenantId)}/invitations`,
         'POST',
         payload
+      ),
+    resendInvitation: (tenantId: string, invitationId: string) =>
+      request<{
+        id: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+        'POST',
+        {}
       ),
     revokeInvitation: (tenantId: string, invitationId: string) =>
       request<{ ok: boolean }>(
         `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`,
         'DELETE'
+      ),
+    previewInvitation: (token: string) =>
+      request<InvitationPreviewDto>(
+        `/invitations/preview?token=${encodeURIComponent(token)}`,
+        'GET',
+        undefined,
+        false
       ),
     registerFromInvitation: (token: string, displayName: string, password: string) =>
       request<{ email: string; registered: boolean }>(
@@ -377,9 +492,28 @@ export function createApiClient(config: ApiClientConfig) {
       request<{
         tenantId: string;
         organizationId: string;
+        invitationId?: string;
         invitationToken: string;
         replayed: boolean;
+        emailDelivery?: EmailDeliveryResultDto;
       }>('/platform/tenants/onboard', 'POST', payload),
+    listPlatformTenantInvitations: (tenantId: string) =>
+      request<InvitationDto[]>(`/platform/tenants/${encodeURIComponent(tenantId)}/invitations`),
+    resendPlatformTenantInvitation: (tenantId: string, invitationId: string) =>
+      request<{
+        id: string;
+        expiresAt: string;
+        emailDelivery: EmailDeliveryResultDto;
+      }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+        'POST',
+        {}
+      ),
+    revokePlatformTenantInvitation: (tenantId: string, invitationId: string) =>
+      request<{ ok: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}`,
+        'DELETE'
+      ),
     transitionTenantStatus: (tenantId: string, status: TenantLifecycleStatus, reason: string) =>
       request<{ ok: boolean }>(
         `/platform/tenants/${encodeURIComponent(tenantId)}/status`,

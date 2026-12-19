@@ -1,16 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
 import {
   resolveBranding,
+  type InvitationPreviewDto,
   type TenantContext,
   type TenantSummary
 } from '@sv/shared-types';
 import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
 import { RdmsWorkspace } from './RdmsWorkspace.js';
+import { ClientPortalV2Preview } from './ClientPortalV2Preview.js';
 import '@sv/ui/styles.css';
 import './client-workspace.css';
+import '../../../packages/ui/src/styles.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,
@@ -44,6 +47,10 @@ function ClientApp() {
   const [inviteToken, setInviteToken] = useState('');
   const [inviteDisplayName, setInviteDisplayName] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
+  const [invitePreview, setInvitePreview] = useState<InvitationPreviewDto | null>(null);
+  const [pendingAutoSelectTenantId, setPendingAutoSelectTenantId] = useState<string | null>(null);
+  const inviteTokenRef = useRef('');
+  inviteTokenRef.current = inviteToken;
 
   const [showMfaPasswordPrompt, setShowMfaPasswordPrompt] = useState(false);
   const [mfaPassword, setMfaPassword] = useState('');
@@ -59,6 +66,9 @@ function ClientApp() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [previewMode, setPreviewMode] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ui-preview') === 'client-v2'
+  );
 
   const api = useMemo(
     () =>
@@ -86,6 +96,47 @@ function ClientApp() {
       .catch(() => setApiStatus('offline'));
   }, [api]);
 
+  const loadInvitePreview = useCallback(
+    async (tokenValue: string) => {
+      const trimmed = tokenValue.trim();
+      if (trimmed.length < 32) {
+        setInvitePreview(null);
+        return;
+      }
+      try {
+        const preview = await api.previewInvitation(trimmed);
+        setInvitePreview(preview);
+        if (preview.valid) {
+          setError('');
+          setInviteMode(preview.accountExists ? 'existing_user' : 'new_user');
+          if (preview.recipientName) {
+            setInviteDisplayName((prev) => prev || preview.recipientName || '');
+          }
+        } else if (preview.reason) {
+          setError(preview.reason);
+        }
+      } catch {
+        setInvitePreview(null);
+      }
+    },
+    [api]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const urlInvite = params.get('invite')?.trim();
+    if (urlInvite) {
+      setInviteToken(urlInvite);
+      setAuthView('accept_invite');
+      params.delete('invite');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+      void loadInvitePreview(urlInvite);
+    }
+  }, [loadInvitePreview]);
+
   useEffect(() => {
     return authClient.onAuthStateChange(async (nextSession) => {
       setSession(nextSession);
@@ -103,6 +154,9 @@ function ClientApp() {
       try {
         const list = await api.listTenants();
         setTenants(list);
+        if (inviteTokenRef.current.trim()) {
+          setShowAcceptInSession(true);
+        }
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Unable to load workspaces.');
       }
@@ -143,8 +197,15 @@ function ClientApp() {
       throw new Error('Invitation token and display name are required.');
     }
     if (inviteMode === 'new_user') {
-      if (invitePassword.length < 12) {
-        throw new Error('Password must be at least 12 characters.');
+      if (
+        invitePassword.length < 12 ||
+        !/[A-Z]/.test(invitePassword) ||
+        !/[a-z]/.test(invitePassword) ||
+        !/[0-9]/.test(invitePassword)
+      ) {
+        throw new Error(
+          'Password must be at least 12 characters and include uppercase, lowercase, and a number.'
+        );
       }
       const reg = await api.registerFromInvitation(token, displayName, invitePassword);
       const signInRes = await authClient.signInWithPassword(reg.email, invitePassword);
@@ -156,17 +217,25 @@ function ClientApp() {
       setInviteToken('');
       setInviteDisplayName('');
       setInvitePassword('');
+      setInvitePreview(null);
       const refreshed = await api.listTenants();
       setTenants(refreshed);
+      if (accepted.role === 'OWNER' || accepted.role === 'ADMIN') {
+        setPendingAutoSelectTenantId(accepted.tenantId);
+        setMfaPassword('');
+        await setupMfa();
+        setNotice(
+          `Account activated and joined as ${accepted.role}. Enroll TOTP MFA to enter your workspace.`
+        );
+        return;
+      }
       const joined = await api.getTenantContext(accepted.tenantId);
       setCtx(joined);
-      setNotice(
-        `Account registered and invitation accepted as ${accepted.role}. Complete MFA setup next for admin actions.`
-      );
+      setNotice(`Account registered and invitation accepted as ${accepted.role}.`);
     } else {
       setAuthView('login');
       setNotice(
-        'Sign in with your verified account first, then click "Accept New Invitation" in your workspace picker.'
+        'Sign in with your existing account password. Your invitation will be ready to accept right after sign-in.'
       );
     }
   }
@@ -177,6 +246,7 @@ function ClientApp() {
     const accepted = await api.acceptInvitation(token, displayName);
     setInviteToken('');
     setInviteDisplayName('');
+    setInvitePreview(null);
     setShowAcceptInSession(false);
     const refreshed = await api.listTenants();
     setTenants(refreshed);
@@ -224,21 +294,25 @@ function ClientApp() {
     setCode('');
     const list = await api.listTenants();
     setTenants(list);
-    if (ctx) {
-      setCtx(await api.getTenantContext(ctx.tenantId));
+    const targetTenantId = ctx?.tenantId ?? pendingAutoSelectTenantId;
+    if (targetTenantId) {
+      setPendingAutoSelectTenantId(null);
+      setCtx(await api.getTenantContext(targetTenantId));
     }
     setNotice('MFA verified (aal2) for this session.');
   }
 
   return (
     <div className="shell">
-      <BrandHeader
-        branding={branding}
-        subtitle="CLIENT PORTAL"
-        authenticated={Boolean(session)}
-        apiStatus={apiStatus}
-        onSignOut={() => void authClient.signOut()}
-      />
+      {(!previewMode || !ctx) && (
+        <BrandHeader
+          branding={branding}
+          subtitle="CLIENT PORTAL"
+          authenticated={Boolean(session)}
+          apiStatus={apiStatus}
+          onSignOut={() => void authClient.signOut()}
+        />
+      )}
 
       {!session ? (
         <div>
@@ -312,6 +386,18 @@ function ClientApp() {
                 <div className="login">
                   <div className="panel">
                     <h2>Accept Organization Invitation</h2>
+                    {invitePreview && invitePreview.valid && (
+                      <div className="message success" style={{ marginBottom: 12 }}>
+                        <strong>{invitePreview.companyName ?? invitePreview.tenantName}</strong> · Invited{' '}
+                        <code>{invitePreview.email}</code> as <strong>{invitePreview.role}</strong>
+                        {invitePreview.expiresAt ? ` · Expires ${invitePreview.expiresAt}` : ''}
+                      </div>
+                    )}
+                    {invitePreview && !invitePreview.valid && (
+                      <div className="message error" style={{ marginBottom: 12 }}>
+                        {invitePreview.reason ?? 'Invitation is invalid or expired.'}
+                      </div>
+                    )}
                     <div className="actions" style={{ marginBottom: 12 }}>
                       <button
                         type="button"
@@ -330,14 +416,20 @@ function ClientApp() {
                     </div>
                     <p>
                       {inviteMode === 'new_user'
-                        ? 'Invitation-only registration: enter the invitation token issued by your administrator and set your password.'
-                        : 'Sign in with your verified account first, then enter your invitation token inside your workspace picker.'}
+                        ? 'Invitation-only registration: set your display name and a strong password to activate your account.'
+                        : 'An account already exists for this email. Sign in with your existing password to attach this workspace without overwriting your credentials.'}
                     </p>
                     {inviteMode === 'new_user' && (
                       <>
                         <label>
                           Invitation Token
-                          <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
+                          <input
+                            value={inviteToken}
+                            onChange={(e) => {
+                              setInviteToken(e.target.value);
+                              void loadInvitePreview(e.target.value);
+                            }}
+                          />
                         </label>
                         <label>
                           Display Name
@@ -347,7 +439,7 @@ function ClientApp() {
                           />
                         </label>
                         <label>
-                          Set Password (min 12 characters)
+                          Set Strong Password (min 12 chars, upper/lower/number)
                           <input
                             type="password"
                             value={invitePassword}
@@ -362,12 +454,13 @@ function ClientApp() {
                       className="primary"
                       disabled={
                         busy ||
+                        (invitePreview !== null && !invitePreview.valid) ||
                         (inviteMode === 'new_user' &&
                           (!inviteToken || !inviteDisplayName || invitePassword.length < 12))
                       }
                       onClick={() => void run(registerAndAcceptInvitation)}
                     >
-                      {inviteMode === 'new_user' ? 'Register & Accept Invitation' : 'Continue to Sign In'}
+                      {inviteMode === 'new_user' ? 'Activate Account & Accept Invitation' : 'Continue to Sign In'}
                     </button>
                   </div>
                 </div>
@@ -444,28 +537,44 @@ function ClientApp() {
           />
         </main>
       ) : ctx ? (
-        <RdmsWorkspace
-          tenantId={ctx.tenantId}
-          tenants={tenants}
-          ctx={ctx}
-          api={api}
-          userEmail={session.user.email ?? 'User'}
-          branding={branding}
-          onMessage={showMessage}
-          onPreference={(mode) =>
-            run(async () => {
-              await api.updatePreference(ctx.tenantId, mode);
-              setCtx({ ...ctx, uiMode: mode });
-            }, `UI mode updated to ${mode}.`)
-          }
-          onSetupMfa={() => void run(setupMfa)}
-          onSwitchWorkspace={() => setCtx(null)}
-          onSignOutAll={
-            authClient.revokeAllSessions
-              ? () => void run(() => authClient.revokeAllSessions!())
-              : undefined
-          }
-        />
+        previewMode ? (
+          <ClientPortalV2Preview
+            tenantId={ctx.tenantId}
+            tenant={tenants.find((item) => item.id === ctx.tenantId) ?? { id: ctx.tenantId, name: 'Current workspace', role: ctx.role }}
+            tenants={tenants}
+            ctx={ctx}
+            api={api}
+            branding={branding}
+            warehouses={[]}
+            branches={[]}
+            userEmail={session.user.email ?? 'User'}
+            onMessage={showMessage}
+            onExit={() => setPreviewMode(false)}
+          />
+        ) : (
+          <RdmsWorkspace
+            tenantId={ctx.tenantId}
+            tenants={tenants}
+            ctx={ctx}
+            api={api}
+            userEmail={session.user.email ?? 'User'}
+            branding={branding}
+            onMessage={showMessage}
+            onPreference={(mode) =>
+              run(async () => {
+                await api.updatePreference(ctx.tenantId, mode);
+                setCtx({ ...ctx, uiMode: mode });
+              }, `UI mode updated to ${mode}.`)
+            }
+            onSetupMfa={() => void run(setupMfa)}
+            onSwitchWorkspace={() => setCtx(null)}
+            onSignOutAll={
+              authClient.revokeAllSessions
+                ? () => void run(() => authClient.revokeAllSessions!())
+                : undefined
+            }
+          />
+        )
       ) : (
         <main className="workspace-picker">
           <section className="panel">

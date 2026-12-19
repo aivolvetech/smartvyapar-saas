@@ -31,17 +31,17 @@
 .rdms-app th { background: #f4f4f6; color: #52525e; font-size: 11px; }
 .rdms-app td { font-variant-numeric: tabular-nums; }
 .rdms-app tbody tr:hover { background: #f8f7fa; }
-.client-product-master .rdms-kpi strong { font-size: 19px; }
-.client-product-master label { font-size: 12px; }
-.client-order-entry { border: 1px solid var(--rdms-border); border-radius: 5px; padding: 16px; }
-.client-order-entry h3 { margin: 0 0 14px; font-size: 18px; }
-.client-order-entry .sales-product-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(190px,1fr)); max-height: 160px; overflow-y: auto; gap: 4px; }
-.client-order-entry .sales-product-grid button { text-align: left; border: 1px solid var(--rdms-border); background: var(--rdms-surface); padding: 8px 10px; }
-.client-order-entry fieldset { margin: 12px 0; border: 1px solid var(--rdms-border); border-radius: 3px; }
-.client-order-entry .sales-fields { gap: 10px; }
-.entry-hint { color: #666371; font-size: 12px; margin: 8px 0; }
-.order-empty { padding: 24px 12px; border: 1px dashed #c7c3cf; text-align: center; color: #666371; font-size: 13px; }
-.client-order-entry .sales-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--rdms-surface); border-top: 1px solid var(--rdms-border); z-index: 2; }
+.rdms-app .client-product-master .rdms-kpi strong { font-size: 19px; }
+.rdms-app .client-product-master label { font-size: 12px; }
+.rdms-app .client-order-entry { border: 1px solid var(--rdms-border); border-radius: 5px; padding: 16px; }
+.rdms-app .client-order-entry h3 { margin: 0 0 14px; font-size: 18px; }
+.rdms-app .client-order-entry .sales-product-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(190px,1fr)); max-height: 160px; overflow-y: auto; gap: 4px; }
+.rdms-app .client-order-entry .sales-product-grid button { text-align: left; border: 1px solid var(--rdms-border); background: var(--rdms-surface); padding: 8px 10px; }
+.rdms-app .client-order-entry fieldset { margin: 12px 0; border: 1px solid var(--rdms-border); border-radius: 3px; }
+.rdms-app .client-order-entry .sales-fields { gap: 10px; }
+.rdms-app .entry-hint { color: #666371; font-size: 12px; margin: 8px 0; }
+.rdms-app .order-empty { padding: 24px 12px; border: 1px dashed #c7c3cf; text-align: center; color: #666371; font-size: 13px; }
+.rdms-app .client-order-entry .sales-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--rdms-surface); border-top: 1px solid var(--rdms-border); z-index: 2; }
 .rdms-app.rdms-dark { --rdms-surface: #20242d; --rdms-ink: #e4e6eb; --rdms-border: #3b404b; background: #171b23; }
 .rdms-dark .rdms-topbar { border-color: var(--rdms-border); }
 .rdms-dark th, .rdms-dark .rdms-tabbar { background: #292c35; color: #c9cbd4; }
@@ -50,7 +50,7 @@
   .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 220px; }
   .rdms-app .rdms-tabbar { flex-wrap: wrap; }
   .rdms-app .rdms-tabbar-list { width: 100%; }
-  .client-order-entry { padding: 10px; }
-  .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
+  .rdms-app .client-order-entry { padding: 10px; }
+  .rdms-app .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
   .rdms-app .rdms-welcome h1 { font-size: 19px; }
 }

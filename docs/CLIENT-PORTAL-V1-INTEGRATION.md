@@ -1,0 +1,3 @@
+# Client Portal V1 integration (PR #8)
+
+The original four-screen UI prototype was integrated onto foundation `8877c0276c460b9f276298c3e3b2bdc1507073fb` after PRs #10 (V2), #14/#15 (M10.9) and #16 (invitation activation). The normal RDMS workspace receives the V1 presentation refinements and disabled Financial Year selector removal; the V2 preview entry point, latest setup features and invitation flow remain intact. V1 styling is scoped to the normal RDMS shell. The V1 browser job uses Playwright Chromium rather than Snap, with a bounded timeout. Archived V1 screenshots and results describe the original historical test run, not the integration commit. All existing CI jobs remain enabled.

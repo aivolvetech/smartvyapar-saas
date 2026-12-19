@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const APP_ENV = 'APP_ENV';
+
 const optionalNonPlaceholder = z
   .string()
   .trim()
@@ -28,7 +30,17 @@ const envSchema = z.object({
   AUTH_DATABASE_URL: optionalNonPlaceholder,
   WORKER_DATABASE_URL: optionalNonPlaceholder,
   CLIENT_WEB_ORIGIN: z.url().default('http://127.0.0.1:5173'),
-  PLATFORM_ADMIN_ORIGIN: z.url().default('http://127.0.0.1:5174')
+  PLATFORM_ADMIN_ORIGIN: z.url().default('http://127.0.0.1:5174'),
+  EMAIL_PROVIDER: z.enum(['none', 'resend', 'smtp']).default('none'),
+  EMAIL_FROM: optionalNonPlaceholder,
+  EMAIL_REPLY_TO: optionalNonPlaceholder,
+  SUPPORT_EMAIL: optionalNonPlaceholder,
+  RESEND_API_KEY: optionalNonPlaceholder,
+  SMTP_HOST: optionalNonPlaceholder,
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z.enum(['true', 'false']).optional(),
+  SMTP_USER: optionalNonPlaceholder,
+  SMTP_PASS: optionalNonPlaceholder
 });
 
 export interface AppEnv {
@@ -49,6 +61,16 @@ export interface AppEnv {
   WORKER_DATABASE_URL?: string;
   CLIENT_WEB_ORIGIN: string;
   PLATFORM_ADMIN_ORIGIN: string;
+  EMAIL_PROVIDER: 'none' | 'resend' | 'smtp';
+  EMAIL_FROM?: string;
+  EMAIL_REPLY_TO?: string;
+  SUPPORT_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  SMTP_HOST?: string;
+  SMTP_PORT: number;
+  SMTP_SECURE?: 'true' | 'false';
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
   authConfigured: boolean;
   databaseConfigured: boolean;
 }

@@ -9,15 +9,19 @@ import {
   Get,
   Inject,
   NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
+  Query,
   Req
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type {
   EffectiveAccessReportDto,
   InvitationDto,
+  InvitationPreviewDto,
   TenantLifecycleStatus,
   TenantRole,
   TenantUserDetailDto,
@@ -31,11 +35,13 @@ import { assertAndConsumeQuota } from '../common/quota.helper.js';
 import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
+import { EmailService, type EmailDeliveryResult } from '../notifications/email.service.js';
 
 const createInvitationSchema = z
   .object({
     email: z.email().max(320),
-    role: z.enum(['OWNER', 'ADMIN', 'OPERATOR'])
+    role: z.enum(['OWNER', 'ADMIN', 'OPERATOR']),
+    recipientName: z.string().trim().min(1).max(120).optional()
   })
   .strict();
 
@@ -76,7 +82,8 @@ function hashInvitationToken(rawToken: string): string {
 export class IdentityController {
   constructor(
     @Inject(AuthService) private readonly authService: AuthService,
-    @Inject(DatabaseService) private readonly databaseService: DatabaseService
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(EmailService) private readonly emailService?: EmailService
   ) {}
 
   @Get('tenants/:id/users')
@@ -129,7 +136,8 @@ export class IdentityController {
         declaredChannel: extractDeclaredChannel(req)
       });
       const result = await client.query<InvitationDto>(
-        `SELECT id, tenant_id, email, role, status, expires_at, created_at
+        `SELECT id, tenant_id, email, recipient_name, role, status, expires_at, created_at,
+                email_delivery_status, email_sent_at, email_error, resend_count, last_resent_at
          FROM sv_auth.user_invitation
          WHERE tenant_id = $1
          ORDER BY created_at DESC
@@ -146,12 +154,14 @@ export class IdentityController {
     @Req() req: Request,
     @Param('id') rawId: string,
     @Body() body: unknown
-  ): Promise<{ id: string; token: string; expiresAt: string }> {
+  ): Promise<{ id: string; token: string; expiresAt: string; emailDelivery: EmailDeliveryResult }> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createInvitationSchema, body);
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = hashInvitationToken(rawToken);
 
-    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+    const created = await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
         write: true,
@@ -179,15 +189,39 @@ export class IdentityController {
         throw new ConflictException('No available license seats for this tenant');
       }
 
-      const rawToken = randomBytes(32).toString('base64url');
-      const tokenHash = hashInvitationToken(rawToken);
+      await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET status = 'EXPIRED'
+         WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'PENDING' AND expires_at <= now()`,
+        [tenantId, data.email]
+      );
+
+      const existingPending = await client.query<{ id: string }>(
+        `SELECT id FROM sv_auth.user_invitation
+         WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'PENDING'
+         LIMIT 1`,
+        [tenantId, data.email]
+      );
+      if (existingPending.rowCount && existingPending.rowCount > 0) {
+        throw new ConflictException(
+          'An active pending invitation already exists for this email. Use Resend or Revoke.'
+        );
+      }
+
+      const tenantRow = (
+        await client.query<{ company_name: string }>(
+          `SELECT company_name FROM sv_control.tenant WHERE id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+
       const inserted = (
         await client.query<{ id: string; expires_at: string }>(
           `INSERT INTO sv_auth.user_invitation
-             (tenant_id, email, role, token_hash, status, invited_by, expires_at)
-           VALUES ($1, lower($2), $3, $4, 'PENDING', $5, now() + interval '72 hours')
+             (tenant_id, email, recipient_name, role, token_hash, status, invited_by, expires_at)
+           VALUES ($1, lower($2), $3, $4, $5, 'PENDING', $6, now() + interval '72 hours')
            RETURNING id, expires_at`,
-          [tenantId, data.email, data.role, tokenHash, identity.id]
+          [tenantId, data.email, data.recipientName ?? null, data.role, tokenHash, identity.id]
         )
       ).rows[0]!;
 
@@ -197,8 +231,142 @@ export class IdentityController {
         [tenantId, identity.id, inserted.id, JSON.stringify({ email: data.email, role: data.role })]
       );
 
-      return { id: inserted.id, token: rawToken, expiresAt: inserted.expires_at };
+      return {
+        id: inserted.id,
+        expiresAt: inserted.expires_at,
+        companyName: tenantRow?.company_name ?? 'Smart Vyapar Workspace'
+      };
     });
+
+    const emailDelivery: EmailDeliveryResult = this.emailService
+      ? await this.emailService.sendInvitationEmail({
+          toEmail: data.email.toLowerCase(),
+          recipientName: data.recipientName ?? null,
+          companyName: created.companyName,
+          role: data.role,
+          activationToken: rawToken,
+          expiresAt: created.expiresAt
+        })
+      : {
+          status: 'NOT_CONFIGURED',
+          provider: 'none',
+          error: 'Email service unavailable.'
+        };
+
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET email_delivery_status = $3,
+             email_sent_at = CASE WHEN $3 = 'SENT' THEN now() ELSE email_sent_at END,
+             email_error = $4
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, created.id, emailDelivery.status, emailDelivery.error ?? null]
+      );
+    });
+
+    return {
+      id: created.id,
+      token: rawToken,
+      expiresAt: created.expiresAt,
+      emailDelivery
+    };
+  }
+
+  @Post('tenants/:id/invitations/:invitationId/resend')
+  @ApiOperation({ summary: 'Rotate token and resend a pending tenant invitation email' })
+  async resendInvitation(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('invitationId') rawInvId: string
+  ): Promise<{ id: string; expiresAt: string; emailDelivery: EmailDeliveryResult }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const invitationId = validateInput(uuidSchema, rawInvId);
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = hashInvitationToken(rawToken);
+
+    const updated = await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN',
+        write: true,
+        admin: true,
+        requiredPermission: 'admin.users',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+
+      const tenantRow = (
+        await client.query<{ company_name: string }>(
+          `SELECT company_name FROM sv_control.tenant WHERE id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+
+      const row = (
+        await client.query<{
+          id: string;
+          email: string;
+          recipient_name: string | null;
+          role: string;
+          expires_at: string;
+        }>(
+          `UPDATE sv_auth.user_invitation
+           SET token_hash = $3,
+               status = 'PENDING',
+               expires_at = now() + interval '72 hours',
+               resend_count = resend_count + 1,
+               last_resent_at = now(),
+               email_delivery_status = 'PENDING',
+               email_error = NULL
+           WHERE tenant_id = $1 AND id = $2 AND status IN ('PENDING', 'EXPIRED')
+           RETURNING id, email, recipient_name, role, expires_at`,
+          [tenantId, invitationId, tokenHash]
+        )
+      ).rows[0];
+
+      if (!row) {
+        throw new NotFoundException('Pending or expired invitation not found');
+      }
+
+      await client.query(
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, details)
+         VALUES ($1, $2, 'INVITATION_RESENT', 'user_invitation', $3, $4)`,
+        [tenantId, identity.id, row.id, JSON.stringify({ email: row.email, role: row.role })]
+      );
+
+      return { ...row, companyName: tenantRow?.company_name ?? 'Smart Vyapar Workspace' };
+    });
+
+    const emailDelivery: EmailDeliveryResult = this.emailService
+      ? await this.emailService.sendInvitationEmail({
+          toEmail: updated.email,
+          recipientName: updated.recipient_name,
+          companyName: updated.companyName,
+          role: updated.role,
+          activationToken: rawToken,
+          expiresAt: updated.expires_at
+        })
+      : {
+          status: 'NOT_CONFIGURED',
+          provider: 'none',
+          error: 'Email service unavailable.'
+        };
+
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await client.query(
+        `UPDATE sv_auth.user_invitation
+         SET email_delivery_status = $3,
+             email_sent_at = CASE WHEN $3 = 'SENT' THEN now() ELSE email_sent_at END,
+             email_error = $4
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, updated.id, emailDelivery.status, emailDelivery.error ?? null]
+      );
+    });
+
+    return {
+      id: updated.id,
+      expiresAt: updated.expires_at,
+      emailDelivery
+    };
   }
 
   @Delete('tenants/:id/invitations/:invitationId')
@@ -227,6 +395,58 @@ export class IdentityController {
         [tenantId, invitationId]
       );
       return { ok: true };
+    });
+  }
+
+  @Get('invitations/preview')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: 'Validate an invitation token and return non-sensitive workspace metadata' })
+  async previewInvitation(@Query('token') rawToken?: string): Promise<InvitationPreviewDto> {
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+    if (token.length < 32 || token.length > 256) {
+      return {
+        valid: false,
+        status: 'INVALID',
+        reason: 'Invitation token is missing or malformed.',
+        accountExists: false
+      };
+    }
+    const tokenHash = hashInvitationToken(token);
+    return this.databaseService.withAuth(async (client) => {
+      const row = (
+        await client.query<{
+          valid: boolean;
+          status: string;
+          reason: string | null;
+          company_name: string | null;
+          tenant_name: string | null;
+          email: string | null;
+          recipient_name: string | null;
+          role: TenantRole | null;
+          expires_at: string | null;
+          account_exists: boolean;
+        }>(`SELECT * FROM sv_auth.preview_invitation($1)`, [tokenHash])
+      ).rows[0];
+      if (!row) {
+        return {
+          valid: false,
+          status: 'INVALID',
+          reason: 'Invitation token is invalid.',
+          accountExists: false
+        };
+      }
+      return {
+        valid: row.valid,
+        status: row.status,
+        reason: row.reason,
+        companyName: row.company_name,
+        tenantName: row.tenant_name,
+        email: row.email,
+        recipientName: row.recipient_name,
+        role: row.role,
+        expiresAt: row.expires_at,
+        accountExists: row.account_exists
+      };
     });
   }
 
