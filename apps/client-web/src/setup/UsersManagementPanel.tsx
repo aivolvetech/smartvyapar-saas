@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
   BranchDto,
+  EmailDeliveryResultDto,
   InvitationDto,
   LicenseTypeDto,
   PermissionSetDto,
@@ -43,8 +44,11 @@ export function UsersManagementPanel({
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const actionInFlight = useRef(false);
   const [inviteRole, setInviteRole] = useState<'OPERATOR' | 'ADMIN'>('OPERATOR');
-  const [createdInvite, setCreatedInvite] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
+  const [createdInvite, setCreatedInvite] = useState<{ email: string; token: string; expiresAt: string; emailDelivery?: EmailDeliveryResultDto } | null>(null);
 
   const [editRole, setEditRole] = useState<TenantRole>('OPERATOR');
   const [editProfileId, setEditProfileId] = useState('');
@@ -122,6 +126,9 @@ export function UsersManagementPanel({
   }, [selectedUserId, loadUserDetail]);
 
   async function runAction(label: string, work: () => Promise<void>) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setActionBusy(true);
     try {
       await work();
       onMessage(label, 'success');
@@ -129,6 +136,9 @@ export function UsersManagementPanel({
       if (selectedUserId) await loadUserDetail(selectedUserId);
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : `${label} failed.`, 'error');
+    } finally {
+      actionInFlight.current = false;
+      setActionBusy(false);
     }
   }
 
@@ -148,13 +158,15 @@ export function UsersManagementPanel({
           onSubmit={(e) => {
             e.preventDefault();
             void runAction(`Invitation created for ${inviteEmail}`, async () => {
-              const res = await api.createInvitation(tenantId, { email: inviteEmail, role: inviteRole });
-              setCreatedInvite({ email: inviteEmail, token: res.token, expiresAt: res.expiresAt });
+              const res = await api.createInvitation(tenantId, { email: inviteEmail, role: inviteRole, ...(inviteName.trim() ? { recipientName: inviteName.trim() } : {}) });
+              setCreatedInvite({ email: inviteEmail, token: res.token, expiresAt: res.expiresAt, emailDelivery: res.emailDelivery });
               setInviteEmail('');
+              setInviteName('');
             });
           }}
-          style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: 10, alignItems: 'end' }}
+          className="invitation-form"
         >
+          <label>Recipient name<input value={inviteName} onChange={(e) => setInviteName(e.target.value)} maxLength={120} autoComplete="name" /></label>
           <label>
             Work email
             <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
@@ -166,21 +178,22 @@ export function UsersManagementPanel({
               <option value="ADMIN">Admin</option>
             </select>
           </label>
-          <button type="submit" className="primary">
-            Send Invite
+          <button type="submit" className="primary" disabled={actionBusy}>
+            {actionBusy ? 'Sending…' : 'Send Invite'}
           </button>
         </form>
         {createdInvite && (
           <div className="note" style={{ marginTop: 10 }}>
-            <strong>One-time invitation token</strong> for {createdInvite.email} (expires{' '}
+            <strong>Invitation created</strong> for {createdInvite.email} (expires{' '}
             {new Date(createdInvite.expiresAt).toLocaleString()}):{' '}
-            <code style={{ userSelect: 'all' }}>{createdInvite.token}</code>{' '}
+            <p>Email delivery: {createdInvite.emailDelivery?.status ?? 'PENDING'}{createdInvite.emailDelivery?.error ? ` — ${createdInvite.emailDelivery.error}` : ''}</p>
+            <span>Share the activation link securely if email delivery is unavailable.</span>{' '}
             <button
               type="button"
-              onClick={() => void navigator.clipboard?.writeText(createdInvite.token)}
+              onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}/?invite=${encodeURIComponent(createdInvite.token)}`)}
               style={{ marginLeft: 8 }}
             >
-              Copy token
+              Copy activation link
             </button>
           </div>
         )}
@@ -501,6 +514,7 @@ export function UsersManagementPanel({
               <th>Email</th>
               <th>Role</th>
               <th>Status</th>
+              <th>Email delivery</th>
               <th>Expires</th>
               <th>Action</th>
             </tr>
@@ -511,16 +525,26 @@ export function UsersManagementPanel({
                 <td>{inv.email}</td>
                 <td>{inv.role}</td>
                 <td>{inv.status}</td>
+                <td>{inv.email_delivery_status ?? 'PENDING'}{inv.email_error ? ` — ${inv.email_error}` : ''}</td>
                 <td>{new Date(inv.expires_at).toLocaleString()}</td>
                 <td>
+                  {(inv.status === 'PENDING' || inv.status === 'EXPIRED') && (
+                    <button type="button" disabled={actionBusy || loading} onClick={() => {
+                      if (!window.confirm(`Send a new invitation to ${inv.email}? The previous link will stop working.`)) return;
+                      void runAction(`Invitation delivery status refreshed for ${inv.email}.`, async () => { await api.resendInvitation(tenantId, inv.id); setCreatedInvite(null); });
+                    }}>Resend</button>
+                  )}
                   {inv.status === 'PENDING' && (
                     <button
                       type="button"
-                      onClick={() =>
+                      disabled={actionBusy || loading}
+                      onClick={() => {
+                        if (!window.confirm(`Revoke the invitation for ${inv.email}? Its activation link will stop working.`)) return;
                         void runAction(`Revoked invitation for ${inv.email}`, async () => {
                           await api.revokeInvitation(tenantId, inv.id);
-                        })
-                      }
+                          setCreatedInvite(null);
+                        });
+                      }}
                     >
                       Revoke
                     </button>

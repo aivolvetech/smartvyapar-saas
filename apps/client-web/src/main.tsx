@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createApiClient } from '@sv/api-client';
+import { ApiClientError, createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
 import {
   resolveBranding,
@@ -34,21 +34,45 @@ const authClient = createAuthClient({
 
 type AuthView = 'login' | 'forgot' | 'accept_invite';
 
+// Tab-scoped recovery only: never persist passwords, TOTP secrets or session cookies.
+const invitationStorageKey = 'sv.pending-invitation';
+const activationTenantStorageKey = 'sv.activation-tenant';
+const mfaLoginStorageKey = 'sv.pending-mfa-login';
+function readPending(key: string) {
+  try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+function savePending(key: string, value: string) {
+  try { if (value) sessionStorage.setItem(key, value); else sessionStorage.removeItem(key); } catch { /* Current-page flow remains usable when storage is blocked. */ }
+}
+const initialInvitation = (() => {
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('invite')?.trim();
+  if (token !== undefined) {
+    url.searchParams.delete('invite');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    savePending(invitationStorageKey, token);
+  }
+  return token ?? readPending(invitationStorageKey);
+})();
+
 function ClientApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [ctx, setCtx] = useState<TenantContext | null>(null);
-  const [authView, setAuthView] = useState<AuthView>('login');
-  const [pendingMfaLogin, setPendingMfaLogin] = useState(false);
+  const [authView, setAuthView] = useState<AuthView>(initialInvitation ? 'accept_invite' : 'login');
+  const [pendingMfaLogin, setPendingMfaLogin] = useState(Boolean(readPending(mfaLoginStorageKey)));
 
   const [resetEmail, setResetEmail] = useState('');
   const [inviteMode, setInviteMode] = useState<'new_user' | 'existing_user'>('new_user');
-  const [inviteToken, setInviteToken] = useState('');
-  const [inviteDisplayName, setInviteDisplayName] = useState('');
+  const [inviteToken, setInviteToken] = useState(initialInvitation);
   const [invitePassword, setInvitePassword] = useState('');
   const [invitePreview, setInvitePreview] = useState<InvitationPreviewDto | null>(null);
-  const [pendingAutoSelectTenantId, setPendingAutoSelectTenantId] = useState<string | null>(null);
-  const inviteTokenRef = useRef('');
+  const [previewLoading, setPreviewLoading] = useState(Boolean(initialInvitation));
+  const [pendingAutoSelectTenantId, setPendingAutoSelectTenantId] = useState<string | null>(readPending(activationTenantStorageKey) || null);
+  const restoreActivation = useRef(Boolean(readPending(activationTenantStorageKey)));
+  const previewRequest = useRef({ id: 0 });
+  const activeUserId = useRef<string | null>(null);
+  const inviteTokenRef = useRef(initialInvitation);
   inviteTokenRef.current = inviteToken;
 
   const [showMfaPasswordPrompt, setShowMfaPasswordPrompt] = useState(false);
@@ -64,6 +88,7 @@ function ClientApp() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const requestInFlight = useRef(false);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
   const [previewMode, setPreviewMode] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ui-preview') === 'client-v2'
@@ -97,49 +122,54 @@ function ClientApp() {
 
   const loadInvitePreview = useCallback(
     async (tokenValue: string) => {
+      const requestId = ++previewRequest.current.id;
       const trimmed = tokenValue.trim();
-      if (trimmed.length < 32) {
-        setInvitePreview(null);
+      if (trimmed.length < 32 || trimmed.length > 256) {
+        setInvitePreview(trimmed ? { valid: false, status: 'INVALID', reason: 'Invitation link is invalid. Ask your administrator for a new link.', accountExists: false } : null);
+        setPreviewLoading(false);
         return;
       }
+      setPreviewLoading(true);
       try {
         const preview = await api.previewInvitation(trimmed);
+        if (requestId !== previewRequest.current.id) return;
         setInvitePreview(preview);
         if (preview.valid) {
           setError('');
           setInviteMode(preview.accountExists ? 'existing_user' : 'new_user');
-          if (preview.recipientName) {
-            setInviteDisplayName((prev) => prev || preview.recipientName || '');
-          }
         } else if (preview.reason) {
           setError(preview.reason);
         }
-      } catch {
-        setInvitePreview(null);
+      } catch (err: unknown) {
+        if (requestId !== previewRequest.current.id) return;
+        const reason = err instanceof ApiClientError && err.status === 429
+          ? 'Too many invitation checks. Wait one minute, then choose Check invitation.'
+          : 'Unable to check this invitation. Check your connection, then choose Check invitation.';
+        setInvitePreview({ valid: false, status: 'UNAVAILABLE', reason, accountExists: false });
+        setError(reason);
+      } finally {
+        if (requestId === previewRequest.current.id) setPreviewLoading(false);
       }
     },
     [api]
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const urlInvite = params.get('invite')?.trim();
-    if (urlInvite) {
-      setInviteToken(urlInvite);
-      setAuthView('accept_invite');
-      params.delete('invite');
-      const nextSearch = params.toString();
-      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, '', nextUrl);
-      void loadInvitePreview(urlInvite);
-    }
-  }, [loadInvitePreview]);
+    savePending(invitationStorageKey, inviteToken);
+    setInvitePreview(null);
+    setPreviewLoading(Boolean(inviteToken));
+    const timer = window.setTimeout(() => void loadInvitePreview(inviteToken), 250);
+    const generation = previewRequest.current;
+    return () => { window.clearTimeout(timer); generation.id++; };
+  }, [inviteToken, loadInvitePreview]);
+
+  useEffect(() => { savePending(mfaLoginStorageKey, pendingMfaLogin ? '1' : ''); }, [pendingMfaLogin]);
 
   useEffect(() => {
     return authClient.onAuthStateChange(async (nextSession) => {
       setSession(nextSession);
-      setCtx(null);
+      if (activeUserId.current !== (nextSession?.user.id ?? null)) setCtx(null);
+      activeUserId.current = nextSession?.user.id ?? null;
       if (!nextSession) {
         setTenants([]);
         setFactor('');
@@ -156,6 +186,17 @@ function ClientApp() {
         if (inviteTokenRef.current.trim()) {
           setShowAcceptInSession(true);
         }
+        if (restoreActivation.current) {
+          restoreActivation.current = false;
+          const targetId = readPending(activationTenantStorageKey);
+          if (targetId && nextSession.mfaLevel === 'aal2') {
+            setCtx(await api.getTenantContext(targetId));
+            savePending(activationTenantStorageKey, '');
+            setPendingAutoSelectTenantId(null);
+          } else if (targetId) {
+            await setupMfa();
+          }
+        }
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Unable to load workspaces.');
       }
@@ -163,6 +204,8 @@ function ClientApp() {
   }, [api]);
 
   async function run(fn: () => Promise<void>, successMessage?: string) {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     setBusy(true);
     setError('');
     if (successMessage) setNotice('');
@@ -174,6 +217,7 @@ function ClientApp() {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Request failed');
     } finally {
+      requestInFlight.current = false;
       setBusy(false);
     }
   }
@@ -190,10 +234,11 @@ function ClientApp() {
   }
 
   async function registerAndAcceptInvitation() {
+    if (!invitePreview?.valid || previewLoading) throw new Error('Check a valid invitation before continuing.');
     const token = inviteToken.trim();
-    const displayName = inviteDisplayName.trim();
+    const displayName = invitePreview.recipientName?.trim() || invitePreview.email?.trim();
     if (!token || !displayName) {
-      throw new Error('Invitation token and display name are required.');
+      throw new Error('Invitation recipient details are missing. Ask your administrator for a new link.');
     }
     if (inviteMode === 'new_user') {
       if (
@@ -212,25 +257,7 @@ function ClientApp() {
         setPendingMfaLogin(true);
         return;
       }
-      const accepted = await api.acceptInvitation(token, displayName);
-      setInviteToken('');
-      setInviteDisplayName('');
-      setInvitePassword('');
-      setInvitePreview(null);
-      const refreshed = await api.listTenants();
-      setTenants(refreshed);
-      if (accepted.role === 'OWNER' || accepted.role === 'ADMIN') {
-        setPendingAutoSelectTenantId(accepted.tenantId);
-        setMfaPassword('');
-        await setupMfa();
-        setNotice(
-          `Account activated and joined as ${accepted.role}. Enroll TOTP MFA to enter your workspace.`
-        );
-        return;
-      }
-      const joined = await api.getTenantContext(accepted.tenantId);
-      setCtx(joined);
-      setNotice(`Account registered and invitation accepted as ${accepted.role}.`);
+      await completeInvitation(await api.acceptInvitation(token, displayName));
     } else {
       setAuthView('login');
       setNotice(
@@ -240,17 +267,33 @@ function ClientApp() {
   }
 
   async function acceptSignedInInvitation() {
+    if (!invitePreview?.valid || previewLoading) throw new Error('Check a valid invitation before accepting.');
     const token = inviteToken.trim();
-    const displayName = inviteDisplayName.trim() || session?.user.email || 'Member';
-    const accepted = await api.acceptInvitation(token, displayName);
+    const displayName = invitePreview.recipientName?.trim() || invitePreview.email?.trim();
+    if (!displayName) throw new Error('Invitation recipient details are missing. Ask your administrator for a new link.');
+    await completeInvitation(await api.acceptInvitation(token, displayName));
+  }
+
+  async function completeInvitation(accepted: { tenantId: string; role: string }) {
+    savePending(invitationStorageKey, '');
+    inviteTokenRef.current = '';
     setInviteToken('');
-    setInviteDisplayName('');
+    setInvitePassword('');
     setInvitePreview(null);
     setShowAcceptInSession(false);
     const refreshed = await api.listTenants();
     setTenants(refreshed);
+    if ((accepted.role === 'OWNER' || accepted.role === 'ADMIN') && session?.mfaLevel !== 'aal2') {
+      savePending(activationTenantStorageKey, accepted.tenantId);
+      setPendingAutoSelectTenantId(accepted.tenantId);
+      setMfaPassword('');
+      await setupMfa();
+      setNotice(`Invitation accepted as ${accepted.role}. Complete authenticator verification to enter this workspace.`);
+      return;
+    }
     const joined = await api.getTenantContext(accepted.tenantId);
     setCtx(joined);
+    setNotice(`Invitation accepted as ${accepted.role}. Your workspace is ready.`);
   }
 
   async function setupMfa() {
@@ -295,8 +338,9 @@ function ClientApp() {
     setTenants(list);
     const targetTenantId = ctx?.tenantId ?? pendingAutoSelectTenantId;
     if (targetTenantId) {
-      setPendingAutoSelectTenantId(null);
       setCtx(await api.getTenantContext(targetTenantId));
+      setPendingAutoSelectTenantId(null);
+      savePending(activationTenantStorageKey, '');
     }
     setNotice('MFA verified (aal2) for this session.');
   }
@@ -385,6 +429,7 @@ function ClientApp() {
                 <div className="login">
                   <div className="panel">
                     <h2>Accept Organization Invitation</h2>
+                    {previewLoading && <p role="status">Checking invitation…</p>}
                     {invitePreview && invitePreview.valid && (
                       <div className="message success" style={{ marginBottom: 12 }}>
                         <strong>{invitePreview.companyName ?? invitePreview.tenantName}</strong> · Invited{' '}
@@ -415,7 +460,7 @@ function ClientApp() {
                     </div>
                     <p>
                       {inviteMode === 'new_user'
-                        ? 'Invitation-only registration: set your display name and a strong password to activate your account.'
+                        ? 'Set a strong password to activate your account. Your administrator has already provided your account details.'
                         : 'An account already exists for this email. Sign in with your existing password to attach this workspace without overwriting your credentials.'}
                     </p>
                     {inviteMode === 'new_user' && (
@@ -423,18 +468,13 @@ function ClientApp() {
                         <label>
                           Invitation Token
                           <input
+                            type="password"
+                            autoComplete="off"
+                            spellCheck={false}
                             value={inviteToken}
                             onChange={(e) => {
                               setInviteToken(e.target.value);
-                              void loadInvitePreview(e.target.value);
                             }}
-                          />
-                        </label>
-                        <label>
-                          Display Name
-                          <input
-                            value={inviteDisplayName}
-                            onChange={(e) => setInviteDisplayName(e.target.value)}
                           />
                         </label>
                         <label>
@@ -444,6 +484,7 @@ function ClientApp() {
                             value={invitePassword}
                             onChange={(e) => setInvitePassword(e.target.value)}
                             autoComplete="new-password"
+                            maxLength={128}
                           />
                         </label>
                       </>
@@ -453,14 +494,15 @@ function ClientApp() {
                       className="primary"
                       disabled={
                         busy ||
-                        (invitePreview !== null && !invitePreview.valid) ||
+                        previewLoading || !invitePreview?.valid ||
                         (inviteMode === 'new_user' &&
-                          (!inviteToken || !inviteDisplayName || invitePassword.length < 12))
+                          (!inviteToken || invitePassword.length < 12))
                       }
                       onClick={() => void run(registerAndAcceptInvitation)}
                     >
                       {inviteMode === 'new_user' ? 'Activate Account & Accept Invitation' : 'Continue to Sign In'}
                     </button>
+                    <button type="button" disabled={busy || previewLoading || !inviteToken} onClick={() => void loadInvitePreview(inviteToken)}>Check invitation</button>
                   </div>
                 </div>
               )}
@@ -584,29 +626,24 @@ function ClientApp() {
             {showAcceptInSession && (
               <div className="panel" style={{ marginTop: 14 }}>
                 <h2>Accept Organization Invitation</h2>
+                {invitePreview && <p role={invitePreview.valid ? 'status' : 'alert'}>{invitePreview.valid ? `Join ${invitePreview.companyName ?? invitePreview.tenantName} as ${invitePreview.role} using ${invitePreview.email}.` : invitePreview.reason}</p>}
                 <label>
                   Invitation Token
-                  <input value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
-                </label>
-                <label>
-                  Display Name
-                  <input
-                    value={inviteDisplayName}
-                    onChange={(e) => setInviteDisplayName(e.target.value)}
-                  />
+                  <input type="password" autoComplete="off" spellCheck={false} value={inviteToken} onChange={(e) => setInviteToken(e.target.value)} />
                 </label>
                 <div className="actions">
                   <button
                     type="button"
                     className="primary"
-                    disabled={busy || !inviteToken}
+                    disabled={busy || previewLoading || !invitePreview?.valid}
                     onClick={() =>
-                      void run(acceptSignedInInvitation, 'Invitation accepted and workspace activated.')
+                      void run(acceptSignedInInvitation)
                     }
                   >
                     Accept Invitation
                   </button>
-                  <button type="button" onClick={() => setShowAcceptInSession(false)}>
+                  <button type="button" disabled={busy || previewLoading || !inviteToken} onClick={() => void loadInvitePreview(inviteToken)}>Check invitation</button>
+                  <button type="button" onClick={() => { setShowAcceptInSession(false); setInviteToken(''); savePending(invitationStorageKey, ''); }}>
                     Cancel
                   </button>
                 </div>
