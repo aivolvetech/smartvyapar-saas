@@ -15,14 +15,15 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
   async function refreshSession(): Promise<AuthSession | null> {
     const result = await client.getSession();
     const data = result.data as
-      | { user?: { id: string; email?: string }; session?: { token?: string } }
+      | { user?: { id: string; email?: string }; session?: { token?: string; aal?: string } }
       | null;
     if (!data?.user?.id) {
       currentSession = null;
     } else {
       currentSession = {
         accessToken: 'cookie-session',
-        user: { id: data.user.id, email: data.user.email }
+        user: { id: data.user.id, email: data.user.email },
+        mfaLevel: data.session?.aal === 'aal2' ? 'aal2' : 'aal1'
       };
     }
     for (const listener of listeners) {
@@ -52,6 +53,7 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
     async signInWithPassword(email: string, password: string): Promise<{ twoFactorRequired: boolean }> {
       const result = await client.signIn.email({ email, password });
       if (result.error) {
+        if (result.error.status === 429) throw new Error('Too many sign-in attempts. Wait one minute before trying again.');
         throw new Error('Sign in failed. Check credentials or email verification.');
       }
       const data = result.data as { twoFactorRedirect?: boolean } | null;
@@ -97,6 +99,7 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
       }
       const result = await client.twoFactor.enable({ password });
       if (result.error || !result.data) {
+        if (result.error?.status === 429) throw new Error('Too many MFA attempts. Wait one minute before trying again.');
         throw new Error('Unable to enable TOTP MFA.');
       }
       const data = result.data as { totpURI?: string; backupCodes?: string[] };
@@ -119,6 +122,7 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
     async verifyTotp(_factorId: string, code: string): Promise<void> {
       const result = await client.twoFactor.verifyTotp({ code });
       if (result.error) {
+        if (result.error.status === 429) throw new Error('Too many MFA attempts. Wait one minute before trying again.');
         throw new Error('Verification failed.');
       }
       await refreshSession();

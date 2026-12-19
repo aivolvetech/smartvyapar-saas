@@ -11,6 +11,8 @@ export interface AuthUser {
 export interface AuthSession {
   accessToken: string;
   user: AuthUser;
+  /** Server-reported session assurance, used only to guide the enrollment UI. */
+  mfaLevel?: 'aal1' | 'aal2';
 }
 
 export interface MfaFactor {

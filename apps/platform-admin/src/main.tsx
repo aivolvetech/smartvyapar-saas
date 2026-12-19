@@ -692,7 +692,8 @@ function PlatformAdminApp() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        if (!window.confirm(`Resend the invitation to ${onboardingResult.adminEmail}? The previous activation link will stop working.`)) return;
                         void run(async () => {
                           const resent = await api.resendPlatformTenantInvitation(
                             onboardingResult.tenantId,
@@ -702,8 +703,9 @@ function PlatformAdminApp() {
                             ...onboardingResult,
                             emailDelivery: resent.emailDelivery
                           });
-                        }, 'Invitation email re-sent (previous token rotated).')
-                      }
+                          setNotice(`Invitation link rotated. Email delivery: ${resent.emailDelivery.status}.`);
+                        });
+                      }}
                     >
                       Resend Invitation Email
                     </button>
@@ -975,12 +977,14 @@ function PlatformAdminApp() {
                                   <button
                                     type="button"
                                     disabled={busy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      if (!window.confirm(`Resend the invitation to ${inv.email}? The previous activation link will stop working.`)) return;
                                       void run(async () => {
-                                        await api.resendPlatformTenantInvitation(selectedTenant.id, inv.id);
+                                        const resent = await api.resendPlatformTenantInvitation(selectedTenant.id, inv.id);
                                         await inspectTenant(selectedTenant.id);
-                                      }, `Resent invitation to ${inv.email}.`)
-                                    }
+                                        setNotice(`Invitation link rotated for ${inv.email}. Email delivery: ${resent.emailDelivery.status}.`);
+                                      });
+                                    }}
                                   >
                                     Resend
                                   </button>
@@ -989,12 +993,13 @@ function PlatformAdminApp() {
                                   <button
                                     type="button"
                                     disabled={busy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      if (!window.confirm(`Revoke the invitation for ${inv.email}? Its activation link will stop working.`)) return;
                                       void run(async () => {
                                         await api.revokePlatformTenantInvitation(selectedTenant.id, inv.id);
                                         await inspectTenant(selectedTenant.id);
-                                      }, `Revoked invitation for ${inv.email}.`)
-                                    }
+                                      }, `Revoked invitation for ${inv.email}.`);
+                                    }}
                                   >
                                     Revoke
                                   </button>
