@@ -183,7 +183,7 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
                     expiresAt: res.expiresAt
                   });
                   setInviteEmail('');
-                }, 'Invitation created cleanly. Share the generated token below with the recipient.')
+                }, 'Invitation created cleanly.')
               }
             >
               Send Invite
@@ -255,6 +255,7 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
                     <th>Email</th>
                     <th>Role</th>
                     <th>Status</th>
+                    <th>Email Delivery</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -264,7 +265,22 @@ export function AdminConsole({ tenantId, api, onMessage }: AdminConsoleProps) {
                       <td>{inv.email}</td>
                       <td>{inv.role}</td>
                       <td>{inv.status}</td>
-                      <td>
+                      <td>{inv.email_delivery_status ?? 'PENDING'}</td>
+                      <td className="actions">
+                        {(inv.status === 'PENDING' || inv.status === 'EXPIRED') && (
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() =>
+                              void runAction(
+                                () => api.resendInvitation(tenantId, inv.id).then(() => {}),
+                                'Invitation email re-sent.'
+                              )
+                            }
+                          >
+                            Resend
+                          </button>
+                        )}
                         {inv.status === 'PENDING' && (
                           <button
                             type="button"

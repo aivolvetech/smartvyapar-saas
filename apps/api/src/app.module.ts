@@ -7,10 +7,11 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessController } from './access/access.controller.js';
 import { AuthService } from './auth/auth.service.js';
-import { parseEnv, type AppEnv } from './config/env.js';
+import { APP_ENV, parseEnv, type AppEnv } from './config/env.js';
 import { DatabaseService } from './database/database.service.js';
 import { HealthController } from './health/health.controller.js';
 import { IdentityController } from './identity/identity.controller.js';
+import { EmailService } from './notifications/email.service.js';
 import { PlatformLicensingController } from './licensing/platform-licensing.controller.js';
 import { TenantLicensingController } from './licensing/tenant-licensing.controller.js';
 import { OrganizationController } from './organization/organization.controller.js';
@@ -48,8 +49,6 @@ import { FinancialEventProcessorService } from './accounting/financial-event-pro
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
 import { DistributionReportService } from './distribution/distribution-report.service.js';
-
-export const APP_ENV = 'APP_ENV';
 
 @Module({
   imports: [
@@ -102,6 +101,7 @@ export const APP_ENV = 'APP_ENV';
       provide: APP_GUARD,
       useClass: ThrottlerGuard
     },
+    EmailService,
     DynamicRecordsService,
     ApprovalService,
     AutomationEngineService,
