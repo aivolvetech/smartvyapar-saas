@@ -316,8 +316,25 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
     assert.ok(token2, 'verify-totp must emit real bearer token via set-auth-token');
     observedTokens.push(token2);
 
+    const sessCheck2 = await apiReq(baseUrl, '/api/auth/get-session', { bearerToken: token2 });
+    const dbSessCount = (
+      await adminPool.query(
+        `SELECT count(*)::int AS n FROM sv_auth.ba_session WHERE "userId" = $1 AND "expiresAt" > now()`,
+        [ownerBa.id]
+      )
+    ).rows[0]?.n;
+    assert.equal(
+      sessCheck2.status,
+      200,
+      `get-session failed: status=${sessCheck2.status} dbActiveSessions=${dbSessCount} body=${JSON.stringify(sessCheck2.json)}`
+    );
+
     const okBeforeLogout = await apiReq(baseUrl, '/v1/tenants', { bearerToken: token2 });
-    assert.equal(okBeforeLogout.status, 200);
+    assert.equal(
+      okBeforeLogout.status,
+      200,
+      `tenants failed: getSession=${JSON.stringify(sessCheck2.json)} dbActiveSessions=${dbSessCount} res=${JSON.stringify(okBeforeLogout.json)}`
+    );
 
     const signOutRes = await apiReq(baseUrl, '/api/auth/sign-out', {
       method: 'POST',
