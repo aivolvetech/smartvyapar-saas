@@ -303,7 +303,10 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       body: JSON.stringify({ email: ownerEmail, password: ownerPass })
     });
     assert.equal(signIn2.status, 200);
-    const twoFactorChallengeCookie = signIn2.headers.get('set-cookie')?.split(';')[0];
+    const twoFactorChallengeCookie = signIn2.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
 
     const verify2 = await apiReq(baseUrl, '/api/auth/two-factor/verify-totp', {
       method: 'POST',
@@ -436,7 +439,10 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       body: JSON.stringify({ email: ownerEmail, password: ownerPass })
     });
     assert.equal(ownerSignIn3.status, 200);
-    const ownerChallengeCookie3 = ownerSignIn3.headers.get('set-cookie')?.split(';')[0];
+    const ownerChallengeCookie3 = ownerSignIn3.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
 
     const ownerVerify3 = await apiReq(baseUrl, '/api/auth/two-factor/verify-totp', {
       method: 'POST',
