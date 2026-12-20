@@ -39,7 +39,7 @@ export class AuthService {
   }
 
   async verifyRequest(req: Request): Promise<AuthenticatedIdentity> {
-    const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
+    const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9._~+/=%-]+)$/)?.[1];
     if (token) {
       if (token.length < 16 || token.length > 8192) {
         throw new UnauthorizedException();

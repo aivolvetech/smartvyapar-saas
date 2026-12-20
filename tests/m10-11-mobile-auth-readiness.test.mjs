@@ -37,6 +37,16 @@ test('AuthService accepts opaque Better Auth bearer session tokens for native mo
   assert.equal(seenToken, 'opaque_better_auth_session_token_1234567890');
   assert.equal(identity.authMethod, 'bearer');
   assert.equal(identity.aal, 'aal2');
+
+  // Signed Better Auth set-auth-token values contain base64/URL-encoded characters (+, /, =, %)
+  const signedToken = 'sessionId1234567890.hmacSignature+With/Slash%3D';
+  const signedIdentity = await authService.verifyRequest({
+    headers: {
+      authorization: `Bearer ${signedToken}`
+    }
+  });
+  assert.equal(seenToken, signedToken);
+  assert.equal(signedIdentity.authMethod, 'bearer');
 });
 
 test('AuthService still enforces 3-part JWT format for OIDC bearer tokens and rejects short tokens', async () => {
