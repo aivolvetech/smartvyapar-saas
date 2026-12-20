@@ -30,6 +30,7 @@ import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js'
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
+import { ReportDirectory } from './workspace/ReportDirectory.js';
 import {
   UniversalSearchModal,
   type UniversalSearchTarget
@@ -437,52 +438,6 @@ function Icon({ route }: { route: Route }) {
     <span className="rdms-nav-icon" aria-hidden="true">
       {icons[route] ?? '·'}
     </span>
-  );
-}
-
-function EmptyPrototype({
-  route,
-  title,
-  description,
-  entitledSales,
-  onProbeSales
-}: {
-  route: Route;
-  title: string;
-  description: string;
-  entitledSales: boolean;
-  onProbeSales?: () => Promise<void>;
-}) {
-  const isSales = route.startsWith('sales-') || route === 'credit-notes';
-  return (
-    <section className="rdms-prototype panel">
-      <div className="rdms-prototype-icon" aria-hidden="true">
-        ◫
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <span className="rdms-status">COMING SOON</span>
-        <h2>{title}</h2>
-        <p>{description}</p>
-        <p className="rdms-muted">
-          This module is scheduled for M06+. Creating transactions and importing files remain
-          disabled until backend module APIs ship.
-        </p>
-        <div className="actions" style={{ marginBottom: 14 }}>
-          <button type="button" disabled>
-            Create record
-          </button>
-          <button type="button" disabled>
-            Import CSV / Excel
-          </button>
-          {isSales && onProbeSales && (
-            <button type="button" className="primary" onClick={() => void onProbeSales()}>
-              Verify Sales Entitlement ({entitledSales ? 'Enabled' : 'Not Entitled'})
-            </button>
-          )}
-        </div>
-        <RecordList records={[]} />
-      </div>
-    </section>
   );
 }
 
@@ -953,18 +908,6 @@ export function RdmsWorkspace({
           }
         });
       }
-    }
-  }
-
-  async function probeSalesAccess() {
-    try {
-      const res = await api.probeSalesAccess(tenantId);
-      onMessage(
-        `Sales entitlement verified cleanly (feature=${res.feature}, allowed=${res.allowed}).`,
-        'success'
-      );
-    } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Sales entitlement check failed.', 'error');
     }
   }
 
@@ -1515,56 +1458,6 @@ export function RdmsWorkspace({
                 <h1>{meta.title}</h1>
                 <p>{meta.description}</p>
               </div>
-              {route !== 'administration' &&
-                route !== 'approvals' &&
-                !route.startsWith('custom:') &&
-                ![
-                  'products',
-                  'categories',
-                  'brands',
-                  'units',
-                  'customers',
-                  'suppliers',
-                  'price-lists',
-                  'tax',
-                  'sales-dashboard',
-                  'sales-orders',
-                  'sales-invoices',
-                  'sales-returns',
-                  'credit-notes',
-                  'sales-delivery',
-                  'sales-pos',
-                  'sales-held',
-                  'sales-sessions',
-                  'purchase-dashboard',
-                  'purchase-orders',
-                  'purchase-receipts',
-                  'purchase-invoices',
-                  'purchase-returns',
-                  'debit-notes',
-                  'stock-overview',
-                  'stock-ledger',
-                  'stock-adjustments',
-                  'stock-transfers',
-                  'warehouse-management',
-                  'distribution-dashboard',
-                  'distribution-territories',
-                  'distribution-routes',
-                  'distribution-stops',
-                  'distribution-orders',
-                  'distribution-collections',
-                  'distribution-hierarchy',
-                  'distribution-field-force',
-                  'distribution-schemes',
-                  'distribution-claims',
-                  'distribution-targets',
-                  'distribution-replenishment',
-                  'distribution-reports'
-                ].includes(route) && (
-                  <button type="button" disabled className="primary">
-                    Create {meta.title.replace(/s$/, '')}
-                  </button>
-                )}
             </div>
           )}
 
@@ -1872,16 +1765,10 @@ export function RdmsWorkspace({
                     warehouses={visibleWarehouses}
                     onMessage={onMessage}
                   />
+                ) : tab.route === 'reports' ? (
+                  <ReportDirectory onOpenRoute={(nextRoute) => visit(nextRoute as Route)} />
                 ) : (
-                  <EmptyPrototype
-                    route={tab.route as Route}
-                    title={DETAIL[tab.route as StandardRoute]?.title ?? tab.title}
-                    description={
-                      DETAIL[tab.route as StandardRoute]?.description ?? 'Module workspace'
-                    }
-                    entitledSales={ctx.features.some((f) => f.startsWith('sales'))}
-                    onProbeSales={probeSalesAccess}
-                  />
+                  <section className="panel"><h2>Workspace unavailable</h2><p>This saved workspace is no longer available. Choose a module from the navigation.</p><button type="button" onClick={() => visit('dashboard')}>Open dashboard</button></section>
                 )}
               </div>
             );

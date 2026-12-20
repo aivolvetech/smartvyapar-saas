@@ -46,6 +46,30 @@
 .rdms-dark .rdms-topbar { border-color: var(--rdms-border); }
 .rdms-dark th, .rdms-dark .rdms-tabbar { background: #292c35; color: #c9cbd4; }
 .rdms-dark tbody tr:hover { background: #2b2b38; }
+/* One presentation grammar for the existing operational modules; modes change density only. */
+.rdms-app .onboarding-controls { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rdms-app .onboarding-controls:disabled { opacity: .8; }
+.rdms-app .onboarding-import-toolbar { align-items: end; }
+.rdms-app .onboarding-import-toolbar label { min-width: 180px; flex: 1; }
+.rdms-app .onboarding-panel input[type=file] { width: 100%; max-width: 100%; padding: 7px; background: var(--rdms-surface); border: 1px solid var(--rdms-border); }
+.rdms-app .onboarding-panel input[type=file]::file-selector-button { margin-right: 10px; border: 1px solid var(--rdms-border); padding: 5px 8px; border-radius: 3px; cursor: pointer; }
+.rdms-app .report-directory-toolbar { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+.rdms-app .report-directory-toolbar label:first-child { flex: 1; min-width: 220px; }
+.rdms-app .report-directory-toolbar label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; }
+.rdms-app .report-directory-toolbar input, .rdms-app .report-directory-toolbar select { min-height: 36px; width: 100%; }
+.rdms-app .report-directory .data-panel { overflow-x: auto; }
+.rdms-app .report-directory table { width: 100%; border-collapse: collapse; }
+.rdms-app .report-directory .report-name { padding: 0; color: #654785; background: transparent; border: 0; text-align: left; font-weight: 600; }
+.rdms-app .report-directory-empty { padding: 30px 12px; text-align: center; }
+.rdms-app .report-directory td:last-child { width: 85px; white-space: nowrap; }
+.rdms-app .data-panel { min-width: 0; }
+.rdms-app .panel-heading h3, .rdms-app .panel-heading h2 { margin: 0; }
+.rdms-app textarea { border-radius: 4px; font-size: 13px; }
+.rdms-app label { line-height: 1.5; }
+.rdms-app .rdms-title-row { align-items: center; margin-bottom: 14px; }
+.rdms-app .rdms-title-row h1 { margin-bottom: 4px; }
+.rdms-app .rdms-title-row p { margin: 0; max-width: 85ch; font-size: 13px; }
+.rdms-dark .report-directory .report-name { color: #cbb6e2; }
 @media(max-width:700px) {
   .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 220px; }
   .rdms-app .rdms-tabbar { flex-wrap: wrap; }
@@ -53,4 +77,7 @@
   .rdms-app .client-order-entry { padding: 10px; }
   .rdms-app .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
   .rdms-app .rdms-welcome h1 { font-size: 19px; }
+  .rdms-app .report-directory-toolbar label { width: 100%; }
+  .rdms-app .report-directory th:nth-child(3), .rdms-app .report-directory td:nth-child(3) { display: none; }
+  .rdms-app .onboarding-import-toolbar { display: grid; grid-template-columns: minmax(0,1fr); }
 }

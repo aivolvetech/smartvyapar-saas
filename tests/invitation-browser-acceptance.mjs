@@ -189,6 +189,10 @@ try {
     await screenshot(page, 'first-login-mobile');
   });
   // Additional adversarial and existing-account scenarios run against real controller endpoints.
+  if (process.env.SV_TEST_WEB_CLOSURE === '1') {
+    const { verifyWebClosure } = await import('./helpers/web-closure-workflows.mjs');
+    await verifyWebClosure({ page, context, adminContext, tenantId: onboard.tenantId, req, check, screenshot, pool, suffix });
+  }
   await check('Used invitation is clearly rejected', async () => {
     const anonymous = await browser.newContext(); const p = await anonymous.newPage();
     await p.goto(`${clientOrigin}/?invite=${onboard.invitationToken}`);
@@ -311,10 +315,13 @@ try {
   });
   // Fail on application exceptions or secret-bearing console output; expected HTTP denials are counted separately.
   assert.ok(browserErrors.every(m => !secrets.some(secret => m.includes(secret))), 'Sensitive material in browser console');
-  const unexpected = browserErrors.filter(m => !/Failed to load resource: the server responded with a status of (400|401|403|409|429)/.test(m));
+  if (process.env.SV_TEST_WEB_CLOSURE === '1') assert.equal(browserErrors.filter(m => /net::ERR_FAILED/.test(m)).length, 1, 'Only the deliberately lost import response may produce a network error');
+  const unexpected = browserErrors.filter(m => !/Failed to load resource: the server responded with a status of (400|401|403|409|429)/.test(m) && !(process.env.SV_TEST_WEB_CLOSURE === '1' && /net::ERR_FAILED/.test(m)));
   assert.deepEqual(unexpected, []);
   fs.writeFileSync(path.join(evidence, 'results.json'), JSON.stringify({ source: 'PR16 plus frontend corrections', results, passed: results.length, failed: 0, email: 'SMTP sink received actual application messages; external inbox delivery not tested', unexpectedConsoleErrors: unexpected.length }, null, 2));
 } catch (error) {
+  const failedPage = browser?.contexts()[1]?.pages()[0];
+  if (failedPage) await screenshot(failedPage, 'failure-diagnostic').catch(() => {});
   let message = error instanceof Error ? error.message : String(error);
   for (const secret of secrets) message = message.replaceAll(secret, '[REDACTED]');
   console.error(message);
