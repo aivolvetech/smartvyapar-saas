@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { createAuthMiddleware } from 'better-auth/api';
-import { twoFactor } from 'better-auth/plugins';
+import { bearer, twoFactor } from 'better-auth/plugins';
 import { DEFAULT_BRANDING } from '@sv/shared-types';
 import { createDatabasePool } from '@sv/database';
 import type { Pool } from 'pg';
@@ -147,6 +147,7 @@ export function createBetterAuthInstance(env: AppEnv) {
       })
     },
     plugins: [
+      bearer(),
       twoFactor({
         issuer: DEFAULT_BRANDING.productName,
         twoFactorTable: 'sv_auth.ba_two_factor'
