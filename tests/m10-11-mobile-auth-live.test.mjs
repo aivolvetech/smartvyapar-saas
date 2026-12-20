@@ -350,14 +350,29 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
     const afterLogout = await apiReq(baseUrl, '/v1/tenants', { bearerToken: token2 });
     assert.equal(afterLogout.status, 401);
 
-    // 5. Preserve existing web cookie authentication
+    // 5. Preserve existing web cookie authentication (including TOTP 2FA challenge)
     const webSignIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: clientOrigin },
       body: JSON.stringify({ email: ownerEmail, password: ownerPass })
     });
     assert.equal(webSignIn.status, 200);
-    const webCookie = webSignIn.headers.get('set-cookie').split(';')[0];
+    const webChallengeCookie = webSignIn.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    const webVerify = await apiReq(baseUrl, '/api/auth/two-factor/verify-totp', {
+      method: 'POST',
+      cookie: webChallengeCookie,
+      headers: { Origin: clientOrigin },
+      body: { code: generateTotp(totpSecret) }
+    });
+    assert.equal(webVerify.status, 200);
+    const webCookie = webVerify.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .find((c) => c.startsWith('better-auth.session_token='));
+    assert.ok(webCookie);
     const webTenants = await apiReq(baseUrl, '/v1/tenants', { cookie: webCookie });
     assert.equal(webTenants.status, 200);
 
