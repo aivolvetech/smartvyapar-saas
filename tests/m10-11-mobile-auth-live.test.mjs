@@ -296,29 +296,25 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
     const expiredRes = await apiReq(baseUrl, '/v1/tenants', { bearerToken });
     assert.equal(expiredRes.status, 401);
 
-    // 4d. Fresh mobile sign-in -> TOTP -> logout invalidates bearer token
+    // 4d. Fresh mobile sign-in (with 2FA enabled) -> TOTP -> bearer token -> logout invalidates bearer token
     const signIn2 = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: clientOrigin },
       body: JSON.stringify({ email: ownerEmail, password: ownerPass })
     });
     assert.equal(signIn2.status, 200);
-    let token2 = signIn2.headers.get('set-auth-token');
-    assert.ok(token2);
-    observedTokens.push(token2);
+    const twoFactorChallengeCookie = signIn2.headers.get('set-cookie')?.split(';')[0];
 
     const verify2 = await apiReq(baseUrl, '/api/auth/two-factor/verify-totp', {
       method: 'POST',
-      bearerToken: token2,
+      cookie: twoFactorChallengeCookie,
       headers: { Origin: clientOrigin },
       body: { code: generateTotp(totpSecret) }
     });
     assert.equal(verify2.status, 200);
-    const rotated2 = verify2.headers.get('set-auth-token');
-    if (rotated2) {
-      token2 = rotated2;
-      observedTokens.push(token2);
-    }
+    const token2 = verify2.headers.get('set-auth-token');
+    assert.ok(token2, 'verify-totp must emit real bearer token via set-auth-token');
+    observedTokens.push(token2);
 
     const okBeforeLogout = await apiReq(baseUrl, '/v1/tenants', { bearerToken: token2 });
     assert.equal(okBeforeLogout.status, 200);
@@ -423,22 +419,18 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       body: JSON.stringify({ email: ownerEmail, password: ownerPass })
     });
     assert.equal(ownerSignIn3.status, 200);
-    let ownerToken3 = ownerSignIn3.headers.get('set-auth-token');
-    assert.ok(ownerToken3);
-    observedTokens.push(ownerToken3);
+    const ownerChallengeCookie3 = ownerSignIn3.headers.get('set-cookie')?.split(';')[0];
 
     const ownerVerify3 = await apiReq(baseUrl, '/api/auth/two-factor/verify-totp', {
       method: 'POST',
-      bearerToken: ownerToken3,
+      cookie: ownerChallengeCookie3,
       headers: { Origin: clientOrigin },
       body: { code: generateTotp(totpSecret) }
     });
     assert.equal(ownerVerify3.status, 200);
-    const rotated3 = ownerVerify3.headers.get('set-auth-token');
-    if (rotated3) {
-      ownerToken3 = rotated3;
-      observedTokens.push(ownerToken3);
-    }
+    const ownerToken3 = ownerVerify3.headers.get('set-auth-token');
+    assert.ok(ownerToken3);
+    observedTokens.push(ownerToken3);
 
     const revokeRes = await apiReq(baseUrl, `/v1/tenants/${tenantA}/security/sessions/revoke`, {
       method: 'POST',

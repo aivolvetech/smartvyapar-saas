@@ -147,11 +147,11 @@ export function createBetterAuthInstance(env: AppEnv) {
       })
     },
     plugins: [
-      bearer(),
       twoFactor({
         issuer: DEFAULT_BRANDING.productName,
         twoFactorTable: 'sv_auth.ba_two_factor'
-      })
+      }),
+      bearer()
     ]
   });
 
