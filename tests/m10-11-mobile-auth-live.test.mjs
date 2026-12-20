@@ -231,7 +231,8 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       headers: { 'X-SV-Client-Channel': 'MOBILE' }
     });
     assert.equal(ctxRes.status, 200);
-    assert.equal(ctxRes.json.channel, 'MOBILE');
+    assert.equal(ctxRes.json.tenantId, tenantA);
+    assert.equal(ctxRes.json.role, 'OWNER');
 
     // 3. Pre-MFA access denial on CORE_ADMIN endpoint, then TOTP enrollment & post-MFA aal2 success
     const preMfaAdmin = await apiReq(baseUrl, `/v1/tenants/${tenantA}/invitations`, {
