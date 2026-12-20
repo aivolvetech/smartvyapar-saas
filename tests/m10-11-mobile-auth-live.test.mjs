@@ -139,8 +139,8 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
     createdLicenseTypeIds.push(noMobileLtId);
     await adminPool.query(
       `INSERT INTO sv_control.license_type
-         (id, code, name, description, allowed_modules, max_permissions, default_validity_days, api_access, desktop_access, mobile_access, read_only, active)
-       VALUES ($1, $2, 'Web Only Test', 'Blocks mobile channel', ARRAY['inventory'], 50, 365, false, true, false, false, true)`,
+         (id, code, name, description, allowed_modules, max_permissions, default_validity_days, user_capacity, api_access, desktop_access, mobile_access, active)
+       VALUES ($1, $2, 'Web Only Test', 'Blocks mobile channel', ARRAY['inventory'], 50, 365, 100, false, true, false, true)`,
       [noMobileLtId, `web_only_${noMobileLtId.slice(0, 8)}`]
     );
 
