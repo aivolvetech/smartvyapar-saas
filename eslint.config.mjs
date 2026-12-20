@@ -9,6 +9,10 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/dist/**',
       '**/coverage/**',
+      'apps/mobile/.expo/**',
+      'apps/mobile/dist-android/**',
+      'apps/mobile/android/**',
+      'apps/mobile/ios/**',
       '.sf/**'
     ]
   },
@@ -33,7 +37,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['apps/client-web/**/*.{ts,tsx}', 'apps/platform-admin/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}'],
+    files: ['apps/client-web/**/*.{ts,tsx}', 'apps/platform-admin/**/*.{ts,tsx}', 'apps/mobile/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': reactHooks
     },

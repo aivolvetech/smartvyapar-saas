@@ -1,0 +1,36 @@
+{
+  "platform": "Expo web in Chromium, not an Android/iOS device",
+  "results": [
+    {
+      "name": "Expo web sign-in and actual Better Auth TOTP challenge",
+      "status": "PASS"
+    },
+    {
+      "name": "Authorized tenant, organization, branch and warehouse selection",
+      "status": "PASS"
+    },
+    {
+      "name": "Backend denies another tenant while MOBILE header is present",
+      "status": "PASS"
+    },
+    {
+      "name": "License/access view, dark mode, connection check and tablet layout",
+      "status": "PASS"
+    },
+    {
+      "name": "Sign-out clears workspace and blocks direct authenticated navigation",
+      "status": "PASS"
+    },
+    {
+      "name": "Mobile invitation survives reload, creates password, accepts membership and enforces real MFA enrollment",
+      "status": "PASS"
+    },
+    {
+      "name": "Existing mobile account accepts another invitation without resetting password or retaining the old business context",
+      "status": "PASS"
+    }
+  ],
+  "passed": 7,
+  "failed": 0,
+  "pageErrors": 0
+}
