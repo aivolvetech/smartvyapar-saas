@@ -76,7 +76,7 @@ const cookie = (value) => {
 };
 const openModule = async (targetPage, label) => {
   await targetPage
-    .locator('nav[aria-label="Modules"] button')
+    .locator('nav[aria-label="Modules"] button:visible')
     .filter({ hasText: label })
     .first()
     .click();
