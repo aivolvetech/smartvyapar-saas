@@ -28,7 +28,9 @@ const hierarchyProductSchema = z.strictObject({ productId: uuidSchema, effective
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const salesForceSchema = z.strictObject({ territoryId: uuidSchema, userId: uuidSchema, assignmentRole: z.enum(['REPRESENTATIVE','SUPERVISOR']), effectiveFrom: dateSchema, effectiveTo: dateSchema.nullish(), reason: z.string().trim().min(3).max(500) });
 const beatPlanSchema = z.strictObject({ routeId: uuidSchema, representativeUserId: uuidSchema, visitDate: dateSchema, notes: z.string().trim().max(500).optional() });
-const visitTransitionSchema = z.strictObject({ action: z.enum(['CHECK_IN','COMPLETE','MISS','RESCHEDULE']), productive: z.boolean().optional(), orderId: uuidSchema.nullish(), collectionId: uuidSchema.nullish(), remarks: z.string().trim().min(3).max(500), rescheduledDate: dateSchema.optional() });
+const visitTransitionSchema = z.strictObject({ action: z.enum(['CHECK_IN','COMPLETE','MISS','RESCHEDULE']), productive: z.boolean().optional(), orderId: uuidSchema.nullish(), collectionId: uuidSchema.nullish(), remarks: z.string().trim().min(3).max(500), rescheduledDate: dateSchema.optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracyM: z.number().min(0).max(100000).optional() });
+const attendanceCheckInSchema = z.strictObject({ organizationId: uuidSchema, branchId: uuidSchema.nullish(), attendanceDate: dateSchema.optional(), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyM: z.number().min(0).max(100000).optional(), notes: z.string().trim().max(500).optional(), idempotencyKey: z.string().trim().min(8).max(96) });
+const attendanceCheckOutSchema = z.strictObject({ attendanceDate: dateSchema.optional(), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyM: z.number().min(0).max(100000).optional(), notes: z.string().trim().max(500).optional(), idempotencyKey: z.string().trim().min(8).max(96) });
 const visitReviewSchema = z.strictObject({ notes: z.string().trim().min(3).max(500) });
 const schemeSchema = z.strictObject({
   organizationId: uuidSchema, branchId: uuidSchema, code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(160),
@@ -232,6 +234,19 @@ export class DistributionController {
   @Post('outlet-visits/:id/review') reviewOutletVisit(@Req() req: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
     const id = validateInput(uuidSchema, rawId); const input = validateInput(visitReviewSchema, raw);
     return this.run(req, tenantId, 'distribution.visit.review', true, (c, x) => this.service.reviewOutletVisit(c, x, id, input.notes));
+  }
+  @Get('attendance') listAttendance(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('from') rawFrom: string, @Query('to') rawTo: string, @Query('userId') rawUserId?: string) {
+    const from = validateInput(dateSchema, rawFrom); const to = validateInput(dateSchema, rawTo);
+    const userId = rawUserId ? validateInput(uuidSchema, rawUserId) : undefined;
+    return this.run(req, tenantId, 'distribution.visit.read', false, (c, x) => this.service.listAttendance(c, x, from, to, userId));
+  }
+  @Post('attendance/check-in') checkInAttendance(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(attendanceCheckInSchema, raw);
+    return this.run(req, tenantId, 'distribution.visit.manage', true, (c, x) => this.service.checkInAttendance(c, x, input), { organizationId: input.organizationId, branchId: input.branchId ?? undefined });
+  }
+  @Post('attendance/check-out') checkOutAttendance(@Req() req: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(attendanceCheckOutSchema, raw);
+    return this.run(req, tenantId, 'distribution.visit.manage', true, (c, x) => this.service.checkOutAttendance(c, x, input));
   }
   @Get('schemes') schemes(@Req() req: Request, @Param('tenantId') tenantId: string, @Query('organizationId') rawOrganizationId: string) {
     const organizationId = validateInput(uuidSchema, rawOrganizationId);
