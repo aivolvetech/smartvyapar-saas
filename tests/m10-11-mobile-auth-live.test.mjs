@@ -402,10 +402,14 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       [tenantA, opBa.id]
     );
     await adminPool.query(
-      `INSERT INTO sv_control.user_access_assignment
-         (tenant_id, user_id, organization_id, branch_id, warehouse_id)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [tenantA, opBa.id, orgA, branchA, whA]
+      `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id, is_default, active)
+       VALUES ($1, $2, $3, true, true)`,
+      [tenantA, opBa.id, branchA]
+    );
+    await adminPool.query(
+      `INSERT INTO sv_data.user_warehouse_assignment (tenant_id, user_id, warehouse_id, is_default, active)
+       VALUES ($1, $2, $3, true, true)`,
+      [tenantA, opBa.id, whA]
     );
     await adminPool.query(
       `INSERT INTO sv_control.license_assignment (tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
@@ -491,7 +495,8 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
   } finally {
     apiProc.kill('SIGTERM');
     for (const uid of createdBaUsers) {
-      await adminPool.query(`DELETE FROM sv_control.user_access_assignment WHERE user_id = $1`, [uid]).catch(() => {});
+      await adminPool.query(`DELETE FROM sv_data.user_warehouse_assignment WHERE user_id = $1`, [uid]).catch(() => {});
+      await adminPool.query(`DELETE FROM sv_data.user_branch_assignment WHERE user_id = $1`, [uid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_control.license_assignment WHERE user_id = $1`, [uid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_control.membership WHERE user_id = $1`, [uid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_auth.ba_session WHERE "userId" = $1`, [uid]).catch(() => {});
