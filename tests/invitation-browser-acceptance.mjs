@@ -15,8 +15,12 @@ assert.equal(db.hostname, '127.0.0.1');
 assert.match(db.port, /^55\d{3}$/);
 assert.equal(db.pathname, '/smartvyapar_m103_qa');
 const apiOrigin = 'http://127.0.0.1:3388';
-const clientOrigin = 'http://127.0.0.1:5173';
-const adminOrigin = 'http://127.0.0.1:5174';
+const clientPort = process.env.SV_QA_CLIENT_PORT ?? '5173';
+const adminPort = process.env.SV_QA_ADMIN_PORT ?? '5174';
+assert.match(clientPort, /^\d{4,5}$/);
+assert.match(adminPort, /^\d{4,5}$/);
+const clientOrigin = `http://127.0.0.1:${clientPort}`;
+const adminOrigin = `http://127.0.0.1:${adminPort}`;
 const evidence = process.env.SCREENSHOT_DIR ?? '/workspace/invitation-evidence';
 fs.mkdirSync(evidence, { recursive: true });
 const messages = [], results = [], secrets = [], children = [], browserErrors = [];
@@ -45,8 +49,8 @@ function launch(command, args, env = {}) {
 async function check(name, fn) {
   await fn(); results.push({ name, status: 'PASS' }); console.info(`PASS ${name}`);
 }
-async function screenshot(page, name) {
-  await page.screenshot({ path: path.join(evidence, `${name}.png`), mask: [page.locator('input[type=password], .note code, details code')], maskColor: '#d9e0e8', fullPage: true });
+async function screenshot(page, name, fullPage = true) {
+  await page.screenshot({ path: path.join(evidence, `${name}.png`), mask: [page.locator('input[type=password], .note code, details code')], maskColor: '#d9e0e8', fullPage });
 }
 async function req(context, pathname, body, method = body === undefined ? 'GET' : 'POST') {
   const response = await context.request.fetch(`${apiOrigin}${pathname}`, {
@@ -95,8 +99,8 @@ try {
   const serverEnv = { NODE_ENV: 'test', PORT: '3388', HOST: '127.0.0.1', BETTER_AUTH_URL: apiOrigin, CLIENT_WEB_ORIGIN: clientOrigin, PLATFORM_ADMIN_ORIGIN: adminOrigin, EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'QA Smart Vyapar <qa@qa.invalid>', SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.address().port), SMTP_SECURE: 'false' };
   launch('node', ['apps/api/dist/main.js'], serverEnv);
   const webEnv = { VITE_API_URL: `${apiOrigin}/v1`, VITE_BETTER_AUTH_URL: apiOrigin };
-  launch('npm', ['run', 'dev', '-w', '@sv/client-web'], webEnv);
-  launch('npm', ['run', 'dev', '-w', '@sv/platform-admin'], webEnv);
+  launch('npm', ['run', 'dev', '-w', '@sv/client-web', '--', '--port', clientPort, '--strictPort'], webEnv);
+  launch('npm', ['run', 'dev', '-w', '@sv/platform-admin', '--', '--port', adminPort, '--strictPort'], webEnv);
   for (const url of [`${apiOrigin}/v1/health/ready`, clientOrigin, adminOrigin]) await until(async () => { try { return (await fetch(url)).ok; } catch { return false; } }, 'QA services');
   auth = createBetterAuthInstance(parseEnv({ ...process.env, ...serverEnv }));
   const adapter = await auth.auth.$context;
@@ -189,6 +193,10 @@ try {
     await screenshot(page, 'first-login-mobile');
   });
   // Additional adversarial and existing-account scenarios run against real controller endpoints.
+  if (process.env.SV_TEST_WEB_CLOSURE === '1') {
+    const { verifyWebClosure } = await import('./helpers/web-closure-workflows.mjs');
+    await verifyWebClosure({ page, context, adminContext, tenantId: onboard.tenantId, req, check, screenshot, pool, suffix });
+  }
   await check('Used invitation is clearly rejected', async () => {
     const anonymous = await browser.newContext(); const p = await anonymous.newPage();
     await p.goto(`${clientOrigin}/?invite=${onboard.invitationToken}`);
@@ -311,10 +319,13 @@ try {
   });
   // Fail on application exceptions or secret-bearing console output; expected HTTP denials are counted separately.
   assert.ok(browserErrors.every(m => !secrets.some(secret => m.includes(secret))), 'Sensitive material in browser console');
-  const unexpected = browserErrors.filter(m => !/Failed to load resource: the server responded with a status of (400|401|403|409|429)/.test(m));
+  if (process.env.SV_TEST_WEB_CLOSURE === '1') assert.equal(browserErrors.filter(m => /net::ERR_FAILED/.test(m)).length, 1, 'Only the deliberately lost import response may produce a network error');
+  const unexpected = browserErrors.filter(m => !/Failed to load resource: the server responded with a status of (400|401|403|409|429)/.test(m) && !(process.env.SV_TEST_WEB_CLOSURE === '1' && /net::ERR_FAILED/.test(m)));
   assert.deepEqual(unexpected, []);
   fs.writeFileSync(path.join(evidence, 'results.json'), JSON.stringify({ source: 'PR16 plus frontend corrections', results, passed: results.length, failed: 0, email: 'SMTP sink received actual application messages; external inbox delivery not tested', unexpectedConsoleErrors: unexpected.length }, null, 2));
 } catch (error) {
+  const failedPage = browser?.contexts()[1]?.pages()[0];
+  if (failedPage) await screenshot(failedPage, 'failure-diagnostic').catch(() => {});
   let message = error instanceof Error ? error.message : String(error);
   for (const secret of secrets) message = message.replaceAll(secret, '[REDACTED]');
   console.error(message);

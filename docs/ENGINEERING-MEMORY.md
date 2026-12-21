@@ -1,5 +1,9 @@
 # Engineering Memory
 
+## Client Portal operational UI closure — verified integration checkpoint
+
+`feature/ui-m10-11-web-closure` adds CSV file selection, request-context-bound previews, safe retry keys, warehouse-derived stock context and a report directory linking existing secured workspaces. It preserves Classic/Modern, business services, Platform Admin and migrations. See [M10.11-WEB-UI-CLOSURE.md](M10.11-WEB-UI-CLOSURE.md) for actual checks: after integrating PR #18 (`92e2b7d`), local Web acceptance passed 21/21 and unit tests 121+4, with both integrated checkpoint CI runs green. The shared identical-backend PostgreSQL suite passed 42/42. Native mobile TOTP origin integration remains a separate PR #20 blocker. No release or merge completion is claimed by this checkpoint.
+
 ## P0 invitation frontend verification (PR #16 follow-up)
 
 Frontend branch `fix/ui-invitation-first-login` is based on invitation PR #16 at `36af0c7`. It fixes invitation recovery across reload/sign-in/TOTP, existing-account MFA and tenant routing, preview retry errors, and the active User Management resend/delivery controls. The invitation-link page no longer asks for Display Name; it reuses the invitation recipient details. Real Chromium tests use disposable PostgreSQL 18, normal role grants, Better Auth + TOTP and a controlled SMTP sink. See [P0-INVITATION-FRONTEND-QA.md](P0-INVITATION-FRONTEND-QA.md) and its sanitized evidence for actual verification. No backend, migration, production or staging configuration is changed. Local Prisma engine downloads and hosted staging connectivity remain blocked by proxy 403; external inbox delivery is not certified.
