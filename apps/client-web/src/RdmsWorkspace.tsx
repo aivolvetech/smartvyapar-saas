@@ -258,10 +258,6 @@ const NAVIGATION: NavGroup[] = [
       { route: 'distribution-reports', label: 'Distribution Reports' }
     ]
   },
-  {
-    label: 'Administration',
-    items: [{ route: 'administration', label: 'Client Setup & Security' }]
-  },
   { label: 'Reports', items: [{ route: 'reports', label: 'Business Reports' }] }
 ];
 
@@ -977,10 +973,14 @@ export function RdmsWorkspace({
     }
     return DETAIL[r as StandardRoute]?.title ?? r;
   };
+  const businessRecent = recent.filter((id) => id !== 'administration');
   const results = useMemo(
     () =>
       [
         ...NAVIGATION.flatMap((group) => group.items),
+        ...(canAdmin
+          ? [{ route: 'administration' as const, label: 'Setup & Administration' }]
+          : []),
         ...customTabs
           .filter((t) => t.object_api_name)
           .map((t) => ({
@@ -990,7 +990,7 @@ export function RdmsWorkspace({
       ]
         .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
         .slice(0, 7),
-    [search, customTabs]
+    [search, customTabs, canAdmin]
   );
   const activeCustomTab = route.startsWith('custom:')
     ? (customTabs.find((t) => t.object_api_name === route.slice('custom:'.length)) ?? null)
@@ -1049,6 +1049,7 @@ export function RdmsWorkspace({
                             ? 'administration'
                             : ni.route
                     ) as Route;
+                    if (mappedRoute === 'administration') return null;
                     return (
                       <button
                         type="button"
@@ -1072,18 +1073,17 @@ export function RdmsWorkspace({
               <button type="button" onClick={() => visit('approvals')}>
                 <span>My Approvals &amp; Tasks</span>
               </button>
-              <button type="button" onClick={() => visit('administration')}>
-                <span>Administration</span>
-              </button>
-              {favorites.map((id) => (
-                <button type="button" key={id} onClick={() => visit(id)}>
-                  <span>★ {getRouteTitle(id)}</span>
-                </button>
-              ))}
-              {recent.length > 0 && (
+              {favorites
+                .filter((id) => id !== 'administration')
+                .map((id) => (
+                  <button type="button" key={id} onClick={() => visit(id)}>
+                    <span>★ {getRouteTitle(id)}</span>
+                  </button>
+                ))}
+              {businessRecent.length > 0 && (
                 <details>
                   <summary>Recently visited</summary>
-                  {recent.map((id) => (
+                  {businessRecent.map((id) => (
                     <button type="button" key={id} onClick={() => visit(id)}>
                       <span>{getRouteTitle(id)}</span>
                     </button>
@@ -1321,6 +1321,36 @@ export function RdmsWorkspace({
               ? ` (${notificationFeed.filter((n) => !n.read_at).length})`
               : ''}
           </button>
+          {canAdmin && (
+            <button
+              type="button"
+              className="rdms-icon-button rdms-setup-button"
+              aria-label="Setup & Administration"
+              title="Setup & Administration"
+              aria-current={route === 'administration' ? 'page' : undefined}
+              onClick={() => {
+                setSetupSectionOverride('home');
+                visit('administration');
+              }}
+            >
+              <svg
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10 2h4l.5 2.5 2 .9 2.2-1.3 2.8 2.8-1.3 2.2.8 1.9 2 .5v3l-2 .5-.8 1.9 1.3 2.2-2.8 2.8-2.2-1.3-2 .9L14 24h-4l-.5-2.5-2-.9-2.2 1.3-2.8-2.8 1.3-2.2L3 15l-2-.5v-3l2-.5.8-1.9-1.3-2.2 2.8-2.8 2.2 1.3 2-.9Z"
+                  transform="translate(1 .08) scale(.9167)"
+                />
+                <circle cx="12" cy="12" r="3.5" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="rdms-profile"
@@ -1496,17 +1526,19 @@ export function RdmsWorkspace({
               <b>/</b>
               <span>{meta.title}</span>
             </nav>
-            <button
-              type="button"
-              aria-pressed={favorites.includes(route)}
-              onClick={() =>
-                setFavorites((items) =>
-                  items.includes(route) ? items.filter((id) => id !== route) : [...items, route]
-                )
-              }
-            >
-              {favorites.includes(route) ? '★ Remove favourite' : '☆ Add favourite'}
-            </button>
+            {route !== 'administration' && (
+              <button
+                type="button"
+                aria-pressed={favorites.includes(route)}
+                onClick={() =>
+                  setFavorites((items) =>
+                    items.includes(route) ? items.filter((id) => id !== route) : [...items, route]
+                  )
+                }
+              >
+                {favorites.includes(route) ? '★ Remove favourite' : '☆ Add favourite'}
+              </button>
+            )}
           </div>
 
           {route !== 'dashboard' && (

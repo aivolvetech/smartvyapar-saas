@@ -1,5 +1,11 @@
 # Engineering Memory
 
+## Client Portal Setup navigation
+
+**Implemented** The header gear opens the existing administration tab for Owners and Admins. The business sidebar excludes administration from its standard groups, quick access, published app links, favorites and recent visits. Personal MFA and session controls remain available. No server, schema or authorization changes.
+
+**Planned** Repeat the browser checks with authenticated disposable QA tenants. The local Chrome checks used simulated sessions and covered Setup visibility, navigation and return to the dashboard.
+
 ## P0 invitation frontend verification (PR #16 follow-up)
 
 Frontend branch `fix/ui-invitation-first-login` is based on invitation PR #16 at `36af0c7`. It fixes invitation recovery across reload/sign-in/TOTP, existing-account MFA and tenant routing, preview retry errors, and the active User Management resend/delivery controls. The invitation-link page no longer asks for Display Name; it reuses the invitation recipient details. Real Chromium tests use disposable PostgreSQL 18, normal role grants, Better Auth + TOTP and a controlled SMTP sink. See [P0-INVITATION-FRONTEND-QA.md](P0-INVITATION-FRONTEND-QA.md) and its sanitized evidence for actual verification. No backend, migration, production or staging configuration is changed. Local Prisma engine downloads and hosted staging connectivity remain blocked by proxy 403; external inbox delivery is not certified.

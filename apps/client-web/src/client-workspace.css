@@ -54,3 +54,12 @@
   .rdms-app .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
   .rdms-app .rdms-welcome h1 { font-size: 19px; }
 }
+
+.rdms-topbar .rdms-setup-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.rdms-setup-button[aria-current="page"] {
+  background: var(--rdms-border);
+}
