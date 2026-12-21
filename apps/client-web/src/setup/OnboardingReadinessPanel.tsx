@@ -146,6 +146,7 @@ export function OnboardingReadinessPanel({
   const visibleWarehouses = warehouses.filter((warehouse) => warehouse.organization_id === organizationId);
   const visibleYears = financialYears.filter((year) => year.organization_id === organizationId);
   useEffect(() => {
+    setBootstrapResult(null); setMasterResult(null); setValidatedCsv(null); setOpeningResult(null); setValidatedOpeningCsv(null);
     setBranchId((current) => branches.some((branch) => branch.id === current && branch.organization_id === organizationId) ? current : '');
     setWarehouseId((current) => warehouses.some((warehouse) => warehouse.id === current && warehouse.organization_id === organizationId) ? current : '');
     setFinancialYearId((current) => financialYears.some((year) => year.id === current && year.organization_id === organizationId) ? current : '');
@@ -186,6 +187,7 @@ export function OnboardingReadinessPanel({
         idempotencyKey: bootstrapAttempt.current.keyFor(identity)
       });
       setBootstrapResult(result.results);
+      bootstrapAttempt.current.reset();
       onMessage(result.replayed ? 'Bootstrap replayed safely; no duplicate setup was created.' : 'Operational bootstrap completed.', 'success');
       await loadReadiness();
     } catch (err: unknown) {
@@ -382,7 +384,7 @@ export function OnboardingReadinessPanel({
             <label><input type="checkbox" checked={initializeAccounting} onChange={(event) => setInitializeAccounting(event.target.checked)} /> Initialize accounting when eligible</label>
           </div>
           <button className="primary" type="button" disabled={busy || !organizationId} onClick={() => void runBootstrap()}>Run operational bootstrap</button>
-          {bootstrapResult && <pre className="onboarding-result">{JSON.stringify(bootstrapResult, null, 2)}</pre>}
+          {bootstrapResult && <BootstrapSummary result={bootstrapResult} />}
         </article>
 
         <article className="panel onboarding-card">
@@ -416,6 +418,7 @@ export function OnboardingReadinessPanel({
       <section className="panel onboarding-card">
         <div className="panel-heading"><div><p className="eyebrow">STEP 4</p><h3>Post opening stock</h3></div><span className="count-badge">INVENTORY LEDGER</span></div>
         <p className="rdms-muted">Opening stock is posted through the authoritative inventory transaction service. The preview never changes balances.</p>
+        <p className="field-hint">Keep this page open while posting. If the response is lost, retry here. After reloading, check the stock ledger before starting another import.</p>
         <div className="onboarding-import-toolbar">
           <label>Warehouse<select aria-label="Warehouse" value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Choose warehouse</option>{visibleWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}</select></label>
           <label>Effective date<input type="date" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} /></label>
@@ -435,6 +438,15 @@ export function OnboardingReadinessPanel({
       </fieldset>
     </div>
   );
+}
+
+function BootstrapSummary({ result }: { result: Record<string, unknown> }) {
+  const labels: Record<string, string> = { standardObjects: 'Business records', unitsOfMeasure: 'Units of measure', taxRates: 'GST tax rates', priceBook: 'Default price book', accounting: 'Accounting setup' };
+  return <dl className="bootstrap-summary" aria-label="Operational setup results">{Object.entries(result).filter(([key]) => key in labels).map(([key, value]) => {
+    const detail = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    const text = key === 'accounting' ? detail.initialized === true ? 'Accounting book ready' : 'Skipped — create an open financial year, then run setup again.' : key === 'unitsOfMeasure' ? `${detail.count ?? '—'} units available` : key === 'taxRates' ? `${detail.created ?? '—'} created · ${detail.existing ?? '—'} existing` : key === 'priceBook' ? detail.created === true ? 'Default price book created' : 'No new price book needed' : detail.seeded === true ? 'Ready' : 'Check readiness';
+    return <div key={key}><dt>{labels[key]}</dt><dd>{text}</dd></div>;
+  })}</dl>;
 }
 
 function ImportSummary({ result, opening = false }: { result: ImportResult; opening?: boolean }) {

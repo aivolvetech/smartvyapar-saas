@@ -45,8 +45,8 @@ function launch(command, args, env = {}) {
 async function check(name, fn) {
   await fn(); results.push({ name, status: 'PASS' }); console.info(`PASS ${name}`);
 }
-async function screenshot(page, name) {
-  await page.screenshot({ path: path.join(evidence, `${name}.png`), mask: [page.locator('input[type=password], .note code, details code')], maskColor: '#d9e0e8', fullPage: true });
+async function screenshot(page, name, fullPage = true) {
+  await page.screenshot({ path: path.join(evidence, `${name}.png`), mask: [page.locator('input[type=password], .note code, details code')], maskColor: '#d9e0e8', fullPage });
 }
 async function req(context, pathname, body, method = body === undefined ? 'GET' : 'POST') {
   const response = await context.request.fetch(`${apiOrigin}${pathname}`, {

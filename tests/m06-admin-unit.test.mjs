@@ -134,7 +134,7 @@ test('M06 centralized evaluation: suspended, read-only, and disabled module gate
   );
 });
 
-test('M06 Setup UI separation and M07 draft contracts remain cleanly bounded', () => {
+test('M06 Setup UI separation and M07 contracts remain bounded with links to implemented setup tools', () => {
   const sharedTypes = readFileSync(resolve(ROOT, 'packages/shared-types/src/index.ts'), 'utf8');
   for (const iface of [
     'CustomObjectMetadata',
@@ -148,5 +148,6 @@ test('M06 Setup UI separation and M07 draft contracts remain cleanly bounded', (
   }
 
   const securityCenter = readFileSync(resolve(ROOT, 'apps/client-web/src/setup/SecurityCenterPanel.tsx'), 'utf8');
-  assert.match(securityCenter, /M07 FOUNDATION ONLY/);
+  assert.doesNotMatch(securityCenter, /M07 FOUNDATION ONLY/);
+  for (const section of ['object-manager', 'page-layouts', 'record-types-rules']) assert.ok(securityCenter.includes(`onOpenSetup('${section}')`));
 });

@@ -17,7 +17,7 @@
 .rdms-app .rdms-tabbar { background: #ededf0; border-bottom: 1px solid var(--rdms-border); gap: 4px; }
 .rdms-app .rdms-tabbar-list { min-width: 0; overflow-x: auto; }
 .rdms-app .rdms-wtab { border-radius: 4px 4px 0 0; box-shadow: none; border: 1px solid transparent; }
-.rdms-app .rdms-wtab.active { background: var(--rdms-surface); border-color: var(--rdms-border); border-top: 2px solid #65508c; }
+.rdms-app .rdms-wtab.active { background: var(--rdms-surface); color: var(--rdms-ink); border-color: var(--rdms-border); border-top: 2px solid #65508c; }
 .rdms-app .rdms-wtab-title { font-weight: 500; }
 .rdms-app .rdms-welcome { background: var(--rdms-surface); border: 1px solid var(--rdms-border); padding: 14px 16px; }
 .rdms-app .rdms-welcome h1 { font-size: 22px; }
@@ -49,6 +49,9 @@
 /* One presentation grammar for the existing operational modules; modes change density only. */
 .rdms-app .onboarding-controls { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .rdms-app .onboarding-controls:disabled { opacity: .8; }
+.rdms-app .bootstrap-summary { margin: 0; font-size: 12px; }
+.rdms-app .bootstrap-summary > div { display: grid; grid-template-columns: minmax(110px,1fr) 2fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--rdms-border); }
+.rdms-app .bootstrap-summary dt { font-weight: 600; }.rdms-app .bootstrap-summary dd { margin: 0; }
 .rdms-app .onboarding-import-toolbar { align-items: end; }
 .rdms-app .onboarding-import-toolbar label { min-width: 180px; flex: 1; }
 .rdms-app .onboarding-panel input[type=file] { width: 100%; max-width: 100%; padding: 7px; background: var(--rdms-surface); border: 1px solid var(--rdms-border); }
@@ -70,6 +73,27 @@
 .rdms-app .rdms-title-row h1 { margin-bottom: 4px; }
 .rdms-app .rdms-title-row p { margin: 0; max-width: 85ch; font-size: 13px; }
 .rdms-dark .report-directory .report-name { color: #cbb6e2; }
+/* Keep long module navigation independent of the active business form. */
+.client-workspace-shell { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.client-workspace-shell > header { position: relative; flex-shrink: 0; min-height: 64px; padding: 8px 16px; }
+.client-workspace-shell > .rdms-app { flex: 1; min-height: 0; overflow: hidden; grid-template-rows: minmax(0,1fr); }
+.client-workspace-shell .rdms-sidebar { min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
+.client-workspace-shell .rdms-main { min-height: 0; overflow: hidden; }
+.client-workspace-shell .rdms-main > .rdms-topbar { position: relative; top: auto; flex-shrink: 0; }
+.client-workspace-shell .rdms-tabbar, .client-workspace-shell .rdms-footer { flex-shrink: 0; }
+.client-workspace-shell .rdms-content { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.client-workspace-shell > .message { flex-shrink: 0; margin: 0; padding: 8px 16px; max-height: 88px; overflow: auto; border-radius: 0; }
+@media(max-width:720px) {
+  .client-workspace-shell > .rdms-app { grid-template-rows: auto minmax(0,1fr); }
+  .client-workspace-shell .rdms-main { grid-row: 2; }
+  .client-workspace-shell > .rdms-app.rdms-sidebar-collapsed { grid-template-rows: minmax(0,1fr); }
+  .client-workspace-shell .rdms-sidebar-collapsed .rdms-main { grid-row: 1; }
+  .client-workspace-shell .rdms-footer { padding: 7px 12px; gap: 3px; }
+}
+@media print {
+  .client-workspace-shell, .client-workspace-shell > .rdms-app, .client-workspace-shell .rdms-main, .client-workspace-shell .rdms-content { display: block; height: auto; min-height: 0; overflow: visible; }
+  .client-workspace-shell > header, .client-workspace-shell > .message, .client-workspace-shell .rdms-sidebar, .client-workspace-shell .rdms-topbar, .client-workspace-shell .rdms-tabbar, .client-workspace-shell .rdms-footer { display: none; }
+}
 @media(max-width:700px) {
   .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 220px; }
   .rdms-app .rdms-tabbar { flex-wrap: wrap; }

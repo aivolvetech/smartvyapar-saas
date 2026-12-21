@@ -12,11 +12,13 @@ type ApiClient = ReturnType<typeof createApiClient>;
 export function SecurityCenterPanel({
   tenantId,
   api,
-  onMessage
+  onMessage,
+  onOpenSetup
 }: {
   tenantId: string;
   api: ApiClient;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
+  onOpenSetup?: (section: 'object-manager' | 'page-layouts' | 'record-types-rules') => void;
 }) {
   const [tab, setTab] = useState<'sessions' | 'auth' | 'audit' | 'licenses' | 'm07'>('sessions');
   const [sessions, setSessions] = useState<TenantSecuritySessionDto[]>([]);
@@ -88,7 +90,7 @@ export function SecurityCenterPanel({
           License Change History ({licHistory.length})
         </button>
         <button type="button" className={tab === 'm07' ? 'primary' : ''} onClick={() => setTab('m07')}>
-          M07 Schema Readiness
+          Customization controls
         </button>
         <button type="button" onClick={() => void loadAll()}>
           Refresh
@@ -255,17 +257,9 @@ export function SecurityCenterPanel({
 
       {tab === 'm07' && (
         <div className="panel">
-          <span className="rdms-status">M07 FOUNDATION ONLY — NOT YET ACTIVE</span>
-          <h3>Extensible Object & Metadata Contracts</h3>
-          <p className="rdms-muted">
-            Type-safe metadata contracts have been prepared in <code>@sv/shared-types</code> for M07 without activating runtime custom schemas:
-          </p>
-          <ul>
-            <li><code>CustomObjectMetadata</code> — tenant-customizable object definitions with audit & branch scoping flags</li>
-            <li><code>CustomFieldMetadata</code> — typed fields (TEXT, NUMBER, DECIMAL, PICKLIST, LOOKUP)</li>
-            <li><code>PageLayoutMetadata</code> & <code>RecordTypeMetadata</code> — UI layout and record-type contracts</li>
-            <li><code>ListViewMetadata</code> & <code>ValidationRuleMetadata</code> — list columns and server validation contracts</li>
-          </ul>
+          <h3>Manage business records and layouts</h3>
+          <p className="rdms-muted">Use the existing setup tools to configure objects, fields, layouts and validation rules. Draft and published configurations retain their existing access controls.</p>
+          {onOpenSetup && <div className="actions"><button type="button" onClick={() => onOpenSetup('object-manager')}>Open Object Manager</button><button type="button" onClick={() => onOpenSetup('page-layouts')}>Open Page Layouts</button><button type="button" onClick={() => onOpenSetup('record-types-rules')}>Open Record Types & Rules</button></div>}
         </div>
       )}
     </div>

@@ -1,0 +1,93 @@
+{
+  "source": "PR16 plus frontend corrections",
+  "results": [
+    {
+      "name": "Platform operator password and real TOTP enrollment",
+      "status": "PASS"
+    },
+    {
+      "name": "Platform onboarding wizard sends the named administrator invitation to SMTP sink",
+      "status": "PASS"
+    },
+    {
+      "name": "Platform resend confirmation rotates the link and reports actual delivery",
+      "status": "PASS"
+    },
+    {
+      "name": "Invitation preview survives URL scrubbing and page reload",
+      "status": "PASS"
+    },
+    {
+      "name": "New-user password creation, invitation consumption and mandatory MFA enrollment",
+      "status": "PASS"
+    },
+    {
+      "name": "Confirmed operational setup can be run again without duplicate default records",
+      "status": "PASS"
+    },
+    {
+      "name": "CSV file selection, server preview, context invalidation and safe retry after lost response",
+      "status": "PASS"
+    },
+    {
+      "name": "Opening stock preview binds to actual warehouse branch, posting date and financial year",
+      "status": "PASS"
+    },
+    {
+      "name": "Report directory searches, filters and opens existing authorized report tabs",
+      "status": "PASS"
+    },
+    {
+      "name": "Classic and Modern reports remain usable in dark theme and collapsed desktop/mobile navigation",
+      "status": "PASS"
+    },
+    {
+      "name": "Security Center links to the implemented, API-backed Object Manager",
+      "status": "PASS"
+    },
+    {
+      "name": "Used invitation is clearly rejected",
+      "status": "PASS"
+    },
+    {
+      "name": "Duplicate pending invitation returns 409",
+      "status": "PASS"
+    },
+    {
+      "name": "Expired, revoked, malformed and invalid invitations show actionable messages",
+      "status": "PASS"
+    },
+    {
+      "name": "Resend rotates token, reaches controlled SMTP sink and invalidates old link",
+      "status": "PASS"
+    },
+    {
+      "name": "Client User Management creates, confirms resend, reports delivery and revokes",
+      "status": "PASS"
+    },
+    {
+      "name": "Platform tenant detail revoke confirms and invalidates the activation link",
+      "status": "PASS"
+    },
+    {
+      "name": "Existing-account sign-in and MFA preserve invitation; accept selects the new tenant",
+      "status": "PASS"
+    },
+    {
+      "name": "Anonymous, non-member and wrong-email acceptance are denied",
+      "status": "PASS"
+    },
+    {
+      "name": "Existing account without MFA is guided to enrollment after accepting an ADMIN invitation",
+      "status": "PASS"
+    },
+    {
+      "name": "Real 429 preview response preserves activation and shows retry guidance",
+      "status": "PASS"
+    }
+  ],
+  "passed": 21,
+  "failed": 0,
+  "email": "SMTP sink received actual application messages; external inbox delivery not tested",
+  "unexpectedConsoleErrors": 0
+}

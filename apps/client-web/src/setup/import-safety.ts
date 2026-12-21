@@ -9,6 +9,7 @@ export function createImportAttempt(keyFactory: () => string) {
   let key: string | null = null;
   let completed = false;
   return {
+    reset() { snapshot = null; key = null; completed = false; },
     keyFor(payload: object): string {
       const next = importSnapshot(payload);
       if (next !== snapshot) {

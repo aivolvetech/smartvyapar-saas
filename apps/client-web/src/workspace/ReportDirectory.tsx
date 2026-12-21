@@ -31,7 +31,7 @@ export function ReportDirectory({ onOpenRoute }: { onOpenRoute: (route: string) 
     <section className="panel report-directory" aria-label="Report directory">
       <div className="report-directory-toolbar">
         <label>Find a report<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search ledgers, stock, statements…" /></label>
-        <label>Category<select value={group} onChange={(event) => setGroup(event.target.value)}><option value="">All categories</option>{groups.map((name) => <option key={name}>{name}</option>)}</select></label>
+        <label>Category<select aria-label="Category" value={group} onChange={(event) => setGroup(event.target.value)}><option value="">All categories</option>{groups.map((name) => <option key={name}>{name}</option>)}</select></label>
         <span className="rdms-muted" aria-live="polite">{visible.length} reports</span>
       </div>
       <p className="field-hint">Reports open in a workspace tab with their existing filters, print and export actions. Your current permissions apply.</p>

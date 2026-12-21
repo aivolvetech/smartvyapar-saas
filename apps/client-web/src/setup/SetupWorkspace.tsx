@@ -408,7 +408,7 @@ export function SetupWorkspace({
           <CompanyOrgSettingsPanel tenantId={tenantId} api={api} onMessage={onMessage} />
         )}
         {activeSection === 'security' && (
-          <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+          <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} onOpenSetup={openSection} />
         )}
         {activeSection === 'subscription' && (
           <SubscriptionConsole tenantId={tenantId} users={subUsers} api={api} onMessage={onMessage} />

@@ -918,7 +918,7 @@ export function RdmsWorkspace({
       const apiName = r.slice('custom:'.length);
       return customTabs.find((t) => t.object_api_name === apiName)?.label ?? apiName;
     }
-    return DETAIL[r as StandardRoute]?.title ?? r;
+    return DETAIL[r as StandardRoute]?.title ?? NAVIGATION.flatMap((group) => group.items).find((item) => item.route === r)?.label ?? r;
   };
   const results = useMemo(
     () =>
@@ -943,7 +943,7 @@ export function RdmsWorkspace({
         title: activeCustomTab?.label ?? route.slice('custom:'.length),
         description: `Dynamic M07 business object (${route.slice('custom:'.length)})`
       }
-    : (DETAIL[route as StandardRoute] ?? { title: route, description: 'Accounting workspace' });
+    : (DETAIL[route as StandardRoute] ?? { title: getRouteTitle(route), description: 'Accounting workspace' });
   const visibleBranches = selectedOrgId
     ? branches.filter((b) => b.organization_id === selectedOrgId)
     : branches;
@@ -1304,7 +1304,7 @@ export function RdmsWorkspace({
                   >
                     {isDirty ? '● ' : ''}
                     {tab.pinned ? '📌 ' : ''}
-                    {tab.title}
+                    {tab.title === tab.route ? getRouteTitle(tab.route as Route) : tab.title}
                   </button>
                   <button
                     type="button"

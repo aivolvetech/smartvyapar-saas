@@ -39,6 +39,20 @@ export async function verifyWebClosure({ page, context, adminContext, tenantId, 
   const panel = page.locator('.onboarding-panel:visible');
   await panel.getByRole('heading', { name: 'Get your workspace ready to go live' }).waitFor();
   await panel.getByLabel('Organization', { exact: true }).selectOption(org.id);
+  await check('Confirmed operational setup can be run again without duplicate default records', async () => {
+    const button = panel.getByRole('button', { name: 'Run operational bootstrap', exact: true });
+    const keys = [];
+    for (let index = 0; index < 2; index++) {
+      page.once('dialog', (dialog) => dialog.accept());
+      const response = page.waitForResponse((r) => r.url().endsWith('/onboarding/bootstrap') && r.request().method() === 'POST');
+      await button.click(); const result = await response;
+      assert.equal(result.status(), 201); keys.push(result.request().postDataJSON().idempotencyKey);
+      await page.waitForFunction(() => document.querySelector('.onboarding-panel').getAttribute('aria-busy') === 'false');
+      await panel.getByLabel('Operational setup results').waitFor();
+    }
+    assert.notEqual(keys[0], keys[1]);
+    assert.equal((await pool.query('SELECT count(*)::int count FROM sv_data.price_book WHERE tenant_id=$1 AND is_default AND active', [tenantId])).rows[0].count, 1);
+  });
   let productCode;
   await check('CSV file selection, server preview, context invalidation and safe retry after lost response', async () => {
     const template = await call('/onboarding/import-templates/PRODUCT');
@@ -72,7 +86,7 @@ export async function verifyWebClosure({ page, context, adminContext, tenantId, 
     assert.equal((await replay.json()).replayed, true);
     await page.unroute('**/onboarding/imports/master-data');
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM sv_data.product WHERE tenant_id=$1 AND product_code=$2', [tenantId, productCode])).rows[0].count, 1);
-    await screenshot(page, 'csv-safe-retry-desktop');
+    await screenshot(page, 'csv-safe-retry-desktop', false);
   });
   await check('Opening stock preview binds to actual warehouse branch, posting date and financial year', async () => {
     const stock = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Post opening stock', exact: true }) });
@@ -100,7 +114,7 @@ export async function verifyWebClosure({ page, context, adminContext, tenantId, 
     assert.match(balance.valuation_total, /^4201\.2340*$/);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
-    await screenshot(page, 'opening-stock-mobile');
+    await screenshot(page, 'opening-stock-mobile', false);
   });
   await check('Report directory searches, filters and opens existing authorized report tabs', async () => {
     await page.setViewportSize({ width: 1366, height: 768 });
@@ -114,6 +128,39 @@ export async function verifyWebClosure({ page, context, adminContext, tenantId, 
     await reports.getByLabel('Find a report').fill('');
     await reports.getByLabel('Category', { exact: true }).selectOption('Cash & bank');
     assert.equal(await reports.getByRole('row').count(), 4);
-    for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) { await page.setViewportSize({ width, height }); await screenshot(page, `report-directory-${width}`); }
+    for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => { document.querySelector('.rdms-content').scrollTop = 0; });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2), 'The sidebar must not expand the entire page');
+      await screenshot(page, `report-directory-${width}`, false);
+    }
+  });
+  await check('Classic and Modern reports remain usable in dark theme and collapsed desktop/mobile navigation', async () => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+    await page.locator('.rdms-app.rdms-dark').waitFor();
+    await page.getByRole('button', { name: 'Use modern workspace', exact: true }).click();
+    await page.locator('.rdms-app[data-ui-mode="MODERN"]').waitFor();
+    await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+    await page.locator('.rdms-sidebar-collapsed').waitFor();
+    await screenshot(page, 'reports-modern-dark-collapsed-1366', false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
+    await screenshot(page, 'reports-modern-dark-390', false);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+    await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+    await page.getByRole('button', { name: 'Use classic workspace', exact: true }).click();
+    await page.locator('.rdms-app[data-ui-mode="CLASSIC"]').waitFor();
+  });
+  await check('Security Center links to the implemented, API-backed Object Manager', async () => {
+    await page.getByRole('button', { name: 'Administration', exact: true }).first().click();
+    await page.getByRole('button', { name: /Security Center & Audit/ }).first().click();
+    await page.getByRole('button', { name: 'Customization controls', exact: true }).click();
+    const loaded = page.waitForResponse((response) => response.url().endsWith('/customization/objects') && response.request().method() === 'GET');
+    await page.getByRole('button', { name: 'Open Object Manager', exact: true }).click();
+    assert.equal((await loaded).status(), 200);
+    await page.getByRole('heading', { name: 'Business Objects & Custom Fields', exact: true }).waitFor();
+    await screenshot(page, 'customization-controls-1366', false);
   });
 }
