@@ -943,7 +943,7 @@ export function RdmsWorkspace({
         title: activeCustomTab?.label ?? route.slice('custom:'.length),
         description: `Dynamic M07 business object (${route.slice('custom:'.length)})`
       }
-    : (DETAIL[route as StandardRoute] ?? { title: getRouteTitle(route), description: 'Accounting workspace' });
+    : (DETAIL[route as StandardRoute] ?? { title: `${getRouteTitle(route)} workspace`, description: 'Accounting workspace' });
   const visibleBranches = selectedOrgId
     ? branches.filter((b) => b.organization_id === selectedOrgId)
     : branches;
