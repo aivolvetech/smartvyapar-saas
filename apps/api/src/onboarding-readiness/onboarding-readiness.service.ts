@@ -284,7 +284,7 @@ export class OnboardingReadinessService {
         [ctx.tenantId, allowedWarehouses]
       ),
       client.query<{ cnt: string }>(
-        `SELECT count(*)::text AS cnt FROM sv_data.financial_year WHERE tenant_id = $1 AND status = 'OPEN' AND organization_id = ANY($2::uuid[])`,
+        `SELECT count(*)::text AS cnt FROM sv_data.financial_year WHERE tenant_id = $1 AND status = 'OPEN' AND CURRENT_DATE BETWEEN starts_on AND ends_on AND organization_id = ANY($2::uuid[])`,
         [ctx.tenantId, allowedOrgs]
       ),
       client.query<{ cnt: string }>(
