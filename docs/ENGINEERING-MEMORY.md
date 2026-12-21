@@ -1,8 +1,8 @@
 # Engineering Memory
 
-## Client Portal operational UI closure — verification in progress
+## Client Portal operational UI closure — verified integration checkpoint
 
-`feature/ui-m10-11-web-closure` adds CSV file selection, request-context-bound previews, safe retry keys, warehouse-derived stock context and a report directory linking existing secured workspaces. It preserves Classic/Modern, business services, Platform Admin and migrations. See [M10.11-WEB-UI-CLOSURE.md](M10.11-WEB-UI-CLOSURE.md) for actual checks and pending local regression/browser results. No release or merge completion is claimed by this checkpoint.
+`feature/ui-m10-11-web-closure` adds CSV file selection, request-context-bound previews, safe retry keys, warehouse-derived stock context and a report directory linking existing secured workspaces. It preserves Classic/Modern, business services, Platform Admin and migrations. See [M10.11-WEB-UI-CLOSURE.md](M10.11-WEB-UI-CLOSURE.md) for actual checks: after integrating PR #18 (`92e2b7d`), local Web acceptance passed 21/21 and unit tests 121+4, with both integrated checkpoint CI runs green. The shared identical-backend PostgreSQL suite passed 42/42. Native mobile TOTP origin integration remains a separate PR #20 blocker. No release or merge completion is claimed by this checkpoint.
 
 ## P0 invitation frontend verification (PR #16 follow-up)
 
