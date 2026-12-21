@@ -1,0 +1,41 @@
+{
+  "results": [
+    {
+      "name": "Expo web sign-in and actual Better Auth TOTP challenge",
+      "status": "PASS"
+    },
+    {
+      "name": "Authorized tenant, organization, branch and warehouse selection",
+      "status": "PASS"
+    },
+    {
+      "name": "Sales dashboard reflects persisted warehouse document counts",
+      "status": "PASS"
+    },
+    {
+      "name": "Product catalogue searches actual shared products and respects server pagination",
+      "status": "PASS"
+    },
+    {
+      "name": "Backend denies another tenant while MOBILE header is present",
+      "status": "PASS"
+    },
+    {
+      "name": "License/access view, dark mode, connection check and tablet layout",
+      "status": "PASS"
+    },
+    {
+      "name": "Sign-out clears workspace and blocks direct authenticated navigation",
+      "status": "PASS"
+    },
+    {
+      "name": "Mobile invitation survives reload, creates password, accepts membership and enforces real MFA enrollment",
+      "status": "PASS"
+    },
+    {
+      "name": "Existing mobile account accepts another invitation without resetting password or retaining the old business context",
+      "status": "PASS"
+    }
+  ],
+  "failed": 1
+}

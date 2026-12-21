@@ -1,5 +1,13 @@
 # Engineering Memory
 
+## M11.2 mobile SFA integration checkpoint
+
+PR #18 merged as `92e2b7d`; Web PR #19 and mobile PR #20 include it without rewriting published history. Mobile adds API-backed product search/pagination and a warehouse Sales document-status overview; no financial calculations, inventory posting or offline financial queue is implemented. See [M11.2-SFA-INTEGRATION-STATUS.md](M11.2-SFA-INTEGRATION-STATUS.md) for actual tests, Android build limitations and missing attendance/offline contracts. Raw native TOTP currently fails with `403 MISSING_OR_NULL_ORIGIN`; nine Expo-web UI workflows pass, but native authentication is not release-ready. Full post-merge regression is 42/42 and unit coverage 121+8. Platform Admin and backend-owned source remain unchanged.
+
+## M11.1 mobile foundation — device verification pending
+
+`feature/m11-1-mobile-foundation` introduces an isolated Expo/React Native workspace and reuses Antigravity's PR #18 Better Auth/MOBILE contracts. Navigation, secure-session/auth screens, invitation activation and scoped location selection are implemented; M11.2/M11.3 transaction modules remain deferred. See [M11.1-MOBILE-FOUNDATION-REPORT.md](M11.1-MOBILE-FOUNDATION-REPORT.md) for exact tests, upstream audit findings and unavailable Android/iOS runtime gates. Existing web applications, backend and migrations are preserved.
+
 ## P0 invitation frontend verification (PR #16 follow-up)
 
 Frontend branch `fix/ui-invitation-first-login` is based on invitation PR #16 at `36af0c7`. It fixes invitation recovery across reload/sign-in/TOTP, existing-account MFA and tenant routing, preview retry errors, and the active User Management resend/delivery controls. The invitation-link page no longer asks for Display Name; it reuses the invitation recipient details. Real Chromium tests use disposable PostgreSQL 18, normal role grants, Better Auth + TOTP and a controlled SMTP sink. See [P0-INVITATION-FRONTEND-QA.md](P0-INVITATION-FRONTEND-QA.md) and its sanitized evidence for actual verification. No backend, migration, production or staging configuration is changed. Local Prisma engine downloads and hosted staging connectivity remain blocked by proxy 403; external inbox delivery is not certified.
