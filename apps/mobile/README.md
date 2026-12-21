@@ -14,7 +14,9 @@ npm run start -w @sv/mobile
 
 Do not place credentials, database URLs, session tokens or TOTP secrets in `EXPO_PUBLIC_*`. Release builds accept HTTPS only. Development permits HTTP only for `localhost`, `127.0.0.1` and Android emulator host `10.0.2.2`. A physical device needs an authorized HTTPS QA service. Never use production data for testing.
 
-Android: `npm run android -w @sv/mobile`. iOS requires macOS/Xcode: `npm run ios -w @sv/mobile`. Web preview: `npm run web -w @sv/mobile`. For restricted environments, the Expo CLI supports `EXPO_NO_TELEMETRY=1` and a writable `__UNSAFE_EXPO_HOME_DIRECTORY` outside Git; do not change HOME or global Git configuration.
+Android development builds require an installed SDK/emulator: `npm run android -w @sv/mobile`. iOS requires macOS/Xcode: `npm run ios -w @sv/mobile`. Web preview: `npm run web -w @sv/mobile`. Expo Go can be opened through `npm run start -w @sv/mobile -- --android`. For restricted environments, the Expo CLI supports `EXPO_NO_TELEMETRY=1` and a writable `__UNSAFE_EXPO_HOME_DIRECTORY` outside Git; do not change HOME or global Git configuration.
+
+The existing approved web logo is reused in the app and splash. Expo's splash compiler requires PNG; `scripts/render-brand.mjs` captures the unchanged reference SVG with the repository's pinned Chromium tooling. Regenerate only when the approved logo changes. Native output remains generated and ignored by Git.
 
 ## Authentication and backend dependency
 

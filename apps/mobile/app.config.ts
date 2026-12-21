@@ -17,7 +17,10 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-secure-store',
     ['expo-build-properties', { android: { usesCleartextTraffic: false } }],
-    ['expo-splash-screen', { backgroundColor: '#24232b', imageWidth: 180 }]
+    [
+      'expo-splash-screen',
+      { backgroundColor: '#ffffff', image: './assets/splash-logo.png', imageWidth: 260 }
+    ]
   ],
   experiments: { typedRoutes: false }
 };

@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,7 @@ import {
   type TextInputProps
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import brandLogo from '../assets/splash-logo.png';
 
 const light = {
   background: '#f6f6f8',
@@ -68,16 +70,18 @@ export function Screen({
       edges={['top', 'left', 'right']}
     >
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.brand}>
-          <View style={[styles.monogram, { backgroundColor: colors.accent }]}>
-            <Text style={{ color: colors.onAccent, fontSize: 15, fontWeight: '800' }}>SV</Text>
-          </View>
-          <View>
-            <Text style={[styles.brandName, { color: colors.ink }]}>
-              Smart Vyapar <Text style={{ fontWeight: '400' }}>RDMS</Text>
-            </Text>
-            <Text style={{ color: colors.muted, fontSize: 11 }}>Powered by AIVOLVE Tech</Text>
-          </View>
+        <View
+          style={[
+            styles.brand,
+            { backgroundColor: '#fff', borderRadius: 4, padding: 6, alignSelf: 'flex-start' }
+          ]}
+        >
+          <Image
+            source={brandLogo}
+            accessibilityLabel="Smart Vyapar RDMS powered by AIVOLVE Tech"
+            style={{ width: 224, height: 62 }}
+            resizeMode="contain"
+          />
         </View>
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>
