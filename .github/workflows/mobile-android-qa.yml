@@ -24,6 +24,50 @@ permissions:
   contents: read
 
 jobs:
+  mobile-browser:
+    name: Mobile authentication and SFA preview (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install pinned Chromium
+        run: |
+          npx playwright install --with-deps chromium
+          CHROMIUM_PATH=$(node --input-type=module -e "import { chromium } from 'playwright'; console.log(chromium.executablePath());")
+          test -x "$CHROMIUM_PATH"
+          echo "CHROMIUM_EXECUTABLE_PATH=$CHROMIUM_PATH" >> "$GITHUB_ENV"
+      - name: Provision disposable PostgreSQL 18 and verify migrations
+        run: node scripts/setup-local-qa.mjs
+        env:
+          SMARTVYAPAR_QA_DIR: ${{ runner.temp }}/mobile-qa-db
+      - name: Build actual API and contracts
+        run: npm run build
+      - name: Run real authentication and SFA browser acceptance
+        run: node --env-file="$RUNNER_TEMP/mobile-qa-db/app.env" tests/mobile-foundation-browser.mjs
+        env:
+          SV_TEST_API_PORT: '3375'
+          CLIENT_WEB_ORIGIN: http://127.0.0.1:8091
+          PLATFORM_ADMIN_ORIGIN: http://127.0.0.1:5173
+          SV_EXPO_QA_HOME: ${{ runner.temp }}/expo-qa-home
+          SCREENSHOT_DIR: ${{ runner.temp }}/mobile-browser-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-browser-${{ github.sha }}
+          # Only reviewed business screens/results; exclude auth setup and failure diagnostics.
+          path: |
+            ${{ runner.temp }}/mobile-browser-evidence/catalogue-390.png
+            ${{ runner.temp }}/mobile-browser-evidence/sales-overview-390.png
+            ${{ runner.temp }}/mobile-browser-evidence/workspace-390.png
+            ${{ runner.temp }}/mobile-browser-evidence/settings-dark-390.png
+            ${{ runner.temp }}/mobile-browser-evidence/results.json
+          if-no-files-found: error
+          retention-days: 14
   apk:
     name: Build installable Android QA APK
     runs-on: ubuntu-latest

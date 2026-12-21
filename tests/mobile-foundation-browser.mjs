@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { chromium } from 'playwright';
@@ -51,7 +52,7 @@ const web = spawn('npm', ['run', 'web', '-w', '@sv/mobile', '--', '--port', '809
     EXPO_PUBLIC_API_ORIGIN: baseUrl,
     EXPO_PUBLIC_CLIENT_ORIGIN: 'http://127.0.0.1:5173',
     EXPO_NO_TELEMETRY: '1',
-    __UNSAFE_EXPO_HOME_DIRECTORY: '/workspace/.cache/expo',
+    __UNSAFE_EXPO_HOME_DIRECTORY: process.env.SV_EXPO_QA_HOME ?? '/workspace/.cache/expo',
     CI: '1'
   },
   stdio: 'ignore',
@@ -157,11 +158,11 @@ try {
           customerId: f.customer,
           documentDate: new Date().toISOString().slice(0, 10),
           placeOfSupply: '27',
-          lines: [{ productId: f.product, uomId: f.uom, quantity: '1.25' }]
+          lines: [{ productId: f.product, uomId: f.uom, quantity: '1' }]
         }
       }
     );
-    assert.equal(response.status(), 201);
+    assert.equal(response.status(), 201, JSON.stringify(await response.json()));
     const persisted = await db.query(
       "SELECT count(*)::int count FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind='ORDER' AND status='DRAFT'",
       [f.tenant, f.warehouse]
@@ -347,51 +348,86 @@ try {
           ? { Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; ') }
           : {})
       });
+      // Node fetch adds Sec-Fetch-Mode automatically; React Native does not.
+      // Use raw HTTP so this probe actually reproduces the native wire contract.
+      const nativeCall = (path, body, headers = nativeHeaders()) =>
+        new Promise((resolve, reject) => {
+          const payload = body === undefined ? undefined : JSON.stringify(body);
+          const req = httpRequest(
+            `${baseUrl}${path}`,
+            {
+              method: payload === undefined ? 'GET' : 'POST',
+              headers: {
+                ...headers,
+                ...(payload === undefined ? {} : { 'Content-Length': Buffer.byteLength(payload) })
+              }
+            },
+            (response) => {
+              let text = '';
+              response.on('data', (chunk) => {
+                text += chunk;
+                if (text.length > 1048576)
+                  req.destroy(new Error('Unexpected native auth response size'));
+              });
+              response.on('end', () => {
+                try {
+                  resolve({
+                    status: response.statusCode,
+                    json: text ? JSON.parse(text) : {},
+                    cookies: response.headers['set-cookie'] ?? [],
+                    token: response.headers['set-auth-token']
+                  });
+                } catch {
+                  reject(new Error('Invalid native auth response'));
+                }
+              });
+            }
+          );
+          req.setTimeout(15000, () => req.destroy(new Error('Native auth request timed out')));
+          req.on('error', reject);
+          req.end(payload);
+        });
       const acceptCookies = (response) => {
-        for (const header of response.headers.getSetCookie()) {
+        for (const header of response.cookies) {
           const pair = header.split(';')[0],
             equal = pair.indexOf('=');
           cookies.set(pair.slice(0, equal), pair.slice(equal + 1));
         }
       };
-      const signedIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
-        method: 'POST',
-        headers: nativeHeaders(),
-        body: JSON.stringify({ email: f.approver.email, password: credentials.password })
+      const signedIn = await nativeCall('/api/auth/sign-in/email', {
+        email: f.approver.email,
+        password: credentials.password
       });
+      const nativeSignInBody = signedIn.json;
       assert.equal(
         signedIn.status,
         200,
-        'Native password sign-in must accept the official Expo request headers'
+        `Native password sign-in must accept the official Expo request headers (${String(nativeSignInBody.code ?? 'no error code')})`
       );
-      assert.equal((await signedIn.json()).twoFactorRedirect, true);
+      assert.equal(nativeSignInBody.twoFactorRedirect, true);
       acceptCookies(signedIn);
-      const verified = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
-        method: 'POST',
-        headers: nativeHeaders(),
-        body: JSON.stringify({ code: totp(f.approver.totpSecret) })
+      const verified = await nativeCall('/api/auth/two-factor/verify-totp', {
+        code: totp(f.approver.totpSecret)
       });
       assert.equal(
         verified.status,
         200,
-        'Native TOTP challenge must complete without a browser Origin'
+        `Native TOTP challenge must complete without a browser Origin (${String(verified.json.code ?? 'no error code')})`
       );
       acceptCookies(verified);
-      const token = verified.headers.get('set-auth-token');
+      const token = verified.token;
       assert.ok(token, 'Verified native session must expose a Bearer token');
       privateValues.push(token);
-      const scoped = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/context`, {
-        headers: { Authorization: `Bearer ${token}`, 'X-SV-Client-Channel': 'MOBILE' }
+      const scoped = await nativeCall(`/v1/tenants/${f.tenant}/context`, undefined, {
+        Authorization: `Bearer ${token}`,
+        'X-SV-Client-Channel': 'MOBILE'
       });
       assert.equal(scoped.status, 200);
-      const signedOut = await fetch(`${baseUrl}/api/auth/sign-out`, {
-        method: 'POST',
-        headers: nativeHeaders(),
-        body: '{}'
-      });
+      const signedOut = await nativeCall('/api/auth/sign-out', {});
       assert.equal(signedOut.status, 200, 'Native sign-out must revoke the server session');
-      const revoked = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/context`, {
-        headers: { Authorization: `Bearer ${token}`, 'X-SV-Client-Channel': 'MOBILE' }
+      const revoked = await nativeCall(`/v1/tenants/${f.tenant}/context`, undefined, {
+        Authorization: `Bearer ${token}`,
+        'X-SV-Client-Channel': 'MOBILE'
       });
       assert.equal(revoked.status, 401);
     }

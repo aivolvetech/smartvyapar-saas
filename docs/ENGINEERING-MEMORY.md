@@ -2,7 +2,7 @@
 
 ## M11.2 mobile SFA integration checkpoint
 
-PR #18 merged as `92e2b7d`; Web PR #19 and mobile PR #20 include it without rewriting published history. Mobile adds API-backed product search/pagination and a warehouse Sales document-status overview; no financial calculations, inventory posting or offline financial queue is implemented. See [M11.2-SFA-INTEGRATION-STATUS.md](M11.2-SFA-INTEGRATION-STATUS.md) for actual tests, Android build limitations and missing attendance/offline contracts. Platform Admin and backend-owned source remain unchanged.
+PR #18 merged as `92e2b7d`; Web PR #19 and mobile PR #20 include it without rewriting published history. Mobile adds API-backed product search/pagination and a warehouse Sales document-status overview; no financial calculations, inventory posting or offline financial queue is implemented. See [M11.2-SFA-INTEGRATION-STATUS.md](M11.2-SFA-INTEGRATION-STATUS.md) for actual tests, Android build limitations and missing attendance/offline contracts. Raw native TOTP currently fails with `403 MISSING_OR_NULL_ORIGIN`; nine Expo-web UI workflows pass, but native authentication is not release-ready. Full post-merge regression is 42/42 and unit coverage 121+8. Platform Admin and backend-owned source remain unchanged.
 
 ## M11.1 mobile foundation — device verification pending
 
