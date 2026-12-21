@@ -158,6 +158,12 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
          VALUES ($1, 'ACTIVE', 10, $2, now() + interval '1 year')`,
         [tid, fullLt.id]
       );
+      await adminPool.query(
+        `INSERT INTO sv_control.entitlement (tenant_id, feature_code, enabled)
+         VALUES ($1, 'inventory', true)
+         ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
+        [tid]
+      );
     }
 
     await adminPool.query(
@@ -509,6 +515,7 @@ test('M10.11 live: native mobile bearer auth, TOTP aal2, expiry/logout/revocatio
       await adminPool.query(`DELETE FROM sv_data.warehouse WHERE tenant_id = $1`, [tid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_data.branch WHERE tenant_id = $1`, [tid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_data.organization WHERE tenant_id = $1`, [tid]).catch(() => {});
+      await adminPool.query(`DELETE FROM sv_control.entitlement WHERE tenant_id = $1`, [tid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_control.license WHERE tenant_id = $1`, [tid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_control.subscription WHERE tenant_id = $1`, [tid]).catch(() => {});
       await adminPool.query(`DELETE FROM sv_control.tenant WHERE id = $1`, [tid]).catch(() => {});
