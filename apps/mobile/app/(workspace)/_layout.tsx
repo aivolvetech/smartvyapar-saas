@@ -1,10 +1,12 @@
 import { Redirect, Tabs } from 'expo-router';
 import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../src/session';
 import { useTheme } from '../../src/ui';
 export default function WorkspaceLayout() {
   const { step, context } = useSession(),
     { colors } = useTheme();
+  const bottomPadding = Math.max(useSafeAreaInsets().bottom, 8);
   if (step !== 'ready' || !context) return <Redirect href="/" />;
   return (
     <Tabs
@@ -15,9 +17,9 @@ export default function WorkspaceLayout() {
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.line,
-          minHeight: 62,
+          height: 56 + bottomPadding,
           paddingTop: 6,
-          paddingBottom: 8
+          paddingBottom: bottomPadding
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' }
       }}
@@ -34,6 +36,17 @@ export default function WorkspaceLayout() {
         options={{
           title: 'Access',
           tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 21 }}>≡</Text>
+        }}
+      />
+      <Tabs.Screen
+        name="catalogue"
+        options={{
+          title: 'Products',
+          href:
+            context.grants.includes('products.read') && context.features.includes('product_catalog')
+              ? undefined
+              : null,
+          tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 21 }}>▤</Text>
         }}
       />
       <Tabs.Screen

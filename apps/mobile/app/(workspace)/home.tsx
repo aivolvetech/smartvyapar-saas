@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { clientOrigin } from '../../src/config';
 import { useSession } from '../../src/session';
 import { visibleModules } from '../../src/access';
+import { SalesOverview } from '../../src/sales-overview';
 import { Button, Copy, Heading, Notice, Panel, Screen } from '../../src/ui';
 
 export default function Workspace() {
@@ -25,6 +26,7 @@ export default function Workspace() {
         </Copy>
         <Button label="Change business or location" secondary onPress={state.switchTenant} />
       </Panel>
+      <SalesOverview />
       <Heading>Your licensed modules</Heading>
       <Panel>
         {state.context &&

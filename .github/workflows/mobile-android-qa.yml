@@ -1,0 +1,79 @@
+name: Android QA APK
+
+on:
+  push:
+    branches: [feature/m11-1-mobile-foundation]
+    paths:
+      [
+        'apps/mobile/**',
+        'packages/shared-types/**',
+        'package-lock.json',
+        '.github/workflows/mobile-android-qa.yml'
+      ]
+  pull_request:
+    branches: [feature/enterprise-saas-foundation]
+    paths:
+      [
+        'apps/mobile/**',
+        'packages/shared-types/**',
+        'package-lock.json',
+        '.github/workflows/mobile-android-qa.yml'
+      ]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build installable Android QA APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      SV_MOBILE_QA_BUILD: '1'
+      # Public staging origins only. No account credentials or session material in the APK.
+      EXPO_PUBLIC_API_ORIGIN: https://staging-api.aivolvetech.in
+      EXPO_PUBLIC_CLIENT_ORIGIN: https://staging.aivolvetech.in
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build shared contracts and check mobile types
+        run: |
+          npm run build -w @sv/shared-types
+          npm run typecheck -w @sv/mobile
+          npm run test -w @sv/mobile
+      - name: Generate isolated QA Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install
+      - name: Build bundled testing APK
+        working-directory: apps/mobile/android
+        # Expo's generated release configuration uses its disposable debug signing key.
+        # This is a standalone testing artifact, never a store/production release.
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: Verify and describe artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/android-qa"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/android-qa/smart-vyapar-qa.apk"
+          mapfile -t SIGNATURE_TOOLS < <(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V)
+          "${SIGNATURE_TOOLS[-1]}" verify "$RUNNER_TEMP/android-qa/smart-vyapar-qa.apk"
+          unzip -l "$RUNNER_TEMP/android-qa/smart-vyapar-qa.apk" | rg 'assets/index.android.bundle'
+          cd "$RUNNER_TEMP/android-qa"
+          sha256sum smart-vyapar-qa.apk > SHA256SUMS
+          printf 'Source: %s\nQA package: in.aivolvetech.smartvyapar.qa\nAPI: %s\nClient: %s\nTesting only; device/authentication acceptance not implied.\n' "$GITHUB_SHA" "$EXPO_PUBLIC_API_ORIGIN" "$EXPO_PUBLIC_CLIENT_ORIGIN" > BUILD-INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smart-vyapar-android-qa-${{ github.sha }}
+          path: ${{ runner.temp }}/android-qa/
+          if-no-files-found: error
+          retention-days: 14

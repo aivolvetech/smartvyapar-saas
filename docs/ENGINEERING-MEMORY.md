@@ -1,5 +1,9 @@
 # Engineering Memory
 
+## M11.2 mobile SFA integration checkpoint
+
+PR #18 merged as `92e2b7d`; Web PR #19 and mobile PR #20 include it without rewriting published history. Mobile adds API-backed product search/pagination and a warehouse Sales document-status overview; no financial calculations, inventory posting or offline financial queue is implemented. See [M11.2-SFA-INTEGRATION-STATUS.md](M11.2-SFA-INTEGRATION-STATUS.md) for actual tests, Android build limitations and missing attendance/offline contracts. Platform Admin and backend-owned source remain unchanged.
+
 ## M11.1 mobile foundation — device verification pending
 
 `feature/m11-1-mobile-foundation` introduces an isolated Expo/React Native workspace and reuses Antigravity's PR #18 Better Auth/MOBILE contracts. Navigation, secure-session/auth screens, invitation activation and scoped location selection are implemented; M11.2/M11.3 transaction modules remain deferred. See [M11.1-MOBILE-FOUNDATION-REPORT.md](M11.1-MOBILE-FOUNDATION-REPORT.md) for exact tests, upstream audit findings and unavailable Android/iOS runtime gates. Existing web applications, backend and migrations are preserved.

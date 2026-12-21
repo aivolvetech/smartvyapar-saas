@@ -1,7 +1,8 @@
 import type { ExpoConfig } from 'expo/config';
 
+const qaBuild = process.env.SV_MOBILE_QA_BUILD === '1';
 const config: ExpoConfig = {
-  name: 'Smart Vyapar RDMS',
+  name: qaBuild ? 'Smart Vyapar QA' : 'Smart Vyapar RDMS',
   slug: 'smart-vyapar-rdms',
   scheme: 'smartvyapar',
   version: '0.1.0',
@@ -11,7 +12,10 @@ const config: ExpoConfig = {
     supportsTablet: true,
     infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false } }
   },
-  android: { package: 'in.aivolvetech.smartvyapar', predictiveBackGestureEnabled: true },
+  android: {
+    package: qaBuild ? 'in.aivolvetech.smartvyapar.qa' : 'in.aivolvetech.smartvyapar',
+    predictiveBackGestureEnabled: true
+  },
   web: { bundler: 'metro', output: 'single', name: 'Smart Vyapar Mobile' },
   plugins: [
     'expo-router',

@@ -12,7 +12,7 @@ import { fixture, stopApi, baseUrl, localQa } from './helpers/sales-fixture.mjs'
 assert.ok(localQa, 'Use setup-local-qa.mjs; hosted databases are not permitted');
 const out = path.resolve(process.env.SCREENSHOT_DIR ?? '/workspace/mobile-foundation-evidence');
 fs.mkdirSync(out, { recursive: true });
-const origin = 'http://127.0.0.1:8081';
+const origin = 'http://127.0.0.1:8091';
 const db = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
 const auth = createBetterAuthInstance(parseEnv({ ...process.env, BETTER_AUTH_URL: baseUrl }));
 const results = [];
@@ -45,7 +45,7 @@ const api = spawn(process.execPath, ['apps/api/dist/main.js'], {
   env: { ...process.env, PORT: new URL(baseUrl).port, BETTER_AUTH_URL: baseUrl },
   stdio: 'ignore'
 });
-const web = spawn('npm', ['run', 'web', '-w', '@sv/mobile', '--', '--port', '8081'], {
+const web = spawn('npm', ['run', 'web', '-w', '@sv/mobile', '--', '--port', '8091'], {
   env: {
     ...process.env,
     EXPO_PUBLIC_API_ORIGIN: baseUrl,
@@ -144,6 +144,54 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
     await capture('workspace-390');
   });
+  await check('Sales dashboard reflects persisted warehouse document counts', async () => {
+    const response = await context.request.post(
+      `${baseUrl}/v1/tenants/${f.tenant}/sales/documents/ORDER`,
+      {
+        headers: { 'X-SV-Client-Channel': 'MOBILE' },
+        data: {
+          idempotencyKey: `mobile-dashboard-${Date.now()}`,
+          organizationId: f.organization,
+          branchId: f.branch,
+          warehouseId: f.warehouse,
+          customerId: f.customer,
+          documentDate: new Date().toISOString().slice(0, 10),
+          placeOfSupply: '27',
+          lines: [{ productId: f.product, uomId: f.uom, quantity: '1.25' }]
+        }
+      }
+    );
+    assert.equal(response.status(), 201);
+    const persisted = await db.query(
+      "SELECT count(*)::int count FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind='ORDER' AND status='DRAFT'",
+      [f.tenant, f.warehouse]
+    );
+    assert.equal(persisted.rows[0].count, 1);
+    await page.getByRole('button', { name: 'Refresh sales activity', exact: true }).click();
+    await page.getByText('Orders: draft 1', { exact: true }).waitFor();
+    await capture('sales-overview-390');
+  });
+  await check(
+    'Product catalogue searches actual shared products and respects server pagination',
+    async () => {
+      await page.getByRole('tab', { name: /Products/ }).click();
+      await page.getByLabel('Search products', { exact: true }).fill('QA');
+      await page.getByRole('button', { name: 'Search catalogue', exact: true }).click();
+      const product = (
+        await db.query('SELECT name FROM sv_data.product WHERE tenant_id=$1 AND id=$2', [
+          f.tenant,
+          f.product
+        ])
+      ).rows[0];
+      await page.getByRole('heading', { name: product.name, exact: true }).waitFor();
+      assert.equal(
+        await page.getByRole('button', { name: 'Next products', exact: true }).isDisabled(),
+        true
+      );
+      await capture('catalogue-390');
+      await page.getByRole('tab', { name: /Workspace/ }).click();
+    }
+  );
   await check('Backend denies another tenant while MOBILE header is present', async () => {
     const result = await context.request.get(`${baseUrl}/v1/tenants/${f.otherTenant}/context`, {
       headers: { 'X-SV-Client-Channel': 'MOBILE' }
@@ -284,6 +332,68 @@ try {
         200
       );
       await capture('existing-account-workspace-390');
+    }
+  );
+  await check(
+    'Native-wire Expo headers complete password, TOTP, Bearer access and logout without browser Origin',
+    async () => {
+      privateValues.push(f.approver.totpSecret);
+      const cookies = new Map();
+      const nativeHeaders = () => ({
+        'Content-Type': 'application/json',
+        'expo-origin': 'smartvyapar://',
+        'x-skip-oauth-proxy': 'true',
+        ...(cookies.size
+          ? { Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; ') }
+          : {})
+      });
+      const acceptCookies = (response) => {
+        for (const header of response.headers.getSetCookie()) {
+          const pair = header.split(';')[0],
+            equal = pair.indexOf('=');
+          cookies.set(pair.slice(0, equal), pair.slice(equal + 1));
+        }
+      };
+      const signedIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+        method: 'POST',
+        headers: nativeHeaders(),
+        body: JSON.stringify({ email: f.approver.email, password: credentials.password })
+      });
+      assert.equal(
+        signedIn.status,
+        200,
+        'Native password sign-in must accept the official Expo request headers'
+      );
+      assert.equal((await signedIn.json()).twoFactorRedirect, true);
+      acceptCookies(signedIn);
+      const verified = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
+        method: 'POST',
+        headers: nativeHeaders(),
+        body: JSON.stringify({ code: totp(f.approver.totpSecret) })
+      });
+      assert.equal(
+        verified.status,
+        200,
+        'Native TOTP challenge must complete without a browser Origin'
+      );
+      acceptCookies(verified);
+      const token = verified.headers.get('set-auth-token');
+      assert.ok(token, 'Verified native session must expose a Bearer token');
+      privateValues.push(token);
+      const scoped = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/context`, {
+        headers: { Authorization: `Bearer ${token}`, 'X-SV-Client-Channel': 'MOBILE' }
+      });
+      assert.equal(scoped.status, 200);
+      const signedOut = await fetch(`${baseUrl}/api/auth/sign-out`, {
+        method: 'POST',
+        headers: nativeHeaders(),
+        body: '{}'
+      });
+      assert.equal(signedOut.status, 200, 'Native sign-out must revoke the server session');
+      const revoked = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/context`, {
+        headers: { Authorization: `Bearer ${token}`, 'X-SV-Client-Channel': 'MOBILE' }
+      });
+      assert.equal(revoked.status, 401);
     }
   );
   assert.deepEqual(exceptions, []);
