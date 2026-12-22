@@ -187,7 +187,7 @@ export function PurchasePostingForm({
   }
 
   return (
-    <form className="panel" onSubmit={(event) => void submit(event)}>
+    <form className="panel sv-record-form" onSubmit={(event) => void submit(event)}>
       <h3>
         {titles[action]} · {source.number}
       </h3>

@@ -229,7 +229,7 @@ export function SalesWorkspace({
     <section className="sales-workspace">
       <header className="sales-heading">
         <div>
-          <h2>{pos ? 'Point of sale' : labels[kind]}</h2>
+          <h2>{dashboard ? 'Sales Dashboard' : pos ? 'POS Billing' : labels[kind]}</h2>
           <p>
             Posted sales records ·{' '}
             {pos ? 'Cashier declarations' : 'Orders, fulfilment and customer credit'} · INR
@@ -406,139 +406,187 @@ export function SalesWorkspace({
           )}
         </section>
       )}
-      <nav className="sales-actions">
-        {Object.entries(labels).map(([k, label]) => (
+      {!entry && !selection && (
+        <nav className="sales-actions sv-transaction-actions">
+          {Object.entries(labels).map(([k, label]) => (
+            <button
+              type="button"
+              aria-pressed={kind === k}
+              key={k}
+              onClick={() => {
+                setKind(k as SalesDocumentKind);
+                setSelection('');
+                setEntry(false);
+                setOffset(0);
+              }}
+            >
+              {label}
+            </button>
+          ))}
           <button
             type="button"
-            aria-pressed={kind === k}
-            key={k}
             onClick={() => {
-              setKind(k as SalesDocumentKind);
+              setEditing(undefined);
+              setEntry(true);
               setSelection('');
-              setEntry(false);
-              setOffset(0);
             }}
+            className="primary"
+            disabled={!warehouse || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)}
           >
-            {label}
+            New {pos ? 'cart' : 'draft'}
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => {
-            setEditing(undefined);
-            setEntry(true);
-            setSelection('');
-          }}
-          disabled={!warehouse || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)}
-        >
-          New {pos ? 'cart' : 'draft'}
-        </button>
-      </nav>
-      {entry && warehouse && (
-        <SalesEntry
-          key={editing?.id ?? 'new'}
-          editing={editing}
-          api={api}
-          tenantId={tenantId}
-          warehouse={warehouse}
-          kind={kind}
-          pos={pos && !editing}
-          sessionId={session}
-          onSaved={saved}
-          onError={fail}
-        />
+        </nav>
       )}
-      <div className="sales-fields">
-        <label>
-          Search documents
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setOffset(0);
-            }}
-          />
-        </label>
-        <label>
-          Status
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setOffset(0);
+      {entry && (
+        <div className="sv-detail-view">
+          <button
+            type="button"
+            className="sv-back-link"
+            onClick={() => {
+              setEntry(false);
+              setEditing(undefined);
             }}
           >
-            <option value="">All statuses</option>
-            {[
-              'DRAFT',
-              'PENDING_APPROVAL',
-              'APPROVED',
-              'CONFIRMED',
-              'PARTIALLY_FULFILLED',
-              'FULFILLED',
-              'POSTED',
-              'REVERSED',
-              'CANCELLED'
-            ].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Sort
-          <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="DATE_DESC">Newest first</option>
-            <option value="DATE_ASC">Oldest first</option>
-            <option value="NUMBER">Document number</option>
-          </select>
-        </label>
-      </div>
-      <div className="sales-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Number</th>
-              <th>Date</th>
-              <th>Status</th>
-              <th>Total INR</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelection(d.id);
-                      setEntry(false);
-                    }}
-                  >
-                    {d.number}
-                  </button>
-                </td>
-                <td>{d.document_date}</td>
-                <td>{d.status.replaceAll('_', ' ')}</td>
-                <td>{d.total ?? 'Restricted'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <p>No documents match these filters.</p>}
-      </div>
-      <div className="sales-actions">
-        <button
-          type="button"
-          disabled={offset === 0}
-          onClick={() => setOffset((v) => Math.max(0, v - 20))}
-        >
-          Previous
-        </button>
-        <button type="button" disabled={!hasMore} onClick={() => setOffset((v) => v + 20)}>
-          Next
-        </button>
-      </div>
-      {doc && (
+            ← Back to {editing ? 'document' : 'list'}
+          </button>
+          {warehouse ? (
+            <SalesEntry
+              key={editing?.id ?? 'new'}
+              editing={editing}
+              api={api}
+              tenantId={tenantId}
+              warehouse={warehouse}
+              kind={kind}
+              pos={pos && !editing}
+              sessionId={session}
+              onSaved={saved}
+              onError={fail}
+            />
+          ) : (
+            <div className="panel sv-empty-state">
+              Select a warehouse to start a sales document.
+            </div>
+          )}
+        </div>
+      )}
+      {!entry && !selection && (
+        <section className="panel sv-transaction-list">
+          <div className="sales-fields">
+            <label>
+              Search documents
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="">All statuses</option>
+                {[
+                  'DRAFT',
+                  'PENDING_APPROVAL',
+                  'APPROVED',
+                  'CONFIRMED',
+                  'PARTIALLY_FULFILLED',
+                  'FULFILLED',
+                  'POSTED',
+                  'REVERSED',
+                  'CANCELLED'
+                ].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Sort
+              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="DATE_DESC">Newest first</option>
+                <option value="DATE_ASC">Oldest first</option>
+                <option value="NUMBER">Document number</option>
+              </select>
+            </label>
+          </div>
+          <div className="sales-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Number</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Total INR</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelection(d.id);
+                          setEntry(false);
+                        }}
+                      >
+                        {d.number}
+                      </button>
+                    </td>
+                    <td>{d.document_date}</td>
+                    <td>{d.status.replaceAll('_', ' ')}</td>
+                    <td>{d.total ?? 'Restricted'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {rows.length === 0 && (
+              <div className="sv-empty-state" role="status">
+                <strong>No documents match these filters.</strong>
+              </div>
+            )}
+          </div>
+          <div className="sales-actions">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset((v) => Math.max(0, v - 20))}
+            >
+              Previous
+            </button>
+            <button type="button" disabled={!hasMore} onClick={() => setOffset((v) => v + 20)}>
+              Next
+            </button>
+          </div>
+        </section>
+      )}
+      {!entry && selection && (
+        <div className="sv-detail-view">
+          <button
+            className="sv-back-link"
+            type="button"
+            onClick={() => {
+              setSelection('');
+              setEditing(undefined);
+            }}
+          >
+            ← Back to list
+          </button>
+          {!doc && (
+            <div className="panel sv-empty-state" role="status">
+              Document details are loading or unavailable.
+            </div>
+          )}
+        </div>
+      )}
+      {!entry && doc && doc.id === selection && (
         <article className="sales-detail">
           <h3>
             {doc.number} · {doc.status}

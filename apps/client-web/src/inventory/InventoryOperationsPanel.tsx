@@ -549,7 +549,7 @@ export function InventoryOperationsPanel({
             </form>
           </section>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 1fr) minmax(360px, 1.4fr)', gap: 16 }}>
+          <div className="sv-responsive-split">
             <section className="panel">
               <h3>Transactions ({txListItems.length})</h3>
               <RecordList records={txListItems} loading={loading} onOpen={(i) => setSelectedTxId(i.id)} />
@@ -676,7 +676,7 @@ export function InventoryOperationsPanel({
 
       {/* Serials Tab */}
       {mode === 'stock-ledger' && subTab === 'quaternary' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 1fr) minmax(340px, 1.3fr)', gap: 16 }}>
+        <div className="sv-responsive-split">
           <section className="panel">
             <h3>Serialized Inventory ({serials.length})</h3>
             <RecordList
@@ -838,7 +838,7 @@ export function InventoryOperationsPanel({
             </form>
           </section>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(270px, 1fr) minmax(380px, 1.5fr)', gap: 16 }}>
+          <div className="sv-responsive-split">
             <section className="panel">
               <h3>Count Sheets ({counts.length})</h3>
               <RecordList

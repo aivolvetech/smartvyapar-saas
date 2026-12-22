@@ -255,7 +255,7 @@ export function InventoryOverviewPanel({
       </section>
 
       {tab === 'balances' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 1fr) minmax(340px, 1.3fr)', gap: 16 }}>
+        <div className="sv-responsive-split">
           <section className="panel">
             <h3>Real-Time Stock Balances ({balances.length})</h3>
             <RecordList

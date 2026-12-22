@@ -13,7 +13,13 @@ import type {
   SupplyType,
   UnitOfMeasureDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  RecordFormLayout,
+  WorkspacePageHeader,
+  type ListRecord
+} from '@sv/ui';
 import {
   AccessBlockedNotice,
   appendCustomFieldsToRecordDetail,
@@ -61,6 +67,7 @@ export function PriceBookPanel({
   const [metaBundle, setMetaBundle] = useState<DynamicObjectRuntimeBundleDto | null>(null);
 
   const [selectedBookId, setSelectedBookId] = useState(initialSelectedId ?? '');
+  const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
   const [bookFormMode, setBookFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>('none');
 
   // Price Book form state
@@ -89,7 +96,9 @@ export function PriceBookPanel({
   const [entrySelling, setEntrySelling] = useState('100.00');
   const [entryMrp, setEntryMrp] = useState('120.00');
   const [entryMinSelling, setEntryMinSelling] = useState('');
-  const [entryEffectiveFrom, setEntryEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [entryEffectiveFrom, setEntryEffectiveFrom] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [entryEffectiveTo, setEntryEffectiveTo] = useState('');
   const [entryReason, setEntryReason] = useState('Catalog pricing setup');
 
@@ -114,8 +123,12 @@ export function PriceBookPanel({
     try {
       const [bookRows, prodRes, custRes, uomRows, bundle] = await Promise.all([
         api.listPriceBooks(tenantId, { includeArchived }),
-        api.listProducts(tenantId, { activeOnly: true, limit: 100 }).catch(() => ({ items: [], total: 0 })),
-        api.listCustomers(tenantId, { activeOnly: true, limit: 100 }).catch(() => ({ items: [], total: 0 })),
+        api
+          .listProducts(tenantId, { activeOnly: true, limit: 100 })
+          .catch(() => ({ items: [], total: 0 })),
+        api
+          .listCustomers(tenantId, { activeOnly: true, limit: 100 })
+          .catch(() => ({ items: [], total: 0 })),
         api.listUnits(tenantId, true).catch(() => []),
         api.getStandardObjectMetadata(tenantId, 'price_book').catch(() => null)
       ]);
@@ -124,13 +137,7 @@ export function PriceBookPanel({
       setCustomers(custRes.items);
       setUnits(uomRows);
       setMetaBundle(bundle);
-      setSelectedBookId((prev) =>
-        prev && bookRows.some((b) => b.id === prev)
-          ? prev
-          : initialSelectedId && bookRows.some((b) => b.id === initialSelectedId)
-            ? initialSelectedId
-            : bookRows[0]?.id || ''
-      );
+      setSelectedBookId((prev) => prev || initialSelectedId || '');
       setEntryProductId((prev) => prev || prodRes.items[0]?.id || '');
       setResProdId((prev) => prev || prodRes.items[0]?.id || '');
     } catch (err: unknown) {
@@ -223,6 +230,7 @@ export function PriceBookPanel({
         onMessage(`Price book ${selectedBook.code} updated.`, 'success');
       }
       setBookFormMode('none');
+      setShowDetail(true);
       onDirtyChange?.(false);
       await loadBooksAndRefs();
     } catch (err: unknown) {
@@ -311,73 +319,98 @@ export function PriceBookPanel({
     detailFields['Priority'] = String(selectedBook.priority);
     detailFields['Currency'] = selectedBook.currency;
     detailFields['Default Book'] = selectedBook.is_default ? 'Yes' : 'No';
-    detailFields['Effective Dates'] = `${selectedBook.effective_from || 'Always'} → ${selectedBook.effective_to || 'Open-ended'}`;
+    detailFields['Effective Dates'] =
+      `${selectedBook.effective_from || 'Always'} → ${selectedBook.effective_to || 'Open-ended'}`;
     detailFields['Description'] = selectedBook.description || '—';
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedBook.custom_data_json);
   }
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <p className="eyebrow">M10.1 PRICING ENGINE</p>
-            <h2>Price Books &amp; Deterministic Rate Resolver</h2>
-          </div>
-          <div className="actions">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <input
-                type="checkbox"
-                style={{ width: 'auto' }}
-                checked={includeArchived}
-                onChange={(e) => setIncludeArchived(e.target.checked)}
-              />
-              Show Archived
-            </label>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                setBookFormMode('create');
-                setCode('');
-                setName('');
-                setBookType('RETAIL');
-                setDescription('');
-                setCurrency('INR');
-                setPriority('100');
-                setIsDefault(false);
-                setEffectiveFrom('');
-                setEffectiveTo('');
-                setScopeOrgId(selectedOrgId);
-                setScopeBranchId(selectedBranchId);
-                onDirtyChange?.(true);
-              }}
-            >
-              + New Price Book
-            </button>
-          </div>
-        </div>
-      </section>
+      {bookFormMode === 'none' && !showDetail && (
+        <section className="panel">
+          <WorkspacePageHeader
+            title="Price Lists"
+            actions={
+              <div className="actions">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto' }}
+                    checked={includeArchived}
+                    onChange={(e) => setIncludeArchived(e.target.checked)}
+                  />
+                  Show Archived
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setBookFormMode('create');
+                    setCode('');
+                    setName('');
+                    setBookType('RETAIL');
+                    setDescription('');
+                    setCurrency('INR');
+                    setPriority('100');
+                    setIsDefault(false);
+                    setEffectiveFrom('');
+                    setEffectiveTo('');
+                    setScopeOrgId(selectedOrgId);
+                    setScopeBranchId(selectedBranchId);
+                    onDirtyChange?.(true);
+                  }}
+                >
+                  + New Price Book
+                </button>
+              </div>
+            }
+          />
+          <RecordList
+            records={listRecords}
+            showSelection={false}
+            loading={loading}
+            onOpen={(rec) => {
+              setSelectedBookId(rec.id);
+              setShowDetail(true);
+              setBookFormMode('none');
+              onDirtyChange?.(false);
+            }}
+          />
+        </section>
+      )}
 
       {bookFormMode !== 'none' && (
-        <section className="panel">
-          <h3>
-            {bookFormMode === 'create'
-              ? 'New Price Book'
-              : bookFormMode === 'clone'
-                ? `Clone ${selectedBook?.code}`
-                : `Edit ${selectedBook?.code}`}
-          </h3>
+        <RecordFormLayout
+          label="Record editor"
+          title={
+            <>
+              {bookFormMode === 'create'
+                ? 'New Price Book'
+                : bookFormMode === 'clone'
+                  ? `Clone ${selectedBook?.code}`
+                  : `Edit ${selectedBook?.code}`}
+            </>
+          }
+        >
           <form onSubmit={handleSaveBook} style={{ display: 'grid', gap: 12 }}>
             {bookFormMode === 'clone' ? (
               <div style={formGridStyle}>
                 <label>
                   New Book Code *
-                  <input required value={cloneCode} onChange={(e) => setCloneCode(e.target.value)} />
+                  <input
+                    required
+                    value={cloneCode}
+                    onChange={(e) => setCloneCode(e.target.value)}
+                  />
                 </label>
                 <label>
                   New Book Name *
-                  <input required value={cloneName} onChange={(e) => setCloneName(e.target.value)} />
+                  <input
+                    required
+                    value={cloneName}
+                    onChange={(e) => setCloneName(e.target.value)}
+                  />
                 </label>
               </div>
             ) : (
@@ -412,7 +445,12 @@ export function PriceBookPanel({
                   </label>
                   <label>
                     Priority (Lower = Higher)
-                    <input type="number" min={1} value={priority} onChange={(e) => setPriority(e.target.value)} />
+                    <input
+                      type="number"
+                      min={1}
+                      value={priority}
+                      onChange={(e) => setPriority(e.target.value)}
+                    />
                   </label>
                   <label>
                     Currency
@@ -425,11 +463,19 @@ export function PriceBookPanel({
                   </label>
                   <label>
                     Effective From
-                    <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+                    <input
+                      type="date"
+                      value={effectiveFrom}
+                      onChange={(e) => setEffectiveFrom(e.target.value)}
+                    />
                   </label>
                   <label>
                     Effective To
-                    <input type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} />
+                    <input
+                      type="date"
+                      value={effectiveTo}
+                      onChange={(e) => setEffectiveTo(e.target.value)}
+                    />
                   </label>
                   {bookFormMode === 'create' && (
                     <ScopeSelectors
@@ -466,7 +512,7 @@ export function PriceBookPanel({
                 )}
               </>
             )}
-            <div className="actions">
+            <div className="actions sv-form-actions">
               <button type="submit" className="primary">
                 Save Price Book
               </button>
@@ -481,23 +527,14 @@ export function PriceBookPanel({
               </button>
             </div>
           </form>
-        </section>
+        </RecordFormLayout>
       )}
 
-      <div className="setup-split">
-        <section className="panel">
-          <RecordList
-            records={listRecords}
-            loading={loading}
-            onOpen={(rec) => {
-              setSelectedBookId(rec.id);
-              setBookFormMode('none');
-              onDirtyChange?.(false);
-            }}
-          />
-        </section>
-
-        <div>
+      {bookFormMode === 'none' && showDetail && (
+        <div className="sv-detail-view">
+          <button type="button" className="sv-back-link" onClick={() => setShowDetail(false)}>
+            ← Back to Price Books
+          </button>
           {selectedBook ? (
             <RecordDetail
               title={`${selectedBook.code} — ${selectedBook.name}`}
@@ -571,7 +608,11 @@ export function PriceBookPanel({
                         <tbody>
                           {entries.map((e) => (
                             <tr key={e.id}>
-                              <td>{e.product_code ? `${e.product_code} — ${e.product_name}` : e.product_id}</td>
+                              <td>
+                                {e.product_code
+                                  ? `${e.product_code} — ${e.product_name}`
+                                  : e.product_id}
+                              </td>
                               <td>{e.uom_code || 'Base UOM'}</td>
                               <td>{e.selling_price}</td>
                               <td>{e.mrp}</td>
@@ -581,7 +622,9 @@ export function PriceBookPanel({
                               </td>
                               <td>
                                 {(e.tiers ?? []).length
-                                  ? (e.tiers ?? []).map((t) => `${t.min_qty}+ @ ₹${t.unit_price}`).join(', ')
+                                  ? (e.tiers ?? [])
+                                      .map((t) => `${t.min_qty}+ @ ₹${t.unit_price}`)
+                                      .join(', ')
                                   : 'None'}
                               </td>
                             </tr>
@@ -593,7 +636,11 @@ export function PriceBookPanel({
                     <form onSubmit={handleAddEntry} style={{ ...formGridStyle, marginTop: 12 }}>
                       <label>
                         Product *
-                        <select required value={entryProductId} onChange={(e) => setEntryProductId(e.target.value)}>
+                        <select
+                          required
+                          value={entryProductId}
+                          onChange={(e) => setEntryProductId(e.target.value)}
+                        >
                           <option value="">Select product…</option>
                           {products.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -615,11 +662,18 @@ export function PriceBookPanel({
                       </label>
                       <label>
                         Purchase Price
-                        <input value={entryPurchase} onChange={(e) => setEntryPurchase(e.target.value)} />
+                        <input
+                          value={entryPurchase}
+                          onChange={(e) => setEntryPurchase(e.target.value)}
+                        />
                       </label>
                       <label>
                         Selling Price *
-                        <input required value={entrySelling} onChange={(e) => setEntrySelling(e.target.value)} />
+                        <input
+                          required
+                          value={entrySelling}
+                          onChange={(e) => setEntrySelling(e.target.value)}
+                        />
                       </label>
                       <label>
                         MRP
@@ -627,7 +681,10 @@ export function PriceBookPanel({
                       </label>
                       <label>
                         Min Floor
-                        <input value={entryMinSelling} onChange={(e) => setEntryMinSelling(e.target.value)} />
+                        <input
+                          value={entryMinSelling}
+                          onChange={(e) => setEntryMinSelling(e.target.value)}
+                        />
                       </label>
                       <label>
                         Effective From *
@@ -640,11 +697,18 @@ export function PriceBookPanel({
                       </label>
                       <label>
                         Effective To
-                        <input type="date" value={entryEffectiveTo} onChange={(e) => setEntryEffectiveTo(e.target.value)} />
+                        <input
+                          type="date"
+                          value={entryEffectiveTo}
+                          onChange={(e) => setEntryEffectiveTo(e.target.value)}
+                        />
                       </label>
                       <label>
                         Revision Reason
-                        <input value={entryReason} onChange={(e) => setEntryReason(e.target.value)} />
+                        <input
+                          value={entryReason}
+                          onChange={(e) => setEntryReason(e.target.value)}
+                        />
                       </label>
                       <div style={{ alignSelf: 'end' }}>
                         <button type="submit" className="primary">
@@ -655,12 +719,18 @@ export function PriceBookPanel({
                   </div>
 
                   {entries.length > 0 && (
-                    <div style={{ paddingTop: 10, borderTop: '1px solid var(--rdms-border, #dbe3eb)' }}>
+                    <div
+                      style={{ paddingTop: 10, borderTop: '1px solid var(--rdms-border, #dbe3eb)' }}
+                    >
                       <h4>Append Quantity Break Tier</h4>
                       <form onSubmit={handleAddTier} style={formGridStyle}>
                         <label>
                           Target Entry *
-                          <select required value={tierEntryId} onChange={(e) => setTierEntryId(e.target.value)}>
+                          <select
+                            required
+                            value={tierEntryId}
+                            onChange={(e) => setTierEntryId(e.target.value)}
+                          >
                             {entries.map((e) => (
                               <option key={e.id} value={e.id}>
                                 {e.product_code} ({e.uom_code || 'Base'}) — ₹{e.selling_price}
@@ -670,15 +740,26 @@ export function PriceBookPanel({
                         </label>
                         <label>
                           Min Qty *
-                          <input required value={tierMinQty} onChange={(e) => setTierMinQty(e.target.value)} />
+                          <input
+                            required
+                            value={tierMinQty}
+                            onChange={(e) => setTierMinQty(e.target.value)}
+                          />
                         </label>
                         <label>
                           Max Qty (Optional)
-                          <input value={tierMaxQty} onChange={(e) => setTierMaxQty(e.target.value)} />
+                          <input
+                            value={tierMaxQty}
+                            onChange={(e) => setTierMaxQty(e.target.value)}
+                          />
                         </label>
                         <label>
                           Tier Unit Price *
-                          <input required value={tierUnitPrice} onChange={(e) => setTierUnitPrice(e.target.value)} />
+                          <input
+                            required
+                            value={tierUnitPrice}
+                            onChange={(e) => setTierUnitPrice(e.target.value)}
+                          />
                         </label>
                         <div style={{ alignSelf: 'end' }}>
                           <button type="submit" className="primary">
@@ -714,7 +795,9 @@ export function PriceBookPanel({
                       ))}
                       {revisions.length === 0 && (
                         <tr>
-                          <td colSpan={4}>No immutable price revisions recorded yet for this book.</td>
+                          <td colSpan={4}>
+                            No immutable price revisions recorded yet for this book.
+                          </td>
                         </tr>
                       )}
                     </tbody>
@@ -724,108 +807,123 @@ export function PriceBookPanel({
             />
           ) : (
             <section className="panel">
-              <p className="rdms-muted">Select or create a price book to manage rates, tiers, and revision history.</p>
+              <p className="rdms-muted">
+                Price book not available. Return to the list to select another record.
+              </p>
             </section>
           )}
         </div>
-      </div>
+      )}
 
-      <section className="panel">
-        <p className="eyebrow">6-STEP PRECEDENCE PRICE &amp; GST RESOLUTION ENGINE</p>
-        <h3>Deterministic Price Resolver (Customer → Branch → Org → Book Type → Default → Product Fallback)</h3>
-        <form onSubmit={handleResolvePrice} style={formGridStyle}>
-          <label>
-            Product *
-            <select required value={resProdId} onChange={(e) => setResProdId(e.target.value)}>
-              <option value="">Select product…</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.product_code} — {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Customer (Optional)
-            <select value={resCustomerId} onChange={(e) => setResCustomerId(e.target.value)}>
-              <option value="">Walk-in / General</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.customer_code} — {c.name} ({c.customer_type})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            UOM (Optional)
-            <select value={resUomId} onChange={(e) => setResUomId(e.target.value)}>
-              <option value="">Product Base UOM</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.code} ({u.name})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Quantity *
-            <input required value={resQty} onChange={(e) => setResQty(e.target.value)} />
-          </label>
-          <label>
-            As-Of Date *
-            <input type="date" required value={resDate} onChange={(e) => setResDate(e.target.value)} />
-          </label>
-          <label>
-            Supply Type
-            <select value={resSupplyType} onChange={(e) => setResSupplyType(e.target.value as SupplyType)}>
-              <option value="INTRA_STATE">Intra-State (CGST+SGST)</option>
-              <option value="INTER_STATE">Inter-State (IGST)</option>
-            </select>
-          </label>
-          <div style={{ alignSelf: 'end' }}>
-            <button type="submit" className="primary">
-              Resolve Price
-            </button>
-          </div>
-        </form>
+      {bookFormMode === 'none' && !showDetail && (
+        <section className="panel">
+          <p className="eyebrow">6-STEP PRECEDENCE PRICE &amp; GST RESOLUTION ENGINE</p>
+          <h3>
+            Deterministic Price Resolver (Customer → Branch → Org → Book Type → Default → Product
+            Fallback)
+          </h3>
+          <form onSubmit={handleResolvePrice} style={formGridStyle}>
+            <label>
+              Product *
+              <select required value={resProdId} onChange={(e) => setResProdId(e.target.value)}>
+                <option value="">Select product…</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.product_code} — {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Customer (Optional)
+              <select value={resCustomerId} onChange={(e) => setResCustomerId(e.target.value)}>
+                <option value="">Walk-in / General</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.customer_code} — {c.name} ({c.customer_type})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              UOM (Optional)
+              <select value={resUomId} onChange={(e) => setResUomId(e.target.value)}>
+                <option value="">Product Base UOM</option>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.code} ({u.name})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Quantity *
+              <input required value={resQty} onChange={(e) => setResQty(e.target.value)} />
+            </label>
+            <label>
+              As-Of Date *
+              <input
+                type="date"
+                required
+                value={resDate}
+                onChange={(e) => setResDate(e.target.value)}
+              />
+            </label>
+            <label>
+              Supply Type
+              <select
+                value={resSupplyType}
+                onChange={(e) => setResSupplyType(e.target.value as SupplyType)}
+              >
+                <option value="INTRA_STATE">Intra-State (CGST+SGST)</option>
+                <option value="INTER_STATE">Inter-State (IGST)</option>
+              </select>
+            </label>
+            <div style={{ alignSelf: 'end' }}>
+              <button type="submit" className="primary">
+                Resolve Price
+              </button>
+            </div>
+          </form>
 
-        {resolvedResult && (
-          <div className="rdms-highlights" style={{ marginTop: 12 }}>
-            <div className="rdms-highlight-item">
-              <small>Resolution Source</small>
-              <strong>{resolvedResult.resolution_source}</strong>
+          {resolvedResult && (
+            <div className="rdms-highlights" style={{ marginTop: 12 }}>
+              <div className="rdms-highlight-item">
+                <small>Resolution Source</small>
+                <strong>{resolvedResult.resolution_source}</strong>
+              </div>
+              <div className="rdms-highlight-item">
+                <small>Unit Rate ({resolvedResult.uom_code})</small>
+                <strong>
+                  {resolvedResult.currency} {resolvedResult.unit_selling_price}
+                </strong>
+              </div>
+              <div className="rdms-highlight-item">
+                <small>Derivation</small>
+                <strong>{resolvedResult.derivation_mode}</strong>
+              </div>
+              <div className="rdms-highlight-item">
+                <small>MRP / Floor</small>
+                <strong>
+                  {resolvedResult.mrp} / {resolvedResult.min_selling_price ?? '—'}
+                </strong>
+              </div>
+              {resolvedResult.tax_breakdown && (
+                <>
+                  <div className="rdms-highlight-item">
+                    <small>Total Tax ({resolvedResult.tax_breakdown.tax_code})</small>
+                    <strong>{resolvedResult.tax_breakdown.total_tax_amount}</strong>
+                  </div>
+                  <div className="rdms-highlight-item">
+                    <small>Gross Invoice Amount</small>
+                    <strong>{resolvedResult.tax_breakdown.gross_amount}</strong>
+                  </div>
+                </>
+              )}
             </div>
-            <div className="rdms-highlight-item">
-              <small>Unit Rate ({resolvedResult.uom_code})</small>
-              <strong>
-                {resolvedResult.currency} {resolvedResult.unit_selling_price}
-              </strong>
-            </div>
-            <div className="rdms-highlight-item">
-              <small>Derivation</small>
-              <strong>{resolvedResult.derivation_mode}</strong>
-            </div>
-            <div className="rdms-highlight-item">
-              <small>MRP / Floor</small>
-              <strong>
-                {resolvedResult.mrp} / {resolvedResult.min_selling_price ?? '—'}
-              </strong>
-            </div>
-            {resolvedResult.tax_breakdown && (
-              <>
-                <div className="rdms-highlight-item">
-                  <small>Total Tax ({resolvedResult.tax_breakdown.tax_code})</small>
-                  <strong>{resolvedResult.tax_breakdown.total_tax_amount}</strong>
-                </div>
-                <div className="rdms-highlight-item">
-                  <small>Gross Invoice Amount</small>
-                  <strong>{resolvedResult.tax_breakdown.gross_amount}</strong>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
     </div>
   );
 }

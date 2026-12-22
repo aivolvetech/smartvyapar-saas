@@ -14,7 +14,13 @@ import type {
   UnitCategory,
   UnitOfMeasureDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  RecordFormLayout,
+  WorkspacePageHeader,
+  type ListRecord
+} from '@sv/ui';
 import {
   AccessBlockedNotice,
   appendCustomFieldsToRecordDetail,
@@ -64,6 +70,7 @@ export function CatalogMastersPanel({
   const [metaBundle, setMetaBundle] = useState<DynamicObjectRuntimeBundleDto | null>(null);
 
   const [selectedId, setSelectedId] = useState<string>(initialSelectedId ?? '');
+  const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
   const [formMode, setFormMode] = useState<'none' | 'create' | 'edit'>('none');
 
   // Category / Brand shared & specific form fields
@@ -89,7 +96,10 @@ export function CatalogMastersPanel({
   const [convFromId, setConvFromId] = useState('');
   const [convToId, setConvToId] = useState('');
   const [convQty, setConvQty] = useState('5');
-  const [convResult, setConvResult] = useState<{ convertedQuantity: string; baseQuantity: string } | null>(null);
+  const [convResult, setConvResult] = useState<{
+    convertedQuantity: string;
+    baseQuantity: string;
+  } | null>(null);
 
   // Tax form fields
   const [taxType, setTaxType] = useState<TaxType>('GST');
@@ -167,6 +177,7 @@ export function CatalogMastersPanel({
   useEffect(() => {
     setFormMode('none');
     setSelectedId(initialSelectedId ?? '');
+    setShowDetail(Boolean(initialSelectedId));
     onDirtyRef.current?.(false);
   }, [mode, tenantId, initialSelectedId]);
 
@@ -397,6 +408,7 @@ export function CatalogMastersPanel({
         }
       }
       setFormMode('none');
+      setShowDetail(true);
       onDirtyChange?.(false);
       await loadData();
     } catch (err: unknown) {
@@ -481,7 +493,14 @@ export function CatalogMastersPanel({
     const parent = categories.find((c) => c.id === selectedCategory.parent_category_id);
     highlights.push(
       { label: 'Code', value: selectedCategory.code },
-      { label: 'Status', value: selectedCategory.archived ? 'Archived' : selectedCategory.active ? 'Active' : 'Inactive' },
+      {
+        label: 'Status',
+        value: selectedCategory.archived
+          ? 'Archived'
+          : selectedCategory.active
+            ? 'Active'
+            : 'Inactive'
+      },
       { label: 'Parent Category', value: parent ? parent.name : 'Root' }
     );
     detailFields['Code'] = selectedCategory.code;
@@ -495,7 +514,10 @@ export function CatalogMastersPanel({
     highlights.push(
       { label: 'Code', value: selectedBrand.code },
       { label: 'Manufacturer', value: selectedBrand.manufacturer || '—' },
-      { label: 'Status', value: selectedBrand.archived ? 'Archived' : selectedBrand.active ? 'Active' : 'Inactive' }
+      {
+        label: 'Status',
+        value: selectedBrand.archived ? 'Archived' : selectedBrand.active ? 'Active' : 'Inactive'
+      }
     );
     detailFields['Code'] = selectedBrand.code;
     detailFields['Name'] = selectedBrand.name;
@@ -507,7 +529,12 @@ export function CatalogMastersPanel({
     highlights.push(
       { label: 'Unit Code', value: selectedUnit.code },
       { label: 'Category', value: selectedUnit.unit_category },
-      { label: 'Decimal Precision', value: selectedUnit.decimal_allowed ? `${selectedUnit.decimal_places} decimals` : 'Integer only' }
+      {
+        label: 'Decimal Precision',
+        value: selectedUnit.decimal_allowed
+          ? `${selectedUnit.decimal_places} decimals`
+          : 'Integer only'
+      }
     );
     detailFields['Code'] = selectedUnit.code;
     detailFields['Name'] = selectedUnit.name;
@@ -521,7 +548,10 @@ export function CatalogMastersPanel({
       { label: 'Tax Code', value: selectedTax.tax_code },
       { label: 'Classification', value: selectedTax.tax_type },
       { label: 'Total Rate', value: `${selectedTax.rate_percent}%` },
-      { label: 'Rounding', value: `${selectedTax.rounding_mode} (scale ${selectedTax.rounding_scale})` }
+      {
+        label: 'Rounding',
+        value: `${selectedTax.rounding_mode} (scale ${selectedTax.rounding_scale})`
+      }
     );
     detailFields['Tax Code'] = selectedTax.tax_code;
     detailFields['Name'] = selectedTax.name;
@@ -530,58 +560,90 @@ export function CatalogMastersPanel({
     detailFields['CGST / SGST (%)'] = `${selectedTax.cgst_percent}% + ${selectedTax.sgst_percent}%`;
     detailFields['IGST (%)'] = `${selectedTax.igst_percent}%`;
     detailFields['Cess (%)'] = `${selectedTax.cess_percent}%`;
-    detailFields['Effective Window'] = `${selectedTax.effective_from} → ${selectedTax.effective_to ?? 'Open-ended'}`;
-    detailFields['Rounding Rule'] = `${selectedTax.rounding_mode} (scale ${selectedTax.rounding_scale})`;
+    detailFields['Effective Window'] =
+      `${selectedTax.effective_from} → ${selectedTax.effective_to ?? 'Open-ended'}`;
+    detailFields['Rounding Rule'] =
+      `${selectedTax.rounding_mode} (scale ${selectedTax.rounding_scale})`;
     detailFields['Version'] = String(selectedTax.version);
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedTax.custom_data_json);
   }
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <p className="eyebrow">M10.1 MASTER DATA</p>
-            <h2>{titleLabel}</h2>
-          </div>
-          <div className="actions">
-            {(mode === 'categories' || mode === 'brands') && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  type="checkbox"
-                  style={{ width: 'auto' }}
-                  checked={includeArchived}
-                  onChange={(e) => setIncludeArchived(e.target.checked)}
-                />
-                Show Archived
-              </label>
-            )}
-            {mode === 'units' && (
-              <button type="button" onClick={handleSeedDefaultUnits}>
-                Seed Standard 8 Units
-              </button>
-            )}
-            <button type="button" className="primary" onClick={openCreate}>
-              + New {mode === 'categories' ? 'Category' : mode === 'brands' ? 'Brand' : mode === 'units' ? 'Unit' : 'Tax Rate'}
-            </button>
-          </div>
-        </div>
+      {formMode === 'none' && !showDetail && (
+        <section className="panel">
+          <WorkspacePageHeader
+            title={titleLabel}
+            actions={
+              <div className="actions">
+                {(mode === 'categories' || mode === 'brands') && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={includeArchived}
+                      onChange={(e) => setIncludeArchived(e.target.checked)}
+                    />
+                    Show Archived
+                  </label>
+                )}
+                {mode === 'units' && (
+                  <button type="button" onClick={handleSeedDefaultUnits}>
+                    Seed Standard 8 Units
+                  </button>
+                )}
+                <button type="button" className="primary" onClick={openCreate}>
+                  + New{' '}
+                  {mode === 'categories'
+                    ? 'Category'
+                    : mode === 'brands'
+                      ? 'Brand'
+                      : mode === 'units'
+                        ? 'Unit'
+                        : 'Tax Rate'}
+                </button>
+              </div>
+            }
+          />
 
-        {mode === 'tax' && (
-          <p className="note" style={{ marginTop: 10 }}>
-            Exact fixed-point GST &amp; tax calculation engine (CGST/SGST vs IGST, Exempt vs Zero-Rated vs Nil-Rated vs
-            Non-GST, inclusive &amp; exclusive pricing). Statutory GST return filing / e-Invoicing / e-Way Bill remain
-            disabled outside accounting milestones.
-          </p>
-        )}
-      </section>
+          {mode === 'tax' && (
+            <p className="note" style={{ marginTop: 10 }}>
+              Exact fixed-point GST &amp; tax calculation engine (CGST/SGST vs IGST, Exempt vs
+              Zero-Rated vs Nil-Rated vs Non-GST, inclusive &amp; exclusive pricing). Statutory GST
+              return filing / e-Invoicing / e-Way Bill remain disabled outside accounting
+              milestones.
+            </p>
+          )}
+          <RecordList
+            records={listRecords}
+            showSelection={false}
+            loading={loading}
+            onOpen={(rec) => {
+              setSelectedId(rec.id);
+              setShowDetail(true);
+              setFormMode('none');
+              onDirtyChange?.(false);
+            }}
+          />
+        </section>
+      )}
 
       {formMode !== 'none' && (
-        <section className="panel" aria-label="Master Data Editor">
-          <h3>
-            {formMode === 'create' ? 'Create New' : 'Edit'}{' '}
-            {mode === 'categories' ? 'Category' : mode === 'brands' ? 'Brand' : mode === 'units' ? 'Unit' : 'Tax Rate'}
-          </h3>
+        <RecordFormLayout
+          label="Record editor"
+          title={
+            <>
+              {formMode === 'create' ? 'Create New' : 'Edit'}{' '}
+              {mode === 'categories'
+                ? 'Category'
+                : mode === 'brands'
+                  ? 'Brand'
+                  : mode === 'units'
+                    ? 'Unit'
+                    : 'Tax Rate'}
+            </>
+          }
+        >
           <form onSubmit={handleSaveForm} style={{ display: 'grid', gap: 12 }}>
             <div style={formGridStyle}>
               <label>
@@ -616,7 +678,12 @@ export function CatalogMastersPanel({
                   </label>
                   <label>
                     Sort Order
-                    <input type="number" min={0} value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
+                    <input
+                      type="number"
+                      min={0}
+                      value={sortOrder}
+                      onChange={(e) => setSortOrder(e.target.value)}
+                    />
                   </label>
                 </>
               )}
@@ -712,33 +779,57 @@ export function CatalogMastersPanel({
                       </label>
                       <label>
                         CGST (%)
-                        <input value={cgstPercent} onChange={(e) => setCgstPercent(e.target.value)} />
+                        <input
+                          value={cgstPercent}
+                          onChange={(e) => setCgstPercent(e.target.value)}
+                        />
                       </label>
                       <label>
                         SGST (%)
-                        <input value={sgstPercent} onChange={(e) => setSgstPercent(e.target.value)} />
+                        <input
+                          value={sgstPercent}
+                          onChange={(e) => setSgstPercent(e.target.value)}
+                        />
                       </label>
                       <label>
                         IGST (%)
-                        <input value={igstPercent} onChange={(e) => setIgstPercent(e.target.value)} />
+                        <input
+                          value={igstPercent}
+                          onChange={(e) => setIgstPercent(e.target.value)}
+                        />
                       </label>
                       <label>
                         Cess (%)
-                        <input value={cessPercent} onChange={(e) => setCessPercent(e.target.value)} />
+                        <input
+                          value={cessPercent}
+                          onChange={(e) => setCessPercent(e.target.value)}
+                        />
                       </label>
                       <label>
                         Effective From *
-                        <input type="date" required value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+                        <input
+                          type="date"
+                          required
+                          value={effectiveFrom}
+                          onChange={(e) => setEffectiveFrom(e.target.value)}
+                        />
                       </label>
                     </>
                   )}
                   <label>
                     Effective To
-                    <input type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} />
+                    <input
+                      type="date"
+                      value={effectiveTo}
+                      onChange={(e) => setEffectiveTo(e.target.value)}
+                    />
                   </label>
                   <label>
                     Rounding Mode
-                    <select value={roundingMode} onChange={(e) => setRoundingMode(e.target.value as TaxRoundingMode)}>
+                    <select
+                      value={roundingMode}
+                      onChange={(e) => setRoundingMode(e.target.value as TaxRoundingMode)}
+                    >
                       <option value="HALF_UP">HALF_UP (Standard)</option>
                       <option value="HALF_EVEN">HALF_EVEN (Bankers)</option>
                       <option value="NEAREST_RUPEE">NEAREST_RUPEE (CGST Sec 170)</option>
@@ -785,15 +876,24 @@ export function CatalogMastersPanel({
               <StandardCustomFieldsEditor
                 bundle={metaBundle}
                 recordTypeId={recordTypeId}
-                onRecordTypeChange={formMode === 'create' || mode !== 'tax' ? setRecordTypeId : undefined}
+                onRecordTypeChange={
+                  formMode === 'create' || mode !== 'tax' ? setRecordTypeId : undefined
+                }
                 customData={customData}
                 onCustomDataChange={setCustomData}
               />
             )}
 
-            <div className="actions">
+            <div className="actions sv-form-actions">
               <button type="submit" className="primary">
-                Save {mode === 'categories' ? 'Category' : mode === 'brands' ? 'Brand' : mode === 'units' ? 'Unit' : 'Tax Rate'}
+                Save{' '}
+                {mode === 'categories'
+                  ? 'Category'
+                  : mode === 'brands'
+                    ? 'Brand'
+                    : mode === 'units'
+                      ? 'Unit'
+                      : 'Tax Rate'}
               </button>
               <button
                 type="button"
@@ -806,23 +906,14 @@ export function CatalogMastersPanel({
               </button>
             </div>
           </form>
-        </section>
+        </RecordFormLayout>
       )}
 
-      <div className="setup-split">
-        <section className="panel">
-          <RecordList
-            records={listRecords}
-            loading={loading}
-            onOpen={(rec) => {
-              setSelectedId(rec.id);
-              setFormMode('none');
-              onDirtyChange?.(false);
-            }}
-          />
-        </section>
-
-        <div>
+      {formMode === 'none' && showDetail && (
+        <div className="sv-detail-view">
+          <button type="button" className="sv-back-link" onClick={() => setShowDetail(false)}>
+            ← Back to Master records
+          </button>
           {Object.keys(detailFields).length > 0 ? (
             <RecordDetail
               title={
@@ -848,7 +939,10 @@ export function CatalogMastersPanel({
                     </button>
                   )}
                   {mode === 'brands' && selectedBrand && (
-                    <button type="button" onClick={() => handleArchiveRestore(!selectedBrand.archived)}>
+                    <button
+                      type="button"
+                      onClick={() => handleArchiveRestore(!selectedBrand.archived)}
+                    >
                       {selectedBrand.archived ? 'Restore' : 'Archive'}
                     </button>
                   )}
@@ -857,13 +951,15 @@ export function CatalogMastersPanel({
             />
           ) : (
             <section className="panel">
-              <p className="rdms-muted">Select a record or create one to inspect details.</p>
+              <p className="rdms-muted">
+                Record not available. Return to the list to select another record.
+              </p>
             </section>
           )}
         </div>
-      </div>
+      )}
 
-      {mode === 'units' && (
+      {formMode === 'none' && !showDetail && mode === 'units' && (
         <section className="panel">
           <p className="eyebrow">DECIMAL UOM CONVERSION VERIFIER</p>
           <h3>Product Quantity Converter</h3>
@@ -911,14 +1007,14 @@ export function CatalogMastersPanel({
           </form>
           {convResult && (
             <p className="message" style={{ marginTop: 12 }}>
-              Converted Result: <strong>{convResult.convertedQuantity}</strong> (Base UOM equivalent:{' '}
-              <strong>{convResult.baseQuantity}</strong>)
+              Converted Result: <strong>{convResult.convertedQuantity}</strong> (Base UOM
+              equivalent: <strong>{convResult.baseQuantity}</strong>)
             </p>
           )}
         </section>
       )}
 
-      {mode === 'tax' && (
+      {formMode === 'none' && !showDetail && mode === 'tax' && (
         <section className="panel">
           <p className="eyebrow">EXACT DECIMAL TAX PREVIEW</p>
           <h3>GST Tax Calculation Simulator</h3>
@@ -936,7 +1032,11 @@ export function CatalogMastersPanel({
             </label>
             <label>
               Unit Price *
-              <input required value={calcUnitPrice} onChange={(e) => setCalcUnitPrice(e.target.value)} />
+              <input
+                required
+                value={calcUnitPrice}
+                onChange={(e) => setCalcUnitPrice(e.target.value)}
+              />
             </label>
             <label>
               Quantity *
@@ -944,7 +1044,10 @@ export function CatalogMastersPanel({
             </label>
             <label>
               Supply Type
-              <select value={calcSupplyType} onChange={(e) => setCalcSupplyType(e.target.value as SupplyType)}>
+              <select
+                value={calcSupplyType}
+                onChange={(e) => setCalcSupplyType(e.target.value as SupplyType)}
+              >
                 <option value="INTRA_STATE">Intra-State (CGST + SGST)</option>
                 <option value="INTER_STATE">Inter-State (IGST)</option>
               </select>

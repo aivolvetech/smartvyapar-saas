@@ -10,7 +10,13 @@ import type {
   ProductDto,
   SupplierDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  RecordFormLayout,
+  WorkspacePageHeader,
+  type ListRecord
+} from '@sv/ui';
 import {
   AccessBlockedNotice,
   appendCustomFieldsToRecordDetail,
@@ -64,6 +70,7 @@ export function PartyMasterPanel({
   const [selectedId, setSelectedId] = useState(initialSelectedId ?? '');
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierDto | null>(null);
+  const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
   const [formMode, setFormMode] = useState<'none' | 'create' | 'edit'>('none');
 
   // Common form state
@@ -132,29 +139,23 @@ export function PartyMasterPanel({
         setCustomers(res.items);
         setPriceBooks(books);
         setMetaBundle(bundle);
-        setSelectedId((prev) =>
-          prev && res.items.some((c) => c.id === prev)
-            ? prev
-            : initialSelectedId && res.items.some((c) => c.id === initialSelectedId)
-              ? initialSelectedId
-              : res.items[0]?.id || ''
-        );
+        setSelectedId((prev) => prev || initialSelectedId || '');
       } else {
         const [res, prods, bundle] = await Promise.all([
-          api.listSuppliers(tenantId, { search: search.trim() || undefined, includeArchived, limit: 50 }),
-          api.listProducts(tenantId, { activeOnly: true, limit: 100 }).catch(() => ({ items: [], total: 0 })),
+          api.listSuppliers(tenantId, {
+            search: search.trim() || undefined,
+            includeArchived,
+            limit: 50
+          }),
+          api
+            .listProducts(tenantId, { activeOnly: true, limit: 100 })
+            .catch(() => ({ items: [], total: 0 })),
           api.getStandardObjectMetadata(tenantId, 'supplier').catch(() => null)
         ]);
         setSuppliers(res.items);
         setProducts(prods.items);
         setMetaBundle(bundle);
-        setSelectedId((prev) =>
-          prev && res.items.some((s) => s.id === prev)
-            ? prev
-            : initialSelectedId && res.items.some((s) => s.id === initialSelectedId)
-              ? initialSelectedId
-              : res.items[0]?.id || ''
-        );
+        setSelectedId((prev) => prev || initialSelectedId || '');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : `Unable to load ${mode}.`;
@@ -186,6 +187,7 @@ export function PartyMasterPanel({
   useEffect(() => {
     setFormMode('none');
     setSelectedId(initialSelectedId ?? '');
+    setShowDetail(Boolean(initialSelectedId));
     onDirtyRef.current?.(false);
   }, [mode, tenantId, initialSelectedId]);
 
@@ -361,7 +363,12 @@ export function PartyMasterPanel({
             paymentTerms: paymentTerms.trim(),
             creditPeriodDays: Number(creditPeriodDays) || 0,
             billingAddressJson: billLine1.trim()
-              ? { line1: billLine1.trim(), city: billCity.trim(), state: billState.trim(), postalCode: billPostal.trim() }
+              ? {
+                  line1: billLine1.trim(),
+                  city: billCity.trim(),
+                  state: billState.trim(),
+                  postalCode: billPostal.trim()
+                }
               : {},
             ...(bankHolder || bankName || bankAccountNumber || bankIfsc
               ? {
@@ -408,6 +415,7 @@ export function PartyMasterPanel({
         }
       }
       setFormMode('none');
+      setShowDetail(true);
       onDirtyChange?.(false);
       await loadList();
       await loadDetail();
@@ -439,7 +447,8 @@ export function PartyMasterPanel({
     try {
       await api.addCustomerAddress(tenantId, selectedCustomer.id, {
         addressType: addrType,
-        label: addrLabel.trim() || (addrType === 'SHIPPING' ? 'Shipping Address' : 'Billing Address'),
+        label:
+          addrLabel.trim() || (addrType === 'SHIPPING' ? 'Shipping Address' : 'Billing Address'),
         line1: addrLine1.trim(),
         city: addrCity.trim(),
         state: addrState.trim(),
@@ -479,7 +488,12 @@ export function PartyMasterPanel({
   }
 
   if (blockedError) {
-    return <AccessBlockedNotice moduleTitle={mode === 'customers' ? 'Customer Master' : 'Supplier Master'} error={blockedError} />;
+    return (
+      <AccessBlockedNotice
+        moduleTitle={mode === 'customers' ? 'Customer Master' : 'Supplier Master'}
+        error={blockedError}
+      />
+    );
   }
 
   const detailFields: Record<string, string> = {};
@@ -487,82 +501,114 @@ export function PartyMasterPanel({
     detailFields['Customer Code'] = selectedCustomer.customer_code;
     detailFields['Customer Type'] = selectedCustomer.customer_type;
     detailFields['Contact Person'] = selectedCustomer.contact_person || '—';
-    detailFields['Mobile / Email'] = `${selectedCustomer.mobile || '—'} · ${selectedCustomer.email || '—'}`;
-    detailFields['GSTIN / PAN'] = `${selectedCustomer.gstin || 'Unregistered'} / ${selectedCustomer.pan || '—'}`;
-    detailFields['Assigned Price Book'] = selectedCustomer.assigned_price_book_name || 'Standard Fallback';
-    detailFields['Credit Limit & Period'] = `₹${selectedCustomer.credit_limit ?? '0.00'} (${selectedCustomer.credit_period_days} days)`;
+    detailFields['Mobile / Email'] =
+      `${selectedCustomer.mobile || '—'} · ${selectedCustomer.email || '—'}`;
+    detailFields['GSTIN / PAN'] =
+      `${selectedCustomer.gstin || 'Unregistered'} / ${selectedCustomer.pan || '—'}`;
+    detailFields['Assigned Price Book'] =
+      selectedCustomer.assigned_price_book_name || 'Standard Fallback';
+    detailFields['Credit Limit & Period'] =
+      `₹${selectedCustomer.credit_limit ?? '0.00'} (${selectedCustomer.credit_period_days} days)`;
     detailFields['Payment Terms'] = selectedCustomer.payment_terms || '—';
     detailFields['Ledger / Outstanding'] = 'Pending M10.4 (No live AR ledger balances in M10.1)';
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedCustomer.custom_data_json);
   } else if (mode === 'suppliers' && selectedSupplier) {
     detailFields['Supplier Code'] = selectedSupplier.supplier_code;
     detailFields['Contact Person'] = selectedSupplier.contact_person || '—';
-    detailFields['Phone / Email'] = `${selectedSupplier.phone || '—'} · ${selectedSupplier.email || '—'}`;
-    detailFields['GSTIN / PAN'] = `${selectedSupplier.gstin || '—'} / ${selectedSupplier.pan || '—'}`;
-    detailFields['Payment Terms & Credit'] = `${selectedSupplier.payment_terms || '—'} (${selectedSupplier.credit_period_days} days)`;
+    detailFields['Phone / Email'] =
+      `${selectedSupplier.phone || '—'} · ${selectedSupplier.email || '—'}`;
+    detailFields['GSTIN / PAN'] =
+      `${selectedSupplier.gstin || '—'} / ${selectedSupplier.pan || '—'}`;
+    detailFields['Payment Terms & Credit'] =
+      `${selectedSupplier.payment_terms || '—'} (${selectedSupplier.credit_period_days} days)`;
     detailFields['Bank Account Holder'] = selectedSupplier.bank_account_holder || '—';
-    detailFields['Bank & Branch'] = `${selectedSupplier.bank_name || '—'} (${selectedSupplier.bank_branch || '—'})`;
+    detailFields['Bank & Branch'] =
+      `${selectedSupplier.bank_name || '—'} (${selectedSupplier.bank_branch || '—'})`;
     detailFields['Bank IFSC'] = selectedSupplier.bank_ifsc || '—';
     detailFields['Bank Account (Protected)'] =
       selectedSupplier.bank_account_number ??
       (selectedSupplier.bank_account_masked
         ? `${selectedSupplier.bank_account_masked} (Masked — requires bank_details.read)`
         : '—');
-    detailFields['Ledger / Payable Balance'] = 'Pending M10.4 (No live AP ledger balances in M10.1)';
+    detailFields['Ledger / Payable Balance'] =
+      'Pending M10.4 (No live AP ledger balances in M10.1)';
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedSupplier.custom_data_json);
   }
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-          <div>
-            <p className="eyebrow">M10.1 MASTER DATA</p>
-            <h2>{mode === 'customers' ? 'Customers' : 'Suppliers'}</h2>
-          </div>
-          <button type="button" className="primary" onClick={openCreate}>
-            + New {mode === 'customers' ? 'Customer' : 'Supplier'}
-          </button>
-        </div>
+      {formMode === 'none' && !showDetail && (
+        <section className="panel">
+          <WorkspacePageHeader
+            title={mode === 'customers' ? 'Customers' : 'Suppliers'}
+            actions={
+              <button type="button" className="primary" onClick={openCreate}>
+                + New {mode === 'customers' ? 'Customer' : 'Supplier'}
+              </button>
+            }
+          />
 
-        <div style={formGridStyle}>
-          <label>
-            Search Name, Code or GSTIN
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" />
-          </label>
-          {mode === 'customers' && (
+          <div className="sv-filter-grid">
             <label>
-              Customer Type
-              <select
-                value={customerTypeFilter}
-                onChange={(e) => setCustomerTypeFilter(e.target.value as '' | CustomerType)}
-              >
-                <option value="">All Classifications</option>
-                <option value="RETAILER">RETAILER</option>
-                <option value="DISTRIBUTOR">DISTRIBUTOR</option>
-                <option value="WHOLESALER">WHOLESALER</option>
-                <option value="BUSINESS">BUSINESS</option>
-                <option value="INDIVIDUAL">INDIVIDUAL</option>
-              </select>
+              Search Name, Code or GSTIN
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search…"
+              />
             </label>
-          )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={includeArchived}
-              onChange={(e) => setIncludeArchived(e.target.checked)}
-            />
-            Show Archived
-          </label>
-        </div>
-      </section>
+            {mode === 'customers' && (
+              <label>
+                Customer Type
+                <select
+                  value={customerTypeFilter}
+                  onChange={(e) => setCustomerTypeFilter(e.target.value as '' | CustomerType)}
+                >
+                  <option value="">All Classifications</option>
+                  <option value="RETAILER">RETAILER</option>
+                  <option value="DISTRIBUTOR">DISTRIBUTOR</option>
+                  <option value="WHOLESALER">WHOLESALER</option>
+                  <option value="BUSINESS">BUSINESS</option>
+                  <option value="INDIVIDUAL">INDIVIDUAL</option>
+                </select>
+              </label>
+            )}
+            <label className="sv-check-filter">
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={includeArchived}
+                onChange={(e) => setIncludeArchived(e.target.checked)}
+              />
+              Show Archived
+            </label>
+          </div>
+          <RecordList
+            records={listRecords}
+            showSelection={false}
+            searchable={false}
+            showFilters={false}
+            loading={loading}
+            onOpen={(rec) => {
+              setSelectedId(rec.id);
+              setShowDetail(true);
+              setFormMode('none');
+              onDirtyChange?.(false);
+            }}
+          />
+        </section>
+      )}
 
       {formMode !== 'none' && (
-        <section className="panel">
-          <h3>
-            {formMode === 'create' ? 'Create' : 'Edit'} {mode === 'customers' ? 'Customer' : 'Supplier'}
-          </h3>
+        <RecordFormLayout
+          label="Record editor"
+          title={
+            <>
+              {formMode === 'create' ? 'Create' : 'Edit'}{' '}
+              {mode === 'customers' ? 'Customer' : 'Supplier'}
+            </>
+          }
+        >
           <form onSubmit={handleSave} style={{ display: 'grid', gap: 12 }}>
             <div style={formGridStyle}>
               <label>
@@ -577,7 +623,10 @@ export function PartyMasterPanel({
                 <>
                   <label>
                     Customer Type
-                    <select value={customerType} onChange={(e) => setCustomerType(e.target.value as CustomerType)}>
+                    <select
+                      value={customerType}
+                      onChange={(e) => setCustomerType(e.target.value as CustomerType)}
+                    >
                       <option value="RETAILER">RETAILER</option>
                       <option value="DISTRIBUTOR">DISTRIBUTOR</option>
                       <option value="WHOLESALER">WHOLESALER</option>
@@ -587,10 +636,15 @@ export function PartyMasterPanel({
                   </label>
                   <label>
                     Parent Distributor (Optional)
-                    <select value={parentDistributorId} onChange={(e) => setParentDistributorId(e.target.value)}>
+                    <select
+                      value={parentDistributorId}
+                      onChange={(e) => setParentDistributorId(e.target.value)}
+                    >
                       <option value="">Direct Account</option>
                       {customers
-                        .filter((c) => c.customer_type === 'DISTRIBUTOR' && c.id !== selectedCustomer?.id)
+                        .filter(
+                          (c) => c.customer_type === 'DISTRIBUTOR' && c.id !== selectedCustomer?.id
+                        )
                         .map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.customer_code} — {c.name}
@@ -600,7 +654,10 @@ export function PartyMasterPanel({
                   </label>
                   <label>
                     Assigned Price Book
-                    <select value={assignedPriceBookId} onChange={(e) => setAssignedPriceBookId(e.target.value)}>
+                    <select
+                      value={assignedPriceBookId}
+                      onChange={(e) => setAssignedPriceBookId(e.target.value)}
+                    >
                       <option value="">Default Book Resolution</option>
                       {priceBooks.map((pb) => (
                         <option key={pb.id} value={pb.id}>
@@ -625,11 +682,19 @@ export function PartyMasterPanel({
               </label>
               <label>
                 GSTIN (15-char)
-                <input maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+                <input
+                  maxLength={15}
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                />
               </label>
               <label>
                 PAN (10-char)
-                <input maxLength={10} value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} />
+                <input
+                  maxLength={10}
+                  value={pan}
+                  onChange={(e) => setPan(e.target.value.toUpperCase())}
+                />
               </label>
               {mode === 'customers' && (
                 <label>
@@ -682,7 +747,9 @@ export function PartyMasterPanel({
 
             {mode === 'suppliers' && (
               <div style={{ paddingTop: 10, borderTop: '1px solid var(--rdms-border, #dbe3eb)' }}>
-                <p className="eyebrow">Restricted Banking Details (Requires suppliers.bank_details.edit)</p>
+                <p className="eyebrow">
+                  Restricted Banking Details (Requires suppliers.bank_details.edit)
+                </p>
                 <div style={formGridStyle}>
                   <label>
                     Account Holder Name
@@ -702,7 +769,10 @@ export function PartyMasterPanel({
                   </label>
                   <label>
                     IFSC Code
-                    <input value={bankIfsc} onChange={(e) => setBankIfsc(e.target.value.toUpperCase())} />
+                    <input
+                      value={bankIfsc}
+                      onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                    />
                   </label>
                   <label>
                     Bank Branch
@@ -732,7 +802,7 @@ export function PartyMasterPanel({
               onCustomDataChange={setCustomData}
             />
 
-            <div className="actions">
+            <div className="actions sv-form-actions">
               <button type="submit" className="primary">
                 Save {mode === 'customers' ? 'Customer' : 'Supplier'}
               </button>
@@ -747,30 +817,24 @@ export function PartyMasterPanel({
               </button>
             </div>
           </form>
-        </section>
+        </RecordFormLayout>
       )}
 
-      <div className="setup-split">
-        <section className="panel">
-          <RecordList
-            records={listRecords}
-            loading={loading}
-            onOpen={(rec) => {
-              setSelectedId(rec.id);
-              setFormMode('none');
-              onDirtyChange?.(false);
-            }}
-          />
-        </section>
-
-        <div>
-          {mode === 'customers' && selectedCustomer ? (
+      {formMode === 'none' && showDetail && (
+        <div className="sv-detail-view">
+          <button type="button" className="sv-back-link" onClick={() => setShowDetail(false)}>
+            ← Back to List
+          </button>
+          {mode === 'customers' && selectedCustomer?.id === selectedId ? (
             <RecordDetail
               title={`${selectedCustomer.customer_code} — ${selectedCustomer.name}`}
               highlights={[
                 { label: 'Type', value: selectedCustomer.customer_type },
                 { label: 'GSTIN', value: selectedCustomer.gstin || 'Unregistered' },
-                { label: 'Price Book', value: selectedCustomer.assigned_price_book_name || 'Standard' },
+                {
+                  label: 'Price Book',
+                  value: selectedCustomer.assigned_price_book_name || 'Standard'
+                },
                 { label: 'Credit Cap', value: `₹${selectedCustomer.credit_limit ?? '0.00'}` }
               ]}
               fields={detailFields}
@@ -779,7 +843,10 @@ export function PartyMasterPanel({
                   <button type="button" onClick={openEdit}>
                     Edit
                   </button>
-                  <button type="button" onClick={() => handleArchiveRestore(!selectedCustomer.archived)}>
+                  <button
+                    type="button"
+                    onClick={() => handleArchiveRestore(!selectedCustomer.archived)}
+                  >
                     {selectedCustomer.archived ? 'Restore' : 'Archive'}
                   </button>
                 </div>
@@ -803,13 +870,18 @@ export function PartyMasterPanel({
                             <td>{a.address_type}</td>
                             <td>{a.label}</td>
                             <td>
-                              {a.line1} {a.city ? `, ${a.city}` : ''} {a.state ? `, ${a.state}` : ''} {a.postal_code}
+                              {a.line1} {a.city ? `, ${a.city}` : ''}{' '}
+                              {a.state ? `, ${a.state}` : ''} {a.postal_code}
                             </td>
                             <td>
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.removeCustomerAddress(tenantId, selectedCustomer.id, a.id);
+                                  await api.removeCustomerAddress(
+                                    tenantId,
+                                    selectedCustomer.id,
+                                    a.id
+                                  );
                                   await loadDetail();
                                 }}
                               >
@@ -824,18 +896,29 @@ export function PartyMasterPanel({
                   <form onSubmit={handleAddCustomerAddress} style={formGridStyle}>
                     <label>
                       Address Type
-                      <select value={addrType} onChange={(e) => setAddrType(e.target.value as AddressType)}>
+                      <select
+                        value={addrType}
+                        onChange={(e) => setAddrType(e.target.value as AddressType)}
+                      >
                         <option value="SHIPPING">SHIPPING</option>
                         <option value="BILLING">BILLING</option>
                       </select>
                     </label>
                     <label>
                       Label
-                      <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Warehouse B" />
+                      <input
+                        value={addrLabel}
+                        onChange={(e) => setAddrLabel(e.target.value)}
+                        placeholder="Warehouse B"
+                      />
                     </label>
                     <label>
                       Address Line 1 *
-                      <input required value={addrLine1} onChange={(e) => setAddrLine1(e.target.value)} />
+                      <input
+                        required
+                        value={addrLine1}
+                        onChange={(e) => setAddrLine1(e.target.value)}
+                      />
                     </label>
                     <label>
                       City
@@ -859,11 +942,12 @@ export function PartyMasterPanel({
               }
               history={
                 <p>
-                  Version {selectedCustomer.version} · Created {formatRecordDate(selectedCustomer.created_at)}
+                  Version {selectedCustomer.version} · Created{' '}
+                  {formatRecordDate(selectedCustomer.created_at)}
                 </p>
               }
             />
-          ) : mode === 'suppliers' && selectedSupplier ? (
+          ) : mode === 'suppliers' && selectedSupplier?.id === selectedId ? (
             <RecordDetail
               title={`${selectedSupplier.supplier_code} — ${selectedSupplier.name}`}
               highlights={[
@@ -877,7 +961,10 @@ export function PartyMasterPanel({
                   <button type="button" onClick={openEdit}>
                     Edit
                   </button>
-                  <button type="button" onClick={() => handleArchiveRestore(!selectedSupplier.archived)}>
+                  <button
+                    type="button"
+                    onClick={() => handleArchiveRestore(!selectedSupplier.archived)}
+                  >
                     {selectedSupplier.archived ? 'Restore' : 'Archive'}
                   </button>
                 </div>
@@ -900,7 +987,9 @@ export function PartyMasterPanel({
                         {(selectedSupplier.supplied_products ?? []).map((sp) => (
                           <tr key={sp.id}>
                             <td>
-                              {sp.product_code ? `${sp.product_code} — ${sp.product_name}` : sp.product_id}
+                              {sp.product_code
+                                ? `${sp.product_code} — ${sp.product_name}`
+                                : sp.product_id}
                             </td>
                             <td>{sp.supplier_sku || '—'}</td>
                             <td>{sp.last_quoted_price ?? '—'}</td>
@@ -909,7 +998,11 @@ export function PartyMasterPanel({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.removeSuppliedProduct(tenantId, selectedSupplier.id, sp.product_id);
+                                  await api.removeSuppliedProduct(
+                                    tenantId,
+                                    selectedSupplier.id,
+                                    sp.product_id
+                                  );
                                   await loadDetail();
                                 }}
                               >
@@ -924,7 +1017,11 @@ export function PartyMasterPanel({
                   <form onSubmit={handleAddSuppliedProduct} style={formGridStyle}>
                     <label>
                       Product *
-                      <select required value={supProdId} onChange={(e) => setSupProdId(e.target.value)}>
+                      <select
+                        required
+                        value={supProdId}
+                        onChange={(e) => setSupProdId(e.target.value)}
+                      >
                         <option value="">Select product…</option>
                         {products.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -943,9 +1040,16 @@ export function PartyMasterPanel({
                     </label>
                     <label>
                       Lead Time (Days)
-                      <input type="number" min={0} value={supLeadDays} onChange={(e) => setSupLeadDays(e.target.value)} />
+                      <input
+                        type="number"
+                        min={0}
+                        value={supLeadDays}
+                        onChange={(e) => setSupLeadDays(e.target.value)}
+                      />
                     </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}>
+                    <label
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}
+                    >
                       <input
                         type="checkbox"
                         style={{ width: 'auto' }}
@@ -964,17 +1068,20 @@ export function PartyMasterPanel({
               }
               history={
                 <p>
-                  Version {selectedSupplier.version} · Created {formatRecordDate(selectedSupplier.created_at)}
+                  Version {selectedSupplier.version} · Created{' '}
+                  {formatRecordDate(selectedSupplier.created_at)}
                 </p>
               }
             />
           ) : (
             <section className="panel">
-              <p className="rdms-muted">Select or create a record to manage party attributes.</p>
+              <p className="rdms-muted">
+                Record not available. Return to the list to select another record.
+              </p>
             </section>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

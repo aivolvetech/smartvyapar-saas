@@ -1025,7 +1025,7 @@ export function RdmsWorkspace({
           (item) =>
             (item.route !== 'administration' || canAdmin) &&
             (!item.feature || ctx.features.includes(item.feature)) &&
-          (item.feature !== 'pos' || ctx.features.includes('sales_invoices'))
+            (item.feature !== 'pos' || ctx.features.includes('sales_invoices'))
         )
       })).filter((group) => group.items.length > 0),
     [canAdmin, ctx.features]
@@ -1074,7 +1074,6 @@ export function RdmsWorkspace({
   const [activeTabId, setActiveTabId] = useState<string>(DEFAULT_DASHBOARD_TAB.id);
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
   const [dragTabId, setDragTabId] = useState<string | null>(null);
-  const [showOverflowTabs, setShowOverflowTabs] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [setupSectionOverride, setSetupSectionOverride] = useState<SetupSectionId | undefined>(
     undefined
@@ -1254,7 +1253,7 @@ export function RdmsWorkspace({
         objectApiName: apiName
       };
     }
-    const stdTitle = titleOverride ?? DETAIL[id as StandardRoute]?.title ?? id;
+    const stdTitle = titleOverride ?? getRouteTitle(id);
     return { id: `mod:${id}`, kind: 'MODULE', route: id, title: stdTitle };
   }
 
@@ -1439,7 +1438,11 @@ export function RdmsWorkspace({
       const apiName = r.slice('custom:'.length);
       return customTabs.find((t) => t.object_api_name === apiName)?.label ?? apiName;
     }
-    return DETAIL[r as StandardRoute]?.title ?? r;
+    return (
+      NAVIGATION.flatMap((group) => group.items).find((item) => item.route === r)?.label ??
+      DETAIL[r as StandardRoute]?.title ??
+      (r === 'banking' ? 'Bank Book' : r)
+    );
   };
   const results = useMemo(
     () =>
@@ -1464,7 +1467,10 @@ export function RdmsWorkspace({
         title: activeCustomTab?.label ?? route.slice('custom:'.length),
         description: `Dynamic M07 business object (${route.slice('custom:'.length)})`
       }
-    : (DETAIL[route as StandardRoute] ?? { title: route, description: 'Accounting workspace' });
+    : {
+        title: getRouteTitle(route),
+        description: DETAIL[route as StandardRoute]?.description ?? ''
+      };
   const visibleBranches = selectedOrgId
     ? branches.filter((b) => b.organization_id === selectedOrgId)
     : branches;
@@ -1828,11 +1834,11 @@ export function RdmsWorkspace({
                       setActiveTabId(tab.id);
                       setRoute(tab.route as Route);
                     }}
-                    title={tab.title}
+                    title={tab.recordId ? tab.title : getRouteTitle(tab.route as Route)}
                   >
                     {isDirty ? '● ' : ''}
                     {tab.pinned ? '📌 ' : ''}
-                    {tab.title || getRouteTitle(tab.route as Route)}
+                    {tab.recordId ? tab.title : getRouteTitle(tab.route as Route)}
                   </button>
                   {tab.id !== DEFAULT_DASHBOARD_TAB.id && (
                     <button
@@ -1850,7 +1856,7 @@ export function RdmsWorkspace({
                       type="button"
                       className="rdms-wtab-iconbtn"
                       title="Close tab"
-                      aria-label={`Close ${tab.title}`}
+                      aria-label={`Close ${tab.recordId ? tab.title : getRouteTitle(tab.route as Route)}`}
                       onClick={() => closeWorkspaceTab(tab.id)}
                     >
                       ×
@@ -1862,13 +1868,26 @@ export function RdmsWorkspace({
           </div>
           <div className="actions" style={{ flexShrink: 0 }}>
             {openTabs.length > 4 && (
-              <button
-                type="button"
-                onClick={() => setShowOverflowTabs((v) => !v)}
-                style={{ fontSize: 11 }}
+              <select
+                className="rdms-tab-selector"
+                aria-label="Switch open workspace tab"
+                value=""
+                onChange={(event) => {
+                  const tab = openTabs.find((item) => item.id === event.target.value);
+                  if (!tab) return;
+                  setMenuOverride(null);
+                  setSecondaryHidden(false);
+                  setActiveTabId(tab.id);
+                  setRoute(tab.route as Route);
+                }}
               >
-                Tabs ({openTabs.length})
-              </button>
+                <option value="">Tabs ({openTabs.length})</option>
+                {openTabs.map((tab) => (
+                  <option key={tab.id} value={tab.id}>
+                    {tab.recordId ? tab.title : getRouteTitle(tab.route as Route)}
+                  </option>
+                ))}
+              </select>
             )}
             {openTabs.length > 1 && (
               <>
@@ -1886,30 +1905,6 @@ export function RdmsWorkspace({
             )}
           </div>
         </div>
-        {showOverflowTabs && (
-          <div
-            className="panel"
-            style={{ margin: '6px 16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}
-          >
-            {openTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={t.id === activeTabId ? 'primary' : ''}
-                onClick={() => {
-                  setMenuOverride(null);
-                  setSecondaryHidden(false);
-                  setActiveTabId(t.id);
-                  setRoute(t.route as Route);
-                  setShowOverflowTabs(false);
-                }}
-              >
-                {t.title}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="rdms-workspace-body">
           {showSecondary && (
             <nav className="rdms-secondary" aria-label={activeCategory + ' screens'}>
@@ -2045,7 +2040,9 @@ export function RdmsWorkspace({
               </button>
             </div>
 
-            {route !== 'dashboard' && (
+            {(
+              ['stock-overview', 'stock-ledger', 'stock-adjustments', 'approvals'] as Route[]
+            ).includes(route) && (
               <div className="rdms-title-row">
                 <div>
                   <h1>{meta.title}</h1>
@@ -2057,7 +2054,11 @@ export function RdmsWorkspace({
             {openTabs.map((tab) => {
               const visible = tab.id === activeTabId;
               return (
-                <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
+                <div
+                  key={tab.id}
+                  className="sv-module-screen"
+                  style={{ display: visible ? 'block' : 'none' }}
+                >
                   {tab.kind === 'DASHBOARD' ? (
                     <div style={{ display: 'grid', gap: 16 }}>
                       <Dashboard

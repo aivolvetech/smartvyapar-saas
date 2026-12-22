@@ -43,3 +43,23 @@ test('server-paged record list can show all supplied rows and extra columns with
   assert.match(html, /Search loaded page/);
   assert.doesNotMatch(html, /Page 1 of|Select Product 24/);
 });
+
+test('server-filtered empty tables retain column headers without duplicate filters and loading is explicit', () => {
+  const props = { records: [], paginate: false, searchable: false, showFilters: false, showSelection: false, columns: [{ key: 'price', label: 'Selling Price' }] };
+  const html = renderToStaticMarkup(React.createElement(RecordList, props));
+  assert.match(html, /Selling Price/);
+  assert.match(html, /No records available/);
+  assert.match(html, /colSpan="4"/i);
+  assert.doesNotMatch(html, /Search loaded page|Filters and columns|Page 1 of/);
+  const loading = renderToStaticMarkup(React.createElement(RecordList, { ...props, loading: true }));
+  assert.match(loading, /Loading records/);
+  assert.doesNotMatch(loading, /No records available/);
+});
+
+test('detail record tabs only expose supplied related data and history', () => {
+  const basic = renderToStaticMarkup(React.createElement(RecordDetail, { title: 'Category', fields: { Code: 'CAT' } }));
+  assert.doesNotMatch(basic, /sv-record-tabs|>Related<|>Activity</);
+  const full = renderToStaticMarkup(React.createElement(RecordDetail, { title: 'Product', fields: { Code: 'P' }, related: React.createElement('p', null, 'Authorized related records'), history: React.createElement('p', null, 'Authorized history') }));
+  assert.match(full, />Related</);
+  assert.match(full, />Activity</);
+});

@@ -7,7 +7,13 @@ import type {
   WarehouseDto,
   WarehouseLocationDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  WorkspacePageHeader,
+  RecordFormLayout,
+  type ListRecord
+} from '@sv/ui';
 import {
   AccessBlockedNotice,
   formGridStyle,
@@ -33,6 +39,7 @@ export function StockTransfersPanel({
   const [blockedError, setBlockedError] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<StockTransferDto[]>([]);
   const [selectedId, setSelectedId] = useState('');
+  const [view, setView] = useState<'list' | 'create' | 'detail'>('list');
   const [detail, setDetail] = useState<StockTransferDto | null>(null);
 
   const [products, setProducts] = useState<ProductDto[]>([]);
@@ -43,7 +50,9 @@ export function StockTransfersPanel({
 
   // Create Transfer Form
   const [srcWarehouseId, setSrcWarehouseId] = useState(warehouses[0]?.id ?? '');
-  const [destWarehouseId, setDestWarehouseId] = useState(warehouses[1]?.id ?? warehouses[0]?.id ?? '');
+  const [destWarehouseId, setDestWarehouseId] = useState(
+    warehouses[1]?.id ?? warehouses[0]?.id ?? ''
+  );
   const [srcLocationId, setSrcLocationId] = useState('');
   const [destLocationId, setDestLocationId] = useState('');
   const [productId, setProductId] = useState('');
@@ -65,7 +74,10 @@ export function StockTransfersPanel({
     if (warehouses.length > 0) {
       setLoadedWarehouses(warehouses);
     } else {
-      void api.listWarehouses(tenantId).then(setLoadedWarehouses).catch(() => undefined);
+      void api
+        .listWarehouses(tenantId)
+        .then(setLoadedWarehouses)
+        .catch(() => undefined);
     }
   }, [api, tenantId, warehouses]);
 
@@ -182,6 +194,7 @@ export function StockTransfersPanel({
       setNotes('');
       await loadAll();
       setSelectedId(created.id);
+      setView('detail');
     } catch (err) {
       onMessageRef.current(err instanceof Error ? err.message : String(err), 'error');
     }
@@ -244,113 +257,199 @@ export function StockTransfersPanel({
   }
 
   const srcLocations = locations.filter((l) => l.warehouse_id === srcWarehouseId);
-  const destLocations = locations.filter((l) => l.warehouse_id === destWarehouseId && l.location_type === 'AVAILABLE');
+  const destLocations = locations.filter(
+    (l) => l.warehouse_id === destWarehouseId && l.location_type === 'AVAILABLE'
+  );
   const productBatches = batches.filter((b) => b.product_id === productId);
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <h3>Create Intra-Organization Stock Transfer</h3>
-        <form onSubmit={handleCreateTransfer} style={formGridStyle}>
-          <label>
-            Source Warehouse
-            <select required value={srcWarehouseId} onChange={(e) => { setSrcWarehouseId(e.target.value); setSrcLocationId(''); }}>
-              <option value="">Select source…</option>
-              {loadedWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Source Location
-            <select value={srcLocationId} onChange={(e) => setSrcLocationId(e.target.value)}>
-              <option value="">Warehouse Default Location</option>
-              {srcLocations.map((l) => <option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Destination Warehouse
-            <select required value={destWarehouseId} onChange={(e) => { setDestWarehouseId(e.target.value); setDestLocationId(''); }}>
-              <option value="">Select destination…</option>
-              {loadedWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Destination Available Bin
-            <select value={destLocationId} onChange={(e) => setDestLocationId(e.target.value)}>
-              <option value="">Warehouse Default Location</option>
-              {destLocations.map((l) => <option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Product
-            <select
-              required
-              value={productId}
-              onChange={(e) => {
-                const pid = e.target.value;
-                setProductId(pid);
-                setBatchId('');
-                const p = products.find((x) => x.id === pid);
-                if (p) setInputUomId(p.base_uom_id);
-              }}
-            >
-              <option value="">Select product…</option>
-              {products.map((p) => <option key={p.id} value={p.id}>{p.product_code} — {p.name}</option>)}
-            </select>
-          </label>
-          <label>
-            UOM
-            <select required value={inputUomId} onChange={(e) => setInputUomId(e.target.value)}>
-              {units.map((u) => <option key={u.id} value={u.id}>{u.code} — {u.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Quantity
-            <input required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-          </label>
-          <label>
-            Batch (if batch-tracked)
-            <select value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-              <option value="">None / Standard</option>
-              {productBatches.map((b) => <option key={b.id} value={b.id}>{b.batch_number} {b.expiry_date ? `(Exp ${b.expiry_date})` : ''}</option>)}
-            </select>
-          </label>
-          <label>
-            Serial Numbers (comma-separated)
-            <input value={serialCsv} onChange={(e) => setSerialCsv(e.target.value)} placeholder="SN-001, SN-002" />
-          </label>
-          <label>
-            Notes
-            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Transfer remarks" />
-          </label>
-          <div style={{ alignSelf: 'end' }}>
-            <button type="submit" className="primary">Create Transfer Request</button>
-          </div>
-        </form>
-      </section>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 1fr) minmax(360px, 1.4fr)', gap: 16 }}>
+      {view === 'list' && (
         <section className="panel">
-          <h3>Stock Transfers ({transfers.length})</h3>
+          <WorkspacePageHeader
+            title="Stock Transfers"
+            actions={
+              <button type="button" className="primary" onClick={() => setView('create')}>
+                + New Transfer
+              </button>
+            }
+          />
           <RecordList
             records={listItems}
             loading={loading}
-            onOpen={(item) => setSelectedId(item.id)}
+            showSelection={false}
+            onOpen={(item) => {
+              setSelectedId(item.id);
+              setView('detail');
+            }}
           />
           {!loading && transfers.length === 0 && (
             <p className="muted">No stock transfers created yet.</p>
           )}
         </section>
-
-        <div>
-          {detail ? (
+      )}
+      {view === 'create' && (
+        <>
+          <button type="button" className="sv-back-link" onClick={() => setView('list')}>
+            ← Back to list
+          </button>
+          <RecordFormLayout label="New Transfer" title="New Transfer">
+            <form onSubmit={handleCreateTransfer} style={formGridStyle}>
+              <label>
+                Source Warehouse
+                <select
+                  required
+                  value={srcWarehouseId}
+                  onChange={(e) => {
+                    setSrcWarehouseId(e.target.value);
+                    setSrcLocationId('');
+                  }}
+                >
+                  <option value="">Select source…</option>
+                  {loadedWarehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.code} — {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Source Location
+                <select value={srcLocationId} onChange={(e) => setSrcLocationId(e.target.value)}>
+                  <option value="">Warehouse Default Location</option>
+                  {srcLocations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.code} — {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Destination Warehouse
+                <select
+                  required
+                  value={destWarehouseId}
+                  onChange={(e) => {
+                    setDestWarehouseId(e.target.value);
+                    setDestLocationId('');
+                  }}
+                >
+                  <option value="">Select destination…</option>
+                  {loadedWarehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.code} — {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Destination Available Bin
+                <select value={destLocationId} onChange={(e) => setDestLocationId(e.target.value)}>
+                  <option value="">Warehouse Default Location</option>
+                  {destLocations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.code} — {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Product
+                <select
+                  required
+                  value={productId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setProductId(pid);
+                    setBatchId('');
+                    const p = products.find((x) => x.id === pid);
+                    if (p) setInputUomId(p.base_uom_id);
+                  }}
+                >
+                  <option value="">Select product…</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.product_code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                UOM
+                <select required value={inputUomId} onChange={(e) => setInputUomId(e.target.value)}>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.code} — {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Quantity
+                <input required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+              </label>
+              <label>
+                Batch (if batch-tracked)
+                <select value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+                  <option value="">None / Standard</option>
+                  {productBatches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.batch_number} {b.expiry_date ? `(Exp ${b.expiry_date})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Serial Numbers (comma-separated)
+                <input
+                  value={serialCsv}
+                  onChange={(e) => setSerialCsv(e.target.value)}
+                  placeholder="SN-001, SN-002"
+                />
+              </label>
+              <label>
+                Notes
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Transfer remarks"
+                />
+              </label>
+              <div style={{ alignSelf: 'end' }}>
+                <button type="submit" className="primary">
+                  Create Transfer Request
+                </button>
+              </div>
+            </form>
+          </RecordFormLayout>
+        </>
+      )}
+      {view === 'detail' && (
+        <div className="sv-detail-view">
+          <button type="button" className="sv-back-link" onClick={() => setView('list')}>
+            ← Back to Stock Transfers
+          </button>
+          {detail?.id === selectedId ? (
             <div style={{ display: 'grid', gap: 14 }}>
               <RecordDetail
                 title={`${detail.transfer_number} (${detail.status})`}
                 highlights={[
-                  { label: 'Source', value: detail.source_warehouse_name || detail.source_warehouse_id },
-                  { label: 'Destination', value: detail.dest_warehouse_name || detail.dest_warehouse_id },
-                  { label: 'Dispatched At', value: detail.dispatched_at ? detail.dispatched_at.slice(0, 19) : 'Pending' },
-                  { label: 'Received At', value: detail.received_at ? detail.received_at.slice(0, 19) : 'Pending' }
+                  {
+                    label: 'Source',
+                    value: detail.source_warehouse_name || detail.source_warehouse_id
+                  },
+                  {
+                    label: 'Destination',
+                    value: detail.dest_warehouse_name || detail.dest_warehouse_id
+                  },
+                  {
+                    label: 'Dispatched At',
+                    value: detail.dispatched_at ? detail.dispatched_at.slice(0, 19) : 'Pending'
+                  },
+                  {
+                    label: 'Received At',
+                    value: detail.received_at ? detail.received_at.slice(0, 19) : 'Pending'
+                  }
                 ]}
                 fields={{
                   Status: detail.status,
@@ -359,14 +458,22 @@ export function StockTransfersPanel({
                 actions={
                   <div className="actions">
                     {(detail.status === 'DRAFT' || detail.status === 'PENDING_APPROVAL') && (
-                      <button type="button" onClick={() => void handleAction('approve')}>Approve</button>
+                      <button type="button" onClick={() => void handleAction('approve')}>
+                        Approve
+                      </button>
                     )}
                     {(detail.status === 'DRAFT' || detail.status === 'APPROVED') && (
                       <>
-                        <button type="button" className="primary" onClick={() => void handleAction('dispatch')}>
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() => void handleAction('dispatch')}
+                        >
                           Dispatch to In-Transit
                         </button>
-                        <button type="button" onClick={() => void handleAction('cancel')}>Cancel</button>
+                        <button type="button" onClick={() => void handleAction('cancel')}>
+                          Cancel
+                        </button>
                       </>
                     )}
                   </div>
@@ -388,12 +495,16 @@ export function StockTransfersPanel({
                       <tbody>
                         {(detail.lines ?? []).map((l) => (
                           <tr key={l.id}>
-                            <td>{l.product_code} — {l.product_name}</td>
+                            <td>
+                              {l.product_code} — {l.product_name}
+                            </td>
                             <td>{l.batch_number || '—'}</td>
                             <td>{l.requested_base_qty}</td>
                             <td>{l.dispatched_base_qty}</td>
                             <td>{l.received_base_qty}</td>
-                            <td>{l.shortage_base_qty} / {l.damaged_base_qty}</td>
+                            <td>
+                              {l.shortage_base_qty} / {l.damaged_base_qty}
+                            </td>
                             <td>{l.unit_cost !== null ? `₹${l.unit_cost}` : 'Masked'}</td>
                           </tr>
                         ))}
@@ -409,15 +520,25 @@ export function StockTransfersPanel({
                   <form onSubmit={handleReceive} style={formGridStyle}>
                     <label>
                       Transfer Line
-                      <select required value={recvLineId} onChange={(e) => setRecvLineId(e.target.value)}>
+                      <select
+                        required
+                        value={recvLineId}
+                        onChange={(e) => setRecvLineId(e.target.value)}
+                      >
                         {(detail.lines ?? []).map((l) => (
-                          <option key={l.id} value={l.id}>{l.product_code} — {l.product_name}</option>
+                          <option key={l.id} value={l.id}>
+                            {l.product_code} — {l.product_name}
+                          </option>
                         ))}
                       </select>
                     </label>
                     <label>
                       Receive Good Qty
-                      <input required value={recvQty} onChange={(e) => setRecvQty(e.target.value)} />
+                      <input
+                        required
+                        value={recvQty}
+                        onChange={(e) => setRecvQty(e.target.value)}
+                      />
                     </label>
                     <label>
                       Shortage Qty
@@ -429,22 +550,36 @@ export function StockTransfersPanel({
                     </label>
                     <label>
                       Received Serials (if tracked)
-                      <input value={recvSerialCsv} onChange={(e) => setRecvSerialCsv(e.target.value)} placeholder="SN-001, …" />
+                      <input
+                        value={recvSerialCsv}
+                        onChange={(e) => setRecvSerialCsv(e.target.value)}
+                        placeholder="SN-001, …"
+                      />
                     </label>
                     <div style={{ alignSelf: 'end' }}>
-                      <button type="submit" className="primary">Post Receipt</button>
+                      <button type="submit" className="primary">
+                        Post Receipt
+                      </button>
                     </div>
                   </form>
                 </section>
               )}
 
-              {(detail.status === 'DISPATCHED' || detail.status === 'PARTIALLY_RECEIVED' || detail.status === 'RECEIVED') && (
+              {(detail.status === 'DISPATCHED' ||
+                detail.status === 'PARTIALLY_RECEIVED' ||
+                detail.status === 'RECEIVED') && (
                 <section className="panel">
                   <h4>Controlled Transfer Reversal</h4>
                   <form onSubmit={handleReverse} style={formGridStyle}>
                     <label>
                       Reversal Reason
-                      <input required minLength={3} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} placeholder="Reason for reversing transfer" />
+                      <input
+                        required
+                        minLength={3}
+                        value={reverseReason}
+                        onChange={(e) => setReverseReason(e.target.value)}
+                        placeholder="Reason for reversing transfer"
+                      />
                     </label>
                     <div style={{ alignSelf: 'end' }}>
                       <button type="submit">Reverse Transfer</button>
@@ -455,11 +590,13 @@ export function StockTransfersPanel({
             </div>
           ) : (
             <section className="panel">
-              <p className="muted">Select a stock transfer to inspect lines, dispatch, or receive stock.</p>
+              <p className="muted">
+                Select a stock transfer to inspect lines, dispatch, or receive stock.
+              </p>
             </section>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

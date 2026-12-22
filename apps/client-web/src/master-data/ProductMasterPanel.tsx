@@ -13,7 +13,13 @@ import type {
   TaxRateDto,
   UnitOfMeasureDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, RecordFormLayout, WorkspacePageHeader, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  RecordFormLayout,
+  WorkspacePageHeader,
+  type ListRecord
+} from '@sv/ui';
 import {
   AccessBlockedNotice,
   appendCustomFieldsToRecordDetail,
@@ -79,7 +85,11 @@ export function ProductMasterPanel({
     total_in_transit_qty: string;
     total_valuation: string | null;
     stock_status: StockAlertStatus;
-    alternate_equivalents: Array<{ uom_id: string; uom_code: string; converted_available_qty: string }>;
+    alternate_equivalents: Array<{
+      uom_id: string;
+      uom_code: string;
+      converted_available_qty: string;
+    }>;
     by_warehouse: InventoryBalanceDto[];
   } | null>(null);
   const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
@@ -190,7 +200,9 @@ export function ProductMasterPanel({
     try {
       const [detail, stock] = await Promise.all([
         api.getProduct(tenantId, selectedId),
-        inventoryEntitled ? api.getProductStockSummary(tenantId, selectedId).catch(() => null) : Promise.resolve(null)
+        inventoryEntitled
+          ? api.getProductStockSummary(tenantId, selectedId).catch(() => null)
+          : Promise.resolve(null)
       ]);
       if (request !== detailRequest.current) return;
       setSelectedDetail(detail);
@@ -227,7 +239,11 @@ export function ProductMasterPanel({
         id: p.id,
         name: `${p.product_code} — ${p.name}${p.base_uom_code ? ` (${p.base_uom_code})` : ''}`,
         status: p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE',
-        values: { category: p.category_name ?? '—', brand: p.brand_name ?? '—', price: p.selling_price == null ? '—' : `₹${p.selling_price}` }
+        values: {
+          category: p.category_name ?? '—',
+          brand: p.brand_name ?? '—',
+          price: p.selling_price == null ? '—' : `₹${p.selling_price}`
+        }
       })),
     [products]
   );
@@ -433,7 +449,12 @@ export function ProductMasterPanel({
         }));
       await api.replaceProductUoms(tenantId, selectedDetail.id, [
         ...existingAlts,
-        { uomId: altUomId, conversionFactor: altFactor.trim(), salesAllowed: true, purchaseAllowed: true }
+        {
+          uomId: altUomId,
+          conversionFactor: altFactor.trim(),
+          salesAllowed: true,
+          purchaseAllowed: true
+        }
       ]);
       onMessage('Alternate unit conversion saved.', 'success');
       await loadSelectedProduct();
@@ -528,16 +549,18 @@ export function ProductMasterPanel({
     detailFields['Selling Price'] = selectedDetail.selling_price ?? '—';
     detailFields['MRP'] = selectedDetail.mrp ?? '—';
     detailFields['Min Selling Price Floor'] = selectedDetail.min_selling_price ?? '—';
-    detailFields['Tracking Rules'] = [
-      selectedDetail.batch_tracking ? 'Batch' : '',
-      selectedDetail.expiry_tracking ? 'Expiry' : '',
-      selectedDetail.serial_tracking ? 'Serial No' : ''
-    ]
-      .filter(Boolean)
-      .join(', ') || 'None';
-    detailFields['Min / Reorder / Max Levels'] = `${selectedDetail.min_stock_level} / ${selectedDetail.reorder_level} / ${
-      selectedDetail.max_stock_level ?? '∞'
-    } `;
+    detailFields['Tracking Rules'] =
+      [
+        selectedDetail.batch_tracking ? 'Batch' : '',
+        selectedDetail.expiry_tracking ? 'Expiry' : '',
+        selectedDetail.serial_tracking ? 'Serial No' : ''
+      ]
+        .filter(Boolean)
+        .join(', ') || 'None';
+    detailFields['Min / Reorder / Max Levels'] =
+      `${selectedDetail.min_stock_level} / ${selectedDetail.reorder_level} / ${
+        selectedDetail.max_stock_level ?? '∞'
+      } `;
     detailFields['Description'] = selectedDetail.description || '—';
     appendCustomFieldsToRecordDetail(detailFields, metaBundle, selectedDetail.custom_data_json);
   }
@@ -545,139 +568,174 @@ export function ProductMasterPanel({
   return (
     <div className="client-product-master" style={{ display: 'grid', gap: 16 }}>
       {formMode === 'none' && !showDetail && (
-      <section className="panel">
-        <WorkspacePageHeader
-          title="Product Master"
-          description="Manage catalog, prices and inventory."
-          actions={
-            <button type="button" className="primary" onClick={openCreateForm}>
-              + New Product
-            </button>
-          }
-        />
+        <section className="panel">
+          <WorkspacePageHeader
+            title="Products"
+            description="Manage catalog, prices and inventory."
+            actions={
+              <button type="button" className="primary" onClick={openCreateForm}>
+                + New Product
+              </button>
+            }
+          />
 
-        <div className="rdms-kpi-grid" style={{ marginBottom: 12 }}>
-          <div className="rdms-kpi">
-            <span>Matching Products</span>
-            <strong>{total}</strong>
-          </div>
-          <div className="rdms-kpi">
-            <span>Loaded Page</span>
-            <strong>{products.length}</strong>
-          </div>
-          <div className="rdms-kpi">
-            <span>Categories / Brands</span>
-            <strong>
-              {categories.length} / {brands.length}
-            </strong>
-          </div>
-        </div>
-
-        <div style={formGridStyle}>
-          <label>
-            Search Name, Code, SKU or Barcode
-            <input
-              placeholder="Search products…"
-              value={searchFilter}
-              onChange={(e) => {
-                setSearchFilter(e.target.value);
-                setOffset(0);
-              }}
-            />
-          </label>
-          <label>
-            Category
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setOffset(0);
-              }}
-            >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Brand
-            <select
-              value={brandFilter}
-              onChange={(e) => {
-                setBrandFilter(e.target.value);
-                setOffset(0);
-              }}
-            >
-              <option value="">All Brands</option>
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Type
-            <select
-              value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value as '' | ProductType);
-                setOffset(0);
-              }}
-            >
-              <option value="">Goods &amp; Services</option>
-              <option value="GOODS">GOODS</option>
-              <option value="SERVICE">SERVICE</option>
-            </select>
-          </label>
-          <form onSubmit={handleBarcodeSearch} style={{ display: 'flex', gap: 6, alignItems: 'end' }}>
-            <label style={{ flex: 1 }}>
-              Scan / Exact Barcode
+          <div className="sv-filter-grid">
+            <label>
+              Search products
               <input
-                placeholder="890..."
-                value={barcodeLookup}
-                onChange={(e) => setBarcodeLookup(e.target.value)}
+                placeholder="Search products…"
+                value={searchFilter}
+                onChange={(e) => {
+                  setSearchFilter(e.target.value);
+                  setOffset(0);
+                }}
               />
             </label>
-            <button type="submit">Find</button>
-          </form>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={includeArchived}
-              onChange={(e) => {
-                setIncludeArchived(e.target.checked);
-                setOffset(0);
-              }}
-            />
-            Show Archived
-          </label>
-        </div>
-      </section>
+            <label>
+              Category
+              <select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Brand
+              <select
+                value={brandFilter}
+                onChange={(e) => {
+                  setBrandFilter(e.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="">All Brands</option>
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Type
+              <select
+                value={typeFilter}
+                onChange={(e) => {
+                  setTypeFilter(e.target.value as '' | ProductType);
+                  setOffset(0);
+                }}
+              >
+                <option value="">Goods &amp; Services</option>
+                <option value="GOODS">GOODS</option>
+                <option value="SERVICE">SERVICE</option>
+              </select>
+            </label>
+            <form onSubmit={handleBarcodeSearch} className="sv-inline-search">
+              <label style={{ flex: 1 }}>
+                Exact barcode
+                <input
+                  placeholder="890..."
+                  value={barcodeLookup}
+                  onChange={(e) => setBarcodeLookup(e.target.value)}
+                />
+              </label>
+              <button type="submit">Find</button>
+            </form>
+            <label className="sv-check-filter">
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={includeArchived}
+                onChange={(e) => {
+                  setIncludeArchived(e.target.checked);
+                  setOffset(0);
+                }}
+              />
+              Show Archived
+            </label>
+          </div>
+          <RecordList
+            records={listRecords}
+            columns={[
+              { key: 'category', label: 'Category' },
+              { key: 'brand', label: 'Brand' },
+              { key: 'price', label: 'Selling Price' }
+            ]}
+            paginate={false}
+            searchable={false}
+            showFilters={false}
+            showSelection={false}
+            loading={loading}
+            onOpen={(rec) => {
+              setSelectedId(rec.id);
+              setShowDetail(true);
+              setFormMode('none');
+              onDirtyChange?.(false);
+            }}
+          />
+          <div className="actions sv-list-pagination">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset((o) => Math.max(0, o - pageLimit))}
+            >
+              Previous page
+            </button>
+            <span className="rdms-muted">
+              {products.length === 0
+                ? `0 of ${total} products`
+                : `${offset + 1}–${offset + products.length} of ${total} products`}
+            </span>
+            <button
+              type="button"
+              disabled={offset + pageLimit >= total}
+              onClick={() => setOffset((o) => o + pageLimit)}
+            >
+              Next page
+            </button>
+          </div>
+        </section>
       )}
 
       {formMode !== 'none' && (
-        <RecordFormLayout label="Product Form" title={
+        <RecordFormLayout
+          label="Product Form"
+          title={
             formMode === 'create'
               ? 'New Product'
               : formMode === 'clone'
                 ? `Clone Product: ${selectedDetail?.product_code}`
                 : `Edit Product: ${selectedDetail?.product_code}`
-          } description="Complete the required fields before saving.">
+          }
+          description="Complete the required fields before saving."
+        >
           <form onSubmit={handleSaveProduct} style={{ display: 'grid', gap: 12 }}>
             {formMode === 'clone' ? (
               <div style={formGridStyle}>
                 <label>
                   New Product Code *
-                  <input required value={cloneCode} onChange={(e) => setCloneCode(e.target.value)} />
+                  <input
+                    required
+                    value={cloneCode}
+                    onChange={(e) => setCloneCode(e.target.value)}
+                  />
                 </label>
                 <label>
                   New Product Name *
-                  <input required value={cloneName} onChange={(e) => setCloneName(e.target.value)} />
+                  <input
+                    required
+                    value={cloneName}
+                    onChange={(e) => setCloneName(e.target.value)}
+                  />
                 </label>
                 <label>
                   New Primary Barcode
@@ -689,7 +747,11 @@ export function ProductMasterPanel({
                 <div style={formGridStyle}>
                   <label>
                     Product Code *
-                    <input required value={productCode} onChange={(e) => setProductCode(e.target.value)} />
+                    <input
+                      required
+                      value={productCode}
+                      onChange={(e) => setProductCode(e.target.value)}
+                    />
                   </label>
                   <label>
                     Product Name *
@@ -701,11 +763,17 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Primary Barcode
-                    <input value={primaryBarcode} onChange={(e) => setPrimaryBarcode(e.target.value)} />
+                    <input
+                      value={primaryBarcode}
+                      onChange={(e) => setPrimaryBarcode(e.target.value)}
+                    />
                   </label>
                   <label>
                     Product Type
-                    <select value={productType} onChange={(e) => setProductType(e.target.value as ProductType)}>
+                    <select
+                      value={productType}
+                      onChange={(e) => setProductType(e.target.value as ProductType)}
+                    >
                       <option value="GOODS">GOODS</option>
                       <option value="SERVICE">SERVICE</option>
                     </select>
@@ -728,7 +796,10 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Default Sales UOM
-                    <select value={defaultSalesUomId} onChange={(e) => setDefaultSalesUomId(e.target.value)}>
+                    <select
+                      value={defaultSalesUomId}
+                      onChange={(e) => setDefaultSalesUomId(e.target.value)}
+                    >
                       <option value="">Same as Base UOM</option>
                       {units.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -739,7 +810,10 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Default Purchase UOM
-                    <select value={defaultPurchaseUomId} onChange={(e) => setDefaultPurchaseUomId(e.target.value)}>
+                    <select
+                      value={defaultPurchaseUomId}
+                      onChange={(e) => setDefaultPurchaseUomId(e.target.value)}
+                    >
                       <option value="">Same as Base UOM</option>
                       {units.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -767,7 +841,10 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Subcategory
-                    <select value={subcategoryId} onChange={(e) => setSubcategoryId(e.target.value)}>
+                    <select
+                      value={subcategoryId}
+                      onChange={(e) => setSubcategoryId(e.target.value)}
+                    >
                       <option value="">None</option>
                       {subCategories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -793,7 +870,11 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     HSN / SAC Code
-                    <input value={hsnSacCode} onChange={(e) => setHsnSacCode(e.target.value)} placeholder="e.g. 2201" />
+                    <input
+                      value={hsnSacCode}
+                      onChange={(e) => setHsnSacCode(e.target.value)}
+                      placeholder="e.g. 2201"
+                    />
                   </label>
                   <label>
                     GST Tax Rule
@@ -808,7 +889,10 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Purchase Price
-                    <input value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} />
+                    <input
+                      value={purchasePrice}
+                      onChange={(e) => setPurchasePrice(e.target.value)}
+                    />
                   </label>
                   <label>
                     Selling Price
@@ -820,11 +904,17 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Min Selling Price Floor
-                    <input value={minSellingPrice} onChange={(e) => setMinSellingPrice(e.target.value)} />
+                    <input
+                      value={minSellingPrice}
+                      onChange={(e) => setMinSellingPrice(e.target.value)}
+                    />
                   </label>
                   <label>
                     Min Stock Level
-                    <input value={minStockLevel} onChange={(e) => setMinStockLevel(e.target.value)} />
+                    <input
+                      value={minStockLevel}
+                      onChange={(e) => setMinStockLevel(e.target.value)}
+                    />
                   </label>
                   <label>
                     Reorder Level
@@ -832,7 +922,10 @@ export function ProductMasterPanel({
                   </label>
                   <label>
                     Max Stock Level
-                    <input value={maxStockLevel} onChange={(e) => setMaxStockLevel(e.target.value)} />
+                    <input
+                      value={maxStockLevel}
+                      onChange={(e) => setMaxStockLevel(e.target.value)}
+                    />
                   </label>
                   <label>
                     Safe HTTPS Image URL
@@ -938,44 +1031,6 @@ export function ProductMasterPanel({
         </RecordFormLayout>
       )}
 
-      {formMode === 'none' && !showDetail && (
-      <div>
-        <section className="panel">
-          <RecordList
-            records={listRecords}
-            columns={[{ key: 'category', label: 'Category' }, { key: 'brand', label: 'Brand' }, { key: 'price', label: 'Selling Price' }]}
-            paginate={false}
-            showSelection={false}
-            loading={loading}
-            onOpen={(rec) => {
-              setSelectedId(rec.id);
-              setShowDetail(true);
-              setFormMode('none');
-              onDirtyChange?.(false);
-            }}
-          />
-          <div className="actions" style={{ marginTop: 10, justifyContent: 'space-between' }}>
-            <button
-              type="button"
-              disabled={offset === 0}
-              onClick={() => setOffset((o) => Math.max(0, o - pageLimit))}
-            >
-              Previous page
-            </button>
-            <span className="rdms-muted">
-              Showing {products.length} of {total}
-            </span>
-            <button
-              type="button"
-              disabled={offset + pageLimit >= total}
-              onClick={() => setOffset((o) => o + pageLimit)}
-            >
-              Next page
-            </button>
-          </div>
-        </section>
-      </div>
-      )}
       {formMode === 'none' && showDetail && (
         <div>
           <button type="button" className="sv-product-back" onClick={() => setShowDetail(false)}>
@@ -986,7 +1041,10 @@ export function ProductMasterPanel({
               title={`${selectedDetail.product_code} — ${selectedDetail.name}`}
               highlights={[
                 { label: 'Base UOM', value: selectedDetail.base_uom_code || '—' },
-                { label: 'Selling / MRP', value: `₹${selectedDetail.selling_price ?? '0'} / ₹${selectedDetail.mrp ?? '0'}` },
+                {
+                  label: 'Selling / MRP',
+                  value: `₹${selectedDetail.selling_price ?? '0'} / ₹${selectedDetail.mrp ?? '0'}`
+                },
                 { label: 'Tax Rule', value: selectedDetail.tax_rate_name || 'Unassigned' },
                 {
                   label: 'Live Stock',
@@ -1029,8 +1087,11 @@ export function ProductMasterPanel({
                     {stockSummary ? (
                       <div style={{ display: 'grid', gap: 8 }}>
                         <p className="muted" style={{ margin: 0 }}>
-                          Reserved: {stockSummary.total_reserved_qty} · In-Transit: {stockSummary.total_in_transit_qty}
-                          {stockSummary.total_valuation !== null ? ` · Asset Value: ₹${stockSummary.total_valuation}` : ''}
+                          Reserved: {stockSummary.total_reserved_qty} · In-Transit:{' '}
+                          {stockSummary.total_in_transit_qty}
+                          {stockSummary.total_valuation !== null
+                            ? ` · Asset Value: ₹${stockSummary.total_valuation}`
+                            : ''}
                           {stockSummary.alternate_equivalents.length > 0
                             ? ` · Alt UOMs: ${stockSummary.alternate_equivalents.map((a) => `${a.converted_available_qty} ${a.uom_code}`).join(', ')}`
                             : ''}
@@ -1051,7 +1112,9 @@ export function ProductMasterPanel({
                               <tbody>
                                 {stockSummary.by_warehouse.map((b) => (
                                   <tr key={b.id}>
-                                    <td>{b.warehouse_name} / {b.location_code}</td>
+                                    <td>
+                                      {b.warehouse_name} / {b.location_code}
+                                    </td>
                                     <td>{b.batch_number || '—'}</td>
                                     <td>{b.available_qty}</td>
                                     <td>{b.reserved_qty}</td>
@@ -1063,11 +1126,15 @@ export function ProductMasterPanel({
                             </table>
                           </div>
                         ) : (
-                          <p className="muted" style={{ margin: 0 }}>No warehouse balances posted yet for this product.</p>
+                          <p className="muted" style={{ margin: 0 }}>
+                            No warehouse balances posted yet for this product.
+                          </p>
                         )}
                       </div>
                     ) : (
-                      <p className="muted" style={{ margin: 0 }}>Live stock unavailable for current role or module entitlement.</p>
+                      <p className="muted" style={{ margin: 0 }}>
+                        Live stock unavailable for current role or module entitlement.
+                      </p>
                     )}
                   </div>
 
@@ -1091,7 +1158,10 @@ export function ProductMasterPanel({
                               <td>{pu.is_base ? 'Base' : 'Alternate'}</td>
                               <td>
                                 {!pu.is_base && (
-                                  <button type="button" onClick={() => handleRemoveAlternateUom(pu.uom_id)}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveAlternateUom(pu.uom_id)}
+                                  >
                                     Remove
                                   </button>
                                 )}
@@ -1101,10 +1171,17 @@ export function ProductMasterPanel({
                         </tbody>
                       </table>
                     </div>
-                    <form onSubmit={handleAddAlternateUom} style={{ ...formGridStyle, marginTop: 10 }}>
+                    <form
+                      onSubmit={handleAddAlternateUom}
+                      style={{ ...formGridStyle, marginTop: 10 }}
+                    >
                       <label>
                         Alternate Unit
-                        <select required value={altUomId} onChange={(e) => setAltUomId(e.target.value)}>
+                        <select
+                          required
+                          value={altUomId}
+                          onChange={(e) => setAltUomId(e.target.value)}
+                        >
                           <option value="">Choose UOM…</option>
                           {units
                             .filter((u) => u.id !== selectedDetail.base_uom_id)
@@ -1117,7 +1194,11 @@ export function ProductMasterPanel({
                       </label>
                       <label>
                         Base Units per 1 Alternate Unit
-                        <input required value={altFactor} onChange={(e) => setAltFactor(e.target.value)} />
+                        <input
+                          required
+                          value={altFactor}
+                          onChange={(e) => setAltFactor(e.target.value)}
+                        />
                       </label>
                       <div style={{ alignSelf: 'end' }}>
                         <button type="submit" className="primary">
@@ -1153,10 +1234,17 @@ export function ProductMasterPanel({
                         </tbody>
                       </table>
                     </div>
-                    <form onSubmit={handleAddExtraBarcode} style={{ ...formGridStyle, marginTop: 10 }}>
+                    <form
+                      onSubmit={handleAddExtraBarcode}
+                      style={{ ...formGridStyle, marginTop: 10 }}
+                    >
                       <label>
                         Barcode Value *
-                        <input required value={newBarcode} onChange={(e) => setNewBarcode(e.target.value)} />
+                        <input
+                          required
+                          value={newBarcode}
+                          onChange={(e) => setNewBarcode(e.target.value)}
+                        />
                       </label>
                       <label>
                         Symbology
@@ -1173,7 +1261,10 @@ export function ProductMasterPanel({
                       </label>
                       <label>
                         Linked UOM
-                        <select value={newBarcodeUomId} onChange={(e) => setNewBarcodeUomId(e.target.value)}>
+                        <select
+                          value={newBarcodeUomId}
+                          onChange={(e) => setNewBarcodeUomId(e.target.value)}
+                        >
                           <option value="">Base UOM</option>
                           {units.map((u) => (
                             <option key={u.id} value={u.id}>
@@ -1206,7 +1297,9 @@ export function ProductMasterPanel({
             />
           ) : (
             <section className="panel">
-              <p className="rdms-muted" role="status">Product details are loading or unavailable for your current access.</p>
+              <p className="rdms-muted" role="status">
+                Product details are loading or unavailable for your current access.
+              </p>
             </section>
           )}
         </div>

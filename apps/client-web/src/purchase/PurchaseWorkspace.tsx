@@ -169,115 +169,159 @@ export function PurchaseWorkspace({
     current?.kind === 'ORDER' &&
     ['CONFIRMED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CLOSED'].includes(current.status);
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <h3>{dashboard ? 'Purchase dashboard' : titles[kind]}</h3>
-        {dashboard && (
-          <div className="actions">
-            <button type="button" onClick={() => changeKind('ORDER', 'PENDING_APPROVAL')}>
-              Pending approvals
+    <div className="sv-transaction-workspace">
+      {!form && !selection && (
+        <section className="panel sv-list-surface">
+          <div className="sv-page-header">
+            <h2>{dashboard ? 'Purchase Dashboard' : titles[kind]}</h2>
+            <div className="actions sv-page-actions">
+              {kind === 'ORDER' && (
+                <button type="button" className="primary" onClick={() => setForm('new')}>
+                  + New purchase order
+                </button>
+              )}
+              {kind === 'INVOICE' && (
+                <button type="button" className="primary" onClick={() => setForm('direct')}>
+                  + Direct purchase
+                </button>
+              )}
+            </div>
+          </div>
+          {dashboard && (
+            <div className="actions">
+              <button type="button" onClick={() => changeKind('ORDER', 'PENDING_APPROVAL')}>
+                Pending approvals
+              </button>
+              <button type="button" onClick={() => changeKind('ORDER', 'CONFIRMED')}>
+                Orders awaiting first receipt
+              </button>
+              <button type="button" onClick={() => changeKind('ORDER', 'PARTIALLY_RECEIVED')}>
+                Partial receipts
+              </button>
+              <button type="button" onClick={() => changeKind('RECEIPT', 'POSTED', true)}>
+                Receipts pending invoice matching
+              </button>
+            </div>
+          )}
+          <div style={formGridStyle}>
+            <label>
+              Warehouse
+              <select
+                aria-label="Purchase warehouse"
+                value={warehouse.id}
+                onChange={(event) => {
+                  setWarehouseId(event.target.value);
+                  changeKind(kind);
+                }}
+              >
+                {warehouses.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Document type
+              <select
+                value={kind}
+                onChange={(event) => changeKind(event.target.value as PurchaseDocumentKind)}
+              >
+                {Object.entries(titles).map(([value, title]) => (
+                  <option key={value} value={value}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Search by number or reference
+              <input
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setOffset(0);
+                }}
+              />
+            </label>
+            <label>
+              Status
+              <select
+                value={status}
+                onChange={(event) => {
+                  setStatus(event.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="">All statuses</option>
+                {(kind === 'ORDER'
+                  ? [
+                      'DRAFT',
+                      'PENDING_APPROVAL',
+                      'APPROVED',
+                      'CONFIRMED',
+                      'PARTIALLY_RECEIVED',
+                      'FULLY_RECEIVED',
+                      'CLOSED',
+                      'CANCELLED'
+                    ]
+                  : ['DRAFT', 'POSTED', 'REVERSED']
+                ).map((state) => (
+                  <option key={state} value={state}>
+                    {stateLabel(state)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <RecordList
+            records={items.map((item) => ({
+              id: item.id,
+              name: item.reference ? `${item.number} · ${item.reference}` : item.number,
+              status: stateLabel(item.status)
+            }))}
+            loading={loading}
+            paginate={false}
+            searchable={false}
+            showFilters={false}
+            showSelection={false}
+            onOpen={(item) => {
+              if (selection !== item.id) setCurrent(null);
+              setSelection(item.id);
+              setForm(null);
+            }}
+          />
+          <div className="actions sv-list-pagination">
+            <button
+              type="button"
+              disabled={offset === 0 || loading}
+              onClick={() => setOffset(offset - PAGE_SIZE)}
+            >
+              Previous page
             </button>
-            <button type="button" onClick={() => changeKind('ORDER', 'CONFIRMED')}>
-              Orders awaiting first receipt
-            </button>
-            <button type="button" onClick={() => changeKind('ORDER', 'PARTIALLY_RECEIVED')}>
-              Partial receipts
-            </button>
-            <button type="button" onClick={() => changeKind('RECEIPT', 'POSTED', true)}>
-              Receipts pending invoice matching
+            <button
+              type="button"
+              disabled={!hasMore || loading}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+            >
+              Next page
             </button>
           </div>
-        )}
-        <div style={formGridStyle}>
-          <label>
-            Warehouse
-            <select
-              aria-label="Purchase warehouse"
-              value={warehouse.id}
-              onChange={(event) => {
-                setWarehouseId(event.target.value);
-                changeKind(kind);
-              }}
-            >
-              {warehouses.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Document type
-            <select
-              value={kind}
-              onChange={(event) => changeKind(event.target.value as PurchaseDocumentKind)}
-            >
-              {Object.entries(titles).map(([value, title]) => (
-                <option key={value} value={value}>
-                  {title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Search by number or reference
-            <input
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setOffset(0);
-              }}
-            />
-          </label>
-          <label>
-            Status
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setOffset(0);
-              }}
-            >
-              <option value="">All statuses</option>
-              {(kind === 'ORDER'
-                ? [
-                    'DRAFT',
-                    'PENDING_APPROVAL',
-                    'APPROVED',
-                    'CONFIRMED',
-                    'PARTIALLY_RECEIVED',
-                    'FULLY_RECEIVED',
-                    'CLOSED',
-                    'CANCELLED'
-                  ]
-                : ['DRAFT', 'POSTED', 'REVERSED']
-              ).map((state) => (
-                <option key={state} value={state}>
-                  {stateLabel(state)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="actions">
-          {kind === 'ORDER' && (
-            <button type="button" onClick={() => setForm('new')}>
-              New purchase order
-            </button>
-          )}
-          {kind === 'INVOICE' && (
-            <button type="button" onClick={() => setForm('direct')}>
-              Direct purchase
-            </button>
-          )}
-        </div>
-      </section>
+        </section>
+      )}
       {error &&
         (isAccessDeniedMessage(error) ? (
           <AccessBlockedNotice moduleTitle={titles[kind]} error={error} />
         ) : (
           <p role="alert">{error}</p>
         ))}
+      {form && (
+        <div className="actions sv-form-back">
+          <button type="button" onClick={() => setForm(null)}>
+            ← Back to {selection ? 'document' : 'list'}
+          </button>
+        </div>
+      )}
       {form && (form === 'new' || form === 'edit' || form === 'direct') && (
         <PurchaseOrderForm
           key={`${form}:${current?.id ?? ''}`}
@@ -313,45 +357,26 @@ export function PurchaseWorkspace({
             onError={(message) => onMessage(message, 'error')}
           />
         )}
-      {form && (
-        <div className="actions">
-          <button type="button" onClick={() => setForm(null)}>
-            Close form
+      {!form && selection && (
+        <div className="sv-detail-view">
+          <button
+            type="button"
+            className="sv-back-link"
+            onClick={() => {
+              setSelection('');
+              setCurrent(null);
+            }}
+          >
+            ← Back to list
           </button>
+          {!current && (
+            <div className="panel sv-empty-state" role="status">
+              Document details are loading or unavailable.
+            </div>
+          )}
         </div>
       )}
-      <section className="panel">
-        <RecordList
-          records={items.map((item) => ({
-            id: item.id,
-            name: item.reference ? `${item.number} · ${item.reference}` : item.number,
-            status: stateLabel(item.status)
-          }))}
-          loading={loading}
-          onOpen={(item) => {
-            if (selection !== item.id) setCurrent(null);
-            setSelection(item.id);
-            setForm(null);
-          }}
-        />
-        <div className="actions">
-          <button
-            type="button"
-            disabled={offset === 0 || loading}
-            onClick={() => setOffset(offset - PAGE_SIZE)}
-          >
-            Previous page
-          </button>
-          <button
-            type="button"
-            disabled={!hasMore || loading}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            Next page
-          </button>
-        </div>
-      </section>
-      {current && (
+      {!form && current && current.id === selection && (
         <div>
           <RecordDetail
             title={current.number}

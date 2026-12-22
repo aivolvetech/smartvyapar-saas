@@ -12,7 +12,7 @@ export type MasterDataApiClient = ReturnType<typeof createApiClient>;
 
 export const formGridStyle: React.CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
   gap: 10,
   alignItems: 'start'
 };
@@ -48,8 +48,8 @@ export function AccessBlockedNotice({
       <h2>{moduleTitle} — Access Restricted</h2>
       <p className="note">{error}</p>
       <p className="rdms-muted">
-        Verify your tenant subscription, active user license, commercial module entitlement, and RBAC object
-        permissions in Client Setup or Platform Control Center.
+        Verify your tenant subscription, active user license, commercial module entitlement, and
+        RBAC object permissions in Client Setup or Platform Control Center.
       </p>
     </section>
   );
@@ -78,7 +78,9 @@ export function StandardCustomFieldsEditor({
   }
 
   return (
-    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--rdms-border, #dbe3eb)' }}>
+    <div
+      style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--rdms-border, #dbe3eb)' }}
+    >
       <p className="eyebrow" style={{ marginBottom: 8 }}>
         Configured Object Extensions (M07)
       </p>
@@ -102,18 +104,24 @@ export function StandardCustomFieldsEditor({
           const disabled = !field.effectiveEdit;
           const restrictedValues = selectedRecordType?.picklist_restrictions_json?.[field.api_name];
           const picklistOpts = (field.picklist_values ?? []).filter(
-            (opt) => !restrictedValues || restrictedValues.length === 0 || restrictedValues.includes(opt)
+            (opt) =>
+              !restrictedValues || restrictedValues.length === 0 || restrictedValues.includes(opt)
           );
 
           if (field.field_type === 'CHECKBOX') {
             return (
-              <label key={field.id} style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 20 }}>
+              <label
+                key={field.id}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 20 }}
+              >
                 <input
                   type="checkbox"
                   style={{ width: 'auto' }}
                   disabled={disabled}
                   checked={Boolean(val)}
-                  onChange={(e) => onCustomDataChange({ ...customData, [field.api_name]: e.target.checked })}
+                  onChange={(e) =>
+                    onCustomDataChange({ ...customData, [field.api_name]: e.target.checked })
+                  }
                 />
                 {field.label}
                 {field.required ? ' *' : ''}
@@ -130,7 +138,9 @@ export function StandardCustomFieldsEditor({
                   disabled={disabled}
                   required={field.required && !disabled}
                   value={typeof val === 'string' ? val : ''}
-                  onChange={(e) => onCustomDataChange({ ...customData, [field.api_name]: e.target.value || null })}
+                  onChange={(e) =>
+                    onCustomDataChange({ ...customData, [field.api_name]: e.target.value || null })
+                  }
                 >
                   <option value="">Select…</option>
                   {picklistOpts.map((opt) => (
@@ -188,9 +198,8 @@ export function appendCustomFieldsToRecordDetail(
   customData: Record<string, unknown> | undefined
 ) {
   if (!bundle) return;
-  const visibleFields: Array<CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }> = (
-    bundle.fields ?? []
-  ).filter((f) => f.effectiveRead);
+  const visibleFields: Array<CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }> =
+    (bundle.fields ?? []).filter((f) => f.effectiveRead);
   for (const field of visibleFields) {
     const raw = customData?.[field.api_name];
     target[`[Custom] ${field.label}`] =
@@ -221,7 +230,9 @@ export function ScopeSelectors({
   onOrganizationChange: (orgId: string) => void;
   onBranchChange: (branchId: string) => void;
 }) {
-  const filteredBranches = branches.filter((b) => !organizationId || b.organization_id === organizationId);
+  const filteredBranches = branches.filter(
+    (b) => !organizationId || b.organization_id === organizationId
+  );
   return (
     <>
       <label>

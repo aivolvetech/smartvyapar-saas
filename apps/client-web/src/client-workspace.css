@@ -202,3 +202,86 @@
   .rdms-app .rdms-search { max-width: 100%; }
   .rdms-app .setup-shell { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Global internal-page system: scoped to the authenticated distributor workspace. */
+.rdms-app { --sv-control-height: 36px; --sv-panel-gap: 12px; }
+.rdms-app .sv-module-screen { min-width: 0; }
+.rdms-app .sv-module-screen > div, .rdms-app .sv-module-screen > section { min-width: 0; }
+.rdms-app .sv-module-screen .panel { margin: 0 0 var(--sv-panel-gap); min-width: 0; }
+.rdms-app .sv-page-header, .rdms-app .sales-heading, .rdms-app .accounting-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.rdms-app .sv-page-header h2, .rdms-app .sales-heading h2, .rdms-app .accounting-heading h2,
+.rdms-app .sv-record-header h2, .rdms-app .sv-record-form > h3 {
+  font-size: 21px; font-weight: 700; line-height: 1.35; margin: 0 0 4px; letter-spacing: -.3px;
+}
+.rdms-app .sv-page-header p, .rdms-app .sales-heading p, .rdms-app .accounting-heading p { margin: 0; font-size: 13px; color: var(--rdms-muted); }
+.rdms-app .sv-page-actions, .rdms-app .sv-page-actions > .actions { align-items: center; gap: 8px; }
+.rdms-app .sv-module-screen label { margin: 0; font-size: 12px; line-height: 1.45; font-weight: 600; min-width: 0; }
+.rdms-app .sv-module-screen label > input:not([type="checkbox"]):not([type="radio"]),
+.rdms-app .sv-module-screen label > select, .rdms-app .sv-module-screen label > textarea {
+  margin: 5px 0 0; min-width: 0; max-width: 100%; width: 100%; min-height: var(--sv-control-height); padding: 7px 10px;
+  border: 1px solid var(--rdms-border); background: var(--rdms-surface); color: var(--rdms-ink); font-size: 13px;
+}
+.rdms-app .sv-module-screen input[type="checkbox"], .rdms-app .sv-module-screen input[type="radio"] { width: auto; min-height: auto; flex: 0 0 auto; margin: 0; accent-color: var(--rdms-teal); }
+.rdms-app .sv-module-screen .actions { align-items: center; gap: 8px; }
+.rdms-app .sv-module-screen button { min-height: 32px; padding: 7px 11px; line-height: 1.35; }
+.rdms-app .sv-module-screen form button { width: auto; margin: 0; }
+.rdms-app .sv-module-screen form .actions > button { flex: 0 0 auto; }
+.rdms-app .sv-module-screen fieldset { min-width: 0; border: 1px solid var(--rdms-border); border-radius: 7px; padding: 12px; }
+.rdms-app .sv-module-screen fieldset legend { color: var(--rdms-muted); font-size: 12px; font-weight: 650; padding: 0 6px; }
+.rdms-app .sv-filter-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,175px),1fr)); align-items: end; gap: 12px; padding: 14px 0; border-top: 1px solid var(--rdms-border); margin-top: 5px; }
+.rdms-app .sv-inline-search { display: flex; align-items: end; gap: 6px; min-width: 0; grid-column: span 2; }
+.rdms-app .sv-inline-search label { flex: 1 1 0; }
+.rdms-app .sv-inline-search button { flex: 0 0 auto; min-height: var(--sv-control-height); }
+.rdms-app .sv-check-filter { display: flex; align-items: center; gap: 8px; min-height: var(--sv-control-height); padding: 0 2px; }
+.rdms-app .sv-list-toolbar { border-bottom: 1px solid var(--rdms-border); padding: 0 0 12px; margin-bottom: 12px; align-items: end; }
+.rdms-app .sv-table-scroll { border: 1px solid var(--rdms-border); border-radius: 7px; }
+.rdms-app .sv-table-scroll table { width: 100%; min-width: 420px; }
+.rdms-app .sv-module-screen th { font-weight: 700; white-space: nowrap; }
+.rdms-app .sv-module-screen th button { background: transparent; color: inherit; border: 0; padding: 0; min-height: 20px; font-weight: 700; }
+.rdms-app .sv-module-screen td { overflow-wrap: anywhere; }
+.rdms-app .sv-module-screen .scroll, .rdms-app .sv-module-screen .accounting-table-wrap, .rdms-app .sales-table { max-width: 100%; overflow-x: auto; min-width: 0; }
+.rdms-app .sv-empty-cell { padding: 0 !important; }
+.rdms-app .sv-empty-state { display: grid; gap: 5px; place-items: center; text-align: center; padding: 32px 14px; color: var(--rdms-muted); background: var(--rdms-surface); font-size: 13px; }
+.rdms-app .sv-empty-state strong { color: var(--rdms-ink); font-weight: 600; }
+.rdms-app .sv-record-status { display: inline-block; border-radius: 5px; padding: 3px 7px; background: #eef0f6; color: #48566d; font-weight: 600; font-size: 11px; white-space: nowrap; }
+.rdms-app .sv-record-status[data-tone="positive"] { background: #e2f5ea; color: #176a46; }
+.rdms-app .sv-record-status[data-tone="neutral"] { background: #edf0f4; color: #5b687b; }
+.rdms-app.rdms-dark .sv-record-status { background: #374156; color: #e0e7f3; }
+.rdms-app.rdms-dark .sv-record-status[data-tone="positive"] { background: #164b36; color: #b8efce; }
+.rdms-app .sv-list-pagination { border-top: 1px solid var(--rdms-border); display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 10px; margin-top: 12px; font-size: 12px; color: var(--rdms-muted); }
+.rdms-app .sv-list-pagination button { min-height: 32px; }
+.rdms-app .sv-detail-view { display: grid; gap: 10px; min-width: 0; }
+.rdms-app .sv-back-link, .rdms-app .sv-product-back { justify-self: start; margin-bottom: 8px; color: var(--rdms-ink); }
+.rdms-app .sv-record-detail .sv-record-tabs { margin-bottom: 0 !important; }
+.rdms-app .sv-record-fields { margin: 12px 0 0; }
+.rdms-app .sv-record-field dd { margin: 0 !important; font-size: 14px; }
+.rdms-app .sv-record-form .sv-form-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; background: var(--rdms-surface); padding: 12px 0; border-top: 1px solid var(--rdms-border); }
+.rdms-app .sv-transaction-workspace, .rdms-app .sales-workspace, .rdms-app .accounting-workspace { display: grid; gap: 12px; padding: 0; width: 100%; max-width: none; min-width: 0; }
+.rdms-app .sales-heading, .rdms-app .accounting-heading, .rdms-app .sales-session, .rdms-app .sales-detail, .rdms-app .sales-entry { padding: 14px; background: var(--rdms-surface); border: 1px solid var(--rdms-border); border-radius: 8px; }
+.rdms-app .sales-heading > select { width: auto; max-width: 280px; min-width: 140px; margin: 0; }
+.rdms-app .sales-fields, .rdms-app .accounting-form-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items: end; gap: 12px; }
+.rdms-app .sales-actions button[aria-pressed="true"] { background: var(--rdms-teal); color: #fff; border-color: var(--rdms-teal); }
+.rdms-app .accounting-summary { grid-template-columns: repeat(auto-fit,minmax(min(100%,185px),1fr)); gap: 12px; }
+.rdms-app .accounting-summary article { background: var(--rdms-surface); border-color: var(--rdms-border); color: var(--rdms-ink); border-radius: 8px; }
+.rdms-app .accounting-summary span, .rdms-app .accounting-summary small, .rdms-app .accounting-toolbar { color: var(--rdms-muted); }
+.rdms-app .accounting-actions, .rdms-app .accounting-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rdms-app .accounting-actions select { width: auto; min-width: 140px; max-width: 240px; margin: 0; }
+.rdms-app .accounting-form-grid input, .rdms-app .accounting-form-grid select { min-width: 0; background: var(--rdms-surface); border-color: var(--rdms-border); color: var(--rdms-ink); }
+.rdms-app .accounting-table th, .rdms-app .accounting-table td { border-color: var(--rdms-border); }
+.rdms-app .accounting-table th { background: var(--rdms-page); color: var(--rdms-ink); }
+.rdms-app .rdms-tab-selector { max-width: 120px; width: auto; margin: 0; min-height: 30px; padding: 4px 8px; font-size: 12px; }
+@media(max-width: 800px) {
+  .rdms-app .sv-inline-search { grid-column: 1 / -1; }
+  .rdms-app .sv-page-header h2, .rdms-app .sales-heading h2, .rdms-app .accounting-heading h2 { font-size: 19px; }
+  .rdms-app .sv-page-actions { width: 100%; }
+  .rdms-app .sv-list-pagination { justify-content: space-between; flex-wrap: wrap; }
+}
+.rdms-app .sv-responsive-split { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr)); gap: 12px; align-items: start; }
+.rdms-app .sv-responsive-split > * { min-width: 0; }
+.rdms-app .sv-record-list .sv-table-scroll table { margin: 0; }
+.rdms-app .sv-module-screen form button.primary { min-height: var(--sv-control-height); }
+.rdms-app[data-density="compact"] { --sv-control-height: 30px; --sv-panel-gap: 8px; }
+.rdms-app[data-density="compact"] .sv-module-screen label > input:not([type="checkbox"]):not([type="radio"]),
+.rdms-app[data-density="compact"] .sv-module-screen label > select { padding: 4px 8px; }

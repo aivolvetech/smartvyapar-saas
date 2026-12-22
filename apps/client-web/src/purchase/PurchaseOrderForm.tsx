@@ -289,7 +289,7 @@ export function PurchaseOrderForm({
   }
 
   return (
-    <form className="panel" onSubmit={(event) => void submit(event)}>
+    <form className="panel sv-record-form" onSubmit={(event) => void submit(event)}>
       <h3>{direct ? 'Direct purchase' : editing ? 'Edit draft order' : 'New purchase order'}</h3>
       {catalogError && <p role="alert">{catalogError}</p>}
       <div style={formGridStyle}>

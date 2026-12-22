@@ -11,6 +11,14 @@ const cssHook = registerHooks({
   }
 });
 const { RdmsWorkspace } = await import('../apps/client-web/src/RdmsWorkspace.tsx');
+const { ProductMasterPanel } = await import('../apps/client-web/src/master-data/ProductMasterPanel.tsx');
+const { CatalogMastersPanel } = await import('../apps/client-web/src/master-data/CatalogMastersPanel.tsx');
+const { PartyMasterPanel } = await import('../apps/client-web/src/master-data/PartyMasterPanel.tsx');
+const { PriceBookPanel } = await import('../apps/client-web/src/master-data/PriceBookPanel.tsx');
+const { WarehouseLocationsPanel } = await import('../apps/client-web/src/inventory/WarehouseLocationsPanel.tsx');
+const { StockTransfersPanel } = await import('../apps/client-web/src/inventory/StockTransfersPanel.tsx');
+const { PurchaseWorkspace } = await import('../apps/client-web/src/purchase/PurchaseWorkspace.tsx');
+const { SalesWorkspace } = await import('../apps/client-web/src/sales/SalesWorkspace.tsx');
 cssHook.deregister();
 
 const noop = () => {};
@@ -52,4 +60,51 @@ test('every standard route is retained by the categorized navigation except the 
   assert.deepEqual(routes.filter(route => !listed.includes(route)), ['banking']);
   assert.ok(listed.indexOf('sales-orders') < listed.indexOf('sales-delivery'));
   assert.ok(listed.indexOf('sales-delivery') < listed.indexOf('sales-invoices'));
+});
+
+const fixture = { api: {}, tenantId: 'test-tenant', orgs: [], branches: [], warehouses: [], selectedOrgId: '', selectedBranchId: '', inventoryEntitled: false, onMessage: noop };
+function renderModule(component, props = {}) {
+  return renderToStaticMarkup(React.createElement(component, { ...fixture, ...props }));
+}
+test('master pages open in list mode with one header and no unsolicited detail or editor', () => {
+  const cases = [
+    [ProductMasterPanel, {}, 'Products'],
+    [CatalogMastersPanel, { mode: 'categories' }, 'Product Categories'],
+    [CatalogMastersPanel, { mode: 'brands' }, 'Brands'],
+    [PartyMasterPanel, { mode: 'customers' }, 'Customers'],
+    [PartyMasterPanel, { mode: 'suppliers' }, 'Suppliers'],
+    [PriceBookPanel, {}, 'Price Lists'],
+    [WarehouseLocationsPanel, {}, 'Storage Locations'],
+    [StockTransfersPanel, {}, 'Stock Transfers']
+  ];
+  for (const [component, props, name] of cases) {
+    const html = renderModule(component, props);
+    assert.ok(html.includes('<h2>' + name + '</h2>'), name);
+    assert.match(html, /sv-record-list/, name);
+    assert.doesNotMatch(html, /sv-record-detail|sv-record-form|sv-back-link/, name);
+    assert.doesNotMatch(html, /M10\.1 MASTER DATA|M10\.1 PRICING ENGINE/, name);
+  }
+});
+test('products and parties use one server-search area and preserve table columns in empty state', () => {
+  const product = renderModule(ProductMasterPanel);
+  assert.match(product, /Search products/);
+  assert.match(product, /Exact barcode/);
+  assert.match(product, /Selling Price/);
+  assert.doesNotMatch(product, /Search loaded page|Filters and columns|Loaded Page|Matching Products/);
+  const parties = renderModule(PartyMasterPanel, { mode: 'customers' });
+  assert.match(parties, /Search Name, Code or GSTIN/);
+  assert.doesNotMatch(parties, /Search records|Filters and columns/);
+});
+test('direct record links do not mount an unrelated list or editable form', () => {
+  for (const [component, props] of [[ProductMasterPanel, {}], [CatalogMastersPanel, { mode: 'brands' }], [PartyMasterPanel, { mode: 'customers' }], [PriceBookPanel, {}]]) {
+    const html = renderModule(component, { ...props, initialSelectedId: 'requested-record' });
+    assert.match(html, /Back to/);
+    assert.doesNotMatch(html, /sv-record-list|sv-record-form/);
+  }
+});
+test('purchase and sales are usable on tenant with no assigned warehouse', () => {
+  const purchase = renderModule(PurchaseWorkspace, { initialKind: 'ORDER' });
+  assert.match(purchase, /assigned warehouse/);
+  const sales = renderModule(SalesWorkspace, { initialKind: 'INVOICE', pos: true });
+  assert.match(sales, /Select a warehouse|warehouse/);
 });

@@ -5,7 +5,7 @@ export function WorkspacePageHeader({
   description,
   actions
 }: {
-  title: string;
+  title: ReactNode;
   description?: string;
   actions?: ReactNode;
 }) {
@@ -40,7 +40,7 @@ export function RecordFormLayout({
   children,
   label
 }: {
-  title: string;
+  title: ReactNode;
   description?: string;
   children: ReactNode;
   label: string;
