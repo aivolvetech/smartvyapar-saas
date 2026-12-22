@@ -20,11 +20,15 @@ export function InventoryOverviewPanel({
   api,
   tenantId,
   warehouses,
+  onImport,
+  importRevision = 0,
   onMessage
 }: {
   api: MasterDataApiClient;
   tenantId: string;
   warehouses: WarehouseDto[];
+  onImport?: () => void;
+  importRevision?: number;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
   const onMessageRef = useRef(onMessage);
@@ -119,6 +123,18 @@ export function InventoryOverviewPanel({
     }
   }, [tab, loadReconciliationAndCost]);
 
+  const lastImport = useRef(importRevision);
+  useEffect(() => {
+    if (lastImport.current === importRevision) return;
+    lastImport.current = importRevision;
+    void Promise.all([
+      api.getInventoryDashboard(tenantId, warehouseFilter || undefined),
+      api.listInventoryBalances(tenantId, { warehouseId: warehouseFilter || undefined, search: searchFilter || undefined, lowStockOnly, limit: 200 })
+    ]).then(([dash, balance]) => { setDashboard(dash); setBalances(balance.items); })
+      .catch(err => onMessageRef.current(err instanceof Error ? err.message : String(err), 'error'));
+    if (tab === 'valuation' || tab === 'reconciliation') void loadReconciliationAndCost();
+  }, [importRevision, api, tenantId, warehouseFilter, searchFilter, lowStockOnly, tab, loadReconciliationAndCost]);
+
   const listItems: ListRecord[] = useMemo(
     () =>
       balances.map((b) => ({
@@ -176,6 +192,7 @@ export function InventoryOverviewPanel({
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="subtabs">
+        {onImport && <button type="button" onClick={onImport}>Import Opening Stock</button>}
         <button type="button" className={tab === 'balances' ? 'active' : ''} onClick={() => setTab('balances')}>
           Overview &amp; Balances
         </button>

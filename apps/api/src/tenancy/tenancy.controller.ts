@@ -109,6 +109,8 @@ export class TenancyController {
         tenantId,
         role: ctx.role,
         grants: ctx.grants,
+        effectivePermissions: ctx.effectivePermissions,
+        isReadOnly: ctx.isReadOnly,
         license,
         features,
         uiMode: pref?.ui_mode ?? 'CLASSIC'

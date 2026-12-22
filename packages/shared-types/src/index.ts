@@ -70,6 +70,9 @@ export interface TenantContext {
   tenantId: string;
   role: TenantRole;
   grants: string[];
+  /** Verified effective permissions for presentation only. */
+  effectivePermissions?: string[];
+  isReadOnly?: boolean;
   license: LicenseSummary | null;
   features: string[];
   uiMode: UiMode;

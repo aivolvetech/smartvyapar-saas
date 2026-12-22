@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
   PurchaseDocumentDetail,
@@ -31,6 +31,8 @@ export function PurchaseWorkspace({
   warehouses,
   initialKind,
   initialDocumentId,
+  initialCreate = false,
+  onDirtyChange,
   dashboard,
   onMessage
 }: {
@@ -39,6 +41,8 @@ export function PurchaseWorkspace({
   warehouses: WarehouseDto[];
   initialKind: PurchaseDocumentKind;
   initialDocumentId?: string;
+  initialCreate?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   dashboard?: boolean;
   onMessage: (message: string, kind: 'success' | 'error') => void;
 }) {
@@ -55,9 +59,12 @@ export function PurchaseWorkspace({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const [form, setForm] = useState<PostingAction | 'new' | 'edit' | 'direct' | null>(null);
+  const [form, setForm] = useState<PostingAction | 'new' | 'edit' | 'direct' | null>(initialCreate ? (initialKind === 'INVOICE' ? 'direct' : 'new') : null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const dirtyRef = useRef(onDirtyChange);
+  dirtyRef.current = onDirtyChange;
+  useEffect(() => { dirtyRef.current?.(Boolean(form)); }, [form]);
   const warehouse = warehouses.find((item) => item.id === warehouseId) ?? warehouses[0];
 
   useEffect(() => {

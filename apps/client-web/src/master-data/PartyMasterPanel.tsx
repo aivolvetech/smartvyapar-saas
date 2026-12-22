@@ -37,6 +37,9 @@ export function PartyMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  initialCreate = false,
+  onImport,
+  importRevision = 0,
   onDirtyChange,
   onMessage
 }: {
@@ -48,6 +51,9 @@ export function PartyMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  initialCreate?: boolean;
+  onImport?: () => void;
+  importRevision?: number;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
@@ -71,7 +77,7 @@ export function PartyMasterPanel({
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerDto | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierDto | null>(null);
   const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
-  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit'>('none');
+  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit'>(initialCreate ? 'create' : 'none');
 
   // Common form state
   const [code, setCode] = useState('');
@@ -185,15 +191,15 @@ export function PartyMasterPanel({
   }, [api, tenantId, mode, selectedId]);
 
   useEffect(() => {
-    setFormMode('none');
+    setFormMode(initialCreate ? 'create' : 'none');
     setSelectedId(initialSelectedId ?? '');
     setShowDetail(Boolean(initialSelectedId));
-    onDirtyRef.current?.(false);
-  }, [mode, tenantId, initialSelectedId]);
+    onDirtyRef.current?.(initialCreate);
+  }, [mode, tenantId, initialSelectedId, initialCreate]);
 
   useEffect(() => {
     void loadList();
-  }, [loadList]);
+  }, [loadList, importRevision]);
 
   useEffect(() => {
     void loadDetail();
@@ -542,9 +548,9 @@ export function PartyMasterPanel({
           <WorkspacePageHeader
             title={mode === 'customers' ? 'Customers' : 'Suppliers'}
             actions={
-              <button type="button" className="primary" onClick={openCreate}>
+              <><button type="button" className="primary" onClick={openCreate}>
                 + New {mode === 'customers' ? 'Customer' : 'Supplier'}
-              </button>
+              </button>{onImport && <button type="button" onClick={onImport}>Import CSV</button>}</>
             }
           />
 

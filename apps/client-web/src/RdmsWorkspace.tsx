@@ -40,6 +40,9 @@ import {
   UniversalSearchModal,
   type UniversalSearchTarget
 } from './workspace/UniversalSearchModal.js';
+import { QuickActionsPanel } from './workspace/QuickActionsPanel.js';
+import { QuickImportDialog } from './workspace/QuickImportDialog.js';
+import { availableQuickActions, isQuickActionsShortcut, type QuickAction, type ImportEntity } from './workspace/quickActions.js';
 import { AccountingWorkspace } from './accounting/AccountingWorkspace.js';
 import { DistributionWorkspace } from './distribution/DistributionWorkspace.js';
 import {
@@ -1039,6 +1042,11 @@ export function RdmsWorkspace({
     [visibleNavigation, ctx.features]
   );
 
+  const quickActions = useMemo(() => availableQuickActions(ctx, allowedStandard), [ctx, allowedStandard]);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [importEntity, setImportEntity] = useState<ImportEntity | null>(null);
+  const [importRevision, setImportRevision] = useState(0);
+  const [stockImportRevision, setStockImportRevision] = useState(0);
   const [route, setRoute] = useState<Route>('dashboard');
   const storageKey = 'rdms-ui:' + tenantId + ':' + userEmail;
   const [collapsed, setCollapsed] = useState(false);
@@ -1114,6 +1122,14 @@ export function RdmsWorkspace({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((importEntity && quickActions.some(action => action.entity === importEntity)) || e.defaultPrevented) return;
+      if (isQuickActionsShortcut(e)) {
+        e.preventDefault();
+        setSearchModalOpen(false);
+        setQuickOpen(open => !open);
+        return;
+      }
+      if (quickOpen) return;
       if ((e.altKey || e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchModalOpen((open) => !open);
@@ -1121,7 +1137,7 @@ export function RdmsWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [quickOpen, importEntity, quickActions]);
 
   const persistWorkspacePrefs = useCallback(
     (patch: Parameters<ApiClient['updateWorkspacePreferences']>[1]) => {
@@ -1190,6 +1206,7 @@ export function RdmsWorkspace({
         const isAdminUser = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
         if (Array.isArray(prefs.open_tabs_json) && prefs.open_tabs_json.length > 0) {
           const validRestored = prefs.open_tabs_json.filter((tb) => {
+            if (tb.id.startsWith('quick:new:')) return false;
             if (tb.kind === 'SETUP') return isAdminUser;
             if ((tb.kind === 'CUSTOM_OBJECT' || tb.kind === 'RECORD') && tb.objectApiName) {
               return allowedObjNames.has(tb.objectApiName);
@@ -1389,6 +1406,23 @@ export function RdmsWorkspace({
     openWorkspaceTab(tab);
   }
 
+  function selectQuickAction(action: QuickAction) {
+    if (!quickActions.some(item => item.id === action.id)) return;
+    setQuickOpen(false);
+    if (action.entity) {
+      setImportEntity(action.entity);
+    } else if (action.create) {
+      openWorkspaceTab({ id: 'quick:new:' + action.route + ':' + crypto.randomUUID(), kind: 'MODULE', route: action.route, title: action.label });
+    } else {
+      visit(action.route as Route);
+    }
+  }
+
+  function importAction(entity: ImportEntity) {
+    const action = quickActions.find(item => item.entity === entity);
+    return action ? () => selectQuickAction(action) : undefined;
+  }
+
   function handleOpenRecord(rec: ListRecord) {
     if (rec.id.startsWith('org:')) {
       const found = orgs.find((o) => `org:${o.id}` === rec.id);
@@ -1477,6 +1511,8 @@ export function RdmsWorkspace({
   const visibleWarehouses = selectedBranchId
     ? warehouses.filter((w) => w.branch_id === selectedBranchId)
     : warehouses;
+
+  const quickWarehouses = visibleWarehouses.filter(w => w.active && (!selectedOrgId || w.organization_id === selectedOrgId) && (!selectedWarehouseId || w.id === selectedWarehouseId));
 
   const activeApp = workspaceApps.find((a) => a.id === activeAppId) ?? null;
 
@@ -1725,6 +1761,9 @@ export function RdmsWorkspace({
               </div>
             )}
           </div>
+          <button type="button" className="sv-quick-trigger" aria-keyshortcuts="Alt+Q" onClick={() => { setSearchModalOpen(false); setQuickOpen(true); }}>
+            Quick Actions <kbd>Alt+Q</kbd>
+          </button>
           <div className="rdms-selectors">
             <select
               aria-label="Organization"
@@ -2059,7 +2098,9 @@ export function RdmsWorkspace({
                   className="sv-module-screen"
                   style={{ display: visible ? 'block' : 'none' }}
                 >
-                  {tab.kind === 'DASHBOARD' ? (
+                  {tab.id.startsWith('quick:new:') && !quickActions.some(action => action.create && action.route === tab.route) ? (
+                    <section className="panel rdms-denied">This action is no longer available in your workspace.</section>
+                  ) : tab.kind === 'DASHBOARD' ? (
                     <div style={{ display: 'grid', gap: 16 }}>
                       <Dashboard
                         tenant={tenant}
@@ -2072,7 +2113,7 @@ export function RdmsWorkspace({
                         onCloseRecord={() => setSelectedRecord(null)}
                       >
                         <div className="panel rdms-quick-actions">
-                          <h2>Quick actions</h2>
+                          <div className="sv-page-header"><h2>Quick actions</h2><button type="button" onClick={() => setQuickOpen(true)}>All actions · Alt+Q</button></div>
                           <div className="rdms-quick-grid">
                             {(
                               [
@@ -2183,6 +2224,9 @@ export function RdmsWorkspace({
                   ) : tab.route === 'products' ? (
                     <ProductMasterPanel
                       api={api}
+                      initialCreate={tab.id.startsWith('quick:new:')}
+                      onImport={importAction('PRODUCT')}
+                      importRevision={importRevision}
                       inventoryEntitled={ctx.features.includes('inventory')}
                       tenantId={tenantId}
                       orgs={orgs}
@@ -2219,6 +2263,9 @@ export function RdmsWorkspace({
                     />
                   ) : tab.route === 'customers' || tab.route === 'suppliers' ? (
                     <PartyMasterPanel
+                      initialCreate={tab.id.startsWith('quick:new:')}
+                      onImport={importAction(tab.route === 'customers' ? 'CUSTOMER' : 'SUPPLIER')}
+                      importRevision={importRevision}
                       mode={tab.route}
                       api={api}
                       tenantId={tenantId}
@@ -2253,9 +2300,11 @@ export function RdmsWorkspace({
                   ) : tab.route.startsWith('sales-') || tab.route === 'credit-notes' ? (
                     <SalesWorkspace
                       key={tab.id}
+                      initialCreate={tab.id.startsWith('quick:new:')}
+                      onDirtyChange={(dirty) => setDirtyTabs(prev => Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty })}
                       api={api}
                       tenantId={tenantId}
-                      warehouses={visibleWarehouses}
+                      warehouses={tab.id.startsWith('quick:new:') ? quickWarehouses : visibleWarehouses}
                       onMessage={onMessage}
                       initialDocumentId={tab.recordId}
                       dashboard={tab.route === 'sales-dashboard'}
@@ -2290,9 +2339,11 @@ export function RdmsWorkspace({
                     tab.route === 'debit-notes' ? (
                     <PurchaseWorkspace
                       key={tab.id}
+                      initialCreate={tab.id.startsWith('quick:new:')}
+                      onDirtyChange={(dirty) => setDirtyTabs(prev => Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty })}
                       api={api}
                       tenantId={tenantId}
-                      warehouses={visibleWarehouses}
+                      warehouses={tab.id.startsWith('quick:new:') ? quickWarehouses : visibleWarehouses}
                       onMessage={onMessage}
                       initialDocumentId={tab.recordId}
                       dashboard={tab.route === 'purchase-dashboard'}
@@ -2388,6 +2439,8 @@ export function RdmsWorkspace({
                     />
                   ) : tab.route === 'stock-overview' ? (
                     <InventoryOverviewPanel
+                      onImport={importAction('OPENING_STOCK')}
+                      importRevision={stockImportRevision}
                       api={api}
                       tenantId={tenantId}
                       warehouses={visibleWarehouses}
@@ -2432,6 +2485,13 @@ export function RdmsWorkspace({
           </main>
         </div>
 
+        {quickOpen && <QuickActionsPanel actions={quickActions} onSelect={selectQuickAction} onClose={() => setQuickOpen(false)} />}
+        {importEntity && quickActions.some(action => action.entity === importEntity) && <QuickImportDialog
+          key={tenantId + ':' + importEntity} entity={importEntity} tenantId={tenantId} api={api}
+          orgs={orgs} branches={branches} warehouses={visibleWarehouses.filter(w => !selectedOrgId || w.organization_id === selectedOrgId)}
+          selectedOrgId={selectedOrgId} selectedBranchId={selectedBranchId} selectedWarehouseId={selectedWarehouseId}
+          onClose={() => setImportEntity(null)} onImported={() => importEntity === 'OPENING_STOCK' ? setStockImportRevision(value => value + 1) : setImportRevision(value => value + 1)}
+        />}
         <UniversalSearchModal
           open={searchModalOpen}
           tenantId={tenantId}

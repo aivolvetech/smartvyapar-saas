@@ -1,5 +1,5 @@
 import { SalesTracking, type SalesPick } from './SalesTracking.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
   PosSession,
@@ -26,6 +26,8 @@ export function SalesWorkspace({
   warehouses,
   initialKind = 'ORDER',
   initialDocumentId,
+  initialCreate = false,
+  onDirtyChange,
   pos = false,
   dashboard = false,
   held = false,
@@ -36,6 +38,8 @@ export function SalesWorkspace({
   warehouses: WarehouseDto[];
   initialKind?: SalesDocumentKind;
   initialDocumentId?: string;
+  initialCreate?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   pos?: boolean;
   dashboard?: boolean;
   held?: boolean;
@@ -52,7 +56,7 @@ export function SalesWorkspace({
     [doc, setDoc] = useState<SalesDocumentDetail | null>(null),
     [selection, setSelection] = useState(initialDocumentId ?? ''),
     [refresh, setRefresh] = useState(0),
-    [entry, setEntry] = useState(pos),
+    [entry, setEntry] = useState(pos || initialCreate),
     [editing, setEditing] = useState<SalesDocumentDetail | undefined>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -79,6 +83,9 @@ export function SalesWorkspace({
     [allocations, setAllocations] = useState<
       Array<{ id: string; invoice_id: string; amount: string; reversal_of: string | null }>
     >([]);
+  const dirtyRef = useRef(onDirtyChange);
+  dirtyRef.current = onDirtyChange;
+  useEffect(() => { dirtyRef.current?.(entry); }, [entry]);
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const fail = useCallback(
     (s: string) => {

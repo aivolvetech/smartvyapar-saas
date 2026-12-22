@@ -108,3 +108,25 @@ test('purchase and sales are usable on tenant with no assigned warehouse', () =>
   const sales = renderModule(SalesWorkspace, { initialKind: 'INVOICE', pos: true });
   assert.match(sales, /Select a warehouse|warehouse/);
 });
+
+test('quick actions respect effective profile grants, routes and read-only status', async () => {
+  const { availableQuickActions, isQuickActionsShortcut } = await import('../apps/client-web/src/workspace/quickActions.ts');
+  const routes = new Set(['products', 'customers', 'stock-overview', 'sales-orders']);
+  const ctx = { grants: [], effectivePermissions: ['products.read', 'products.create', 'sales.read', 'sales.order.create', 'inventory.read', 'inventory.transaction.create', 'inventory.opening.post'], license: { status: 'ACTIVE' } };
+  const ids = availableQuickActions(ctx, routes).map(a => a.id);
+  assert.ok(ids.includes('new-product') && ids.includes('import-products') && ids.includes('new-order') && ids.includes('import-stock'));
+  assert.ok(!ids.includes('import-customers') && !ids.includes('new-po'));
+  assert.deepEqual(availableQuickActions({ ...ctx, isReadOnly: true }, routes).map(a => a.id), ['stock']);
+  assert.ok(!availableQuickActions({ ...ctx, effectivePermissions: ['inventory.read', 'inventory.transaction.create'] }, routes).some(a => a.entity === 'OPENING_STOCK'));
+  const event = { key: 'q', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, isComposing: false };
+  assert.equal(isQuickActionsShortcut(event), true);
+  for (const change of [{ altKey: false }, { ctrlKey: true }, { repeat: true }, { isComposing: true }, { key: 'k' }]) assert.equal(isQuickActionsShortcut({ ...event, ...change }), false);
+});
+
+test('quick create goes straight to existing master forms, and import button is explicit', () => {
+  assert.match(renderModule(ProductMasterPanel, { initialCreate: true }), /<h2>New Product<\/h2>/);
+  assert.match(renderModule(PartyMasterPanel, { mode: 'customers', initialCreate: true }), /Create Customer/);
+  assert.match(renderModule(ProductMasterPanel, { onImport: noop }), /Import CSV/);
+  assert.doesNotMatch(renderModule(ProductMasterPanel), /Import CSV/);
+  assert.match(render(['product_catalog']), /aria-keyshortcuts="Alt\+Q"/);
+});

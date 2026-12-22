@@ -39,6 +39,9 @@ export function ProductMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  initialCreate = false,
+  onImport,
+  importRevision = 0,
   inventoryEntitled,
   onDirtyChange,
   onMessage
@@ -50,11 +53,17 @@ export function ProductMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  initialCreate?: boolean;
+  onImport?: () => void;
+  importRevision?: number;
   inventoryEntitled: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
   const [loading, setLoading] = useState(true);
+  const onDirtyRef = useRef(onDirtyChange);
+  onDirtyRef.current = onDirtyChange;
+  useEffect(() => { if (initialCreate) onDirtyRef.current?.(true); }, [initialCreate]);
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
   const [blockedError, setBlockedError] = useState<string | null>(null);
@@ -93,7 +102,7 @@ export function ProductMasterPanel({
     by_warehouse: InventoryBalanceDto[];
   } | null>(null);
   const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
-  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>('none');
+  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>(initialCreate ? 'create' : 'none');
 
   // Product form fields
   const [productCode, setProductCode] = useState('');
@@ -220,7 +229,7 @@ export function ProductMasterPanel({
 
   useEffect(() => {
     void loadProducts();
-  }, [loadProducts]);
+  }, [loadProducts, importRevision]);
 
   useEffect(() => {
     void loadSelectedProduct();
@@ -573,9 +582,9 @@ export function ProductMasterPanel({
             title="Products"
             description="Manage catalog, prices and inventory."
             actions={
-              <button type="button" className="primary" onClick={openCreateForm}>
+              <><button type="button" className="primary" onClick={openCreateForm}>
                 + New Product
-              </button>
+              </button>{onImport && <button type="button" onClick={onImport}>Import CSV</button>}</>
             }
           />
 
