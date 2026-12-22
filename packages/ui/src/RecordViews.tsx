@@ -4,17 +4,24 @@ export interface ListRecord {
   id: string;
   name: string;
   status: string;
+  values?: Record<string, string>;
 }
 
 /** Caller supplies only server-authorized records. No synthetic business data. */
 export function RecordList({
   records,
   loading = false,
-  onOpen
+  onOpen,
+  columns = [],
+  paginate = true,
+  showSelection = true
 }: {
   records: ListRecord[];
   loading?: boolean;
   onOpen?: (record: ListRecord) => void;
+  columns?: Array<{ key: string; label: string }>;
+  paginate?: boolean;
+  showSelection?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -25,56 +32,58 @@ export function RecordList({
 
   const filtered = records
     .filter(
-      (r) =>
-        r.name.toLowerCase().includes(search.toLowerCase()) && (!status || r.status === status)
+      (r) => r.name.toLowerCase().includes(search.toLowerCase()) && (!status || r.status === status)
     )
     .sort((a, b) => (descending ? -1 : 1) * a.name.localeCompare(b.name));
   const totalPages = Math.max(1, Math.ceil(filtered.length / 20));
   const current = Math.min(page, totalPages - 1);
+  const displayed = paginate ? filtered.slice(current * 20, current * 20 + 20) : filtered;
 
   return (
-    <section aria-label="Records">
-      <label>
-        Search records
-        <input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-        />
-      </label>
-      <details style={{ marginBottom: 10 }}>
-        <summary>Filters and columns</summary>
-        <div className="actions">
-          <label>
-            Status
-            <select
-              value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">All statuses</option>
-              {Array.from(new Set(records.map((r) => r.status))).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={showStatus}
-              onChange={(e) => setShowStatus(e.target.checked)}
-            />
-            Show status
-          </label>
-        </div>
-      </details>
+    <section className="sv-record-list" aria-label="Records">
+      <div className="sv-list-toolbar">
+        <label>
+          {paginate ? 'Search records' : 'Search loaded page'}
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+          />
+        </label>
+        <details style={{ marginBottom: 10 }}>
+          <summary>Filters and columns</summary>
+          <div className="actions">
+            <label>
+              Status
+              <select
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="">All statuses</option>
+                {Array.from(new Set(records.map((r) => r.status))).map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={showStatus}
+                onChange={(e) => setShowStatus(e.target.checked)}
+              />
+              Show status
+            </label>
+          </div>
+        </details>
+      </div>
 
       {loading ? (
         <p role="status">Loading records…</p>
@@ -89,33 +98,41 @@ export function RecordList({
           <table>
             <thead>
               <tr>
-                <th>Select</th>
+                {showSelection && <th>Select</th>}
                 <th aria-sort={descending ? 'descending' : 'ascending'}>
                   <button type="button" onClick={() => setDescending(!descending)}>
                     Name {descending ? '↓' : '↑'}
                   </button>
                 </th>
+                {columns.map((column) => (
+                  <th key={column.key}>{column.label}</th>
+                ))}
                 {showStatus && <th>Status</th>}
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(current * 20, current * 20 + 20).map((r) => (
+              {displayed.map((r) => (
                 <tr key={r.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto' }}
-                      aria-label={'Select ' + r.name}
-                      checked={selected.includes(r.id)}
-                      onChange={(e) =>
-                        setSelected((items) =>
-                          e.target.checked ? [...items, r.id] : items.filter((id) => id !== r.id)
-                        )
-                      }
-                    />
-                  </td>
+                  {showSelection && (
+                    <td>
+                      <input
+                        type="checkbox"
+                        style={{ width: 'auto' }}
+                        aria-label={'Select ' + r.name}
+                        checked={selected.includes(r.id)}
+                        onChange={(e) =>
+                          setSelected((items) =>
+                            e.target.checked ? [...items, r.id] : items.filter((id) => id !== r.id)
+                          )
+                        }
+                      />
+                    </td>
+                  )}
                   <td>{r.name}</td>
+                  {columns.map((column) => (
+                    <td key={column.key}>{r.values?.[column.key] ?? '—'}</td>
+                  ))}
                   {showStatus && <td>{r.status}</td>}
                   <td>
                     <button type="button" disabled={!onOpen} onClick={() => onOpen?.(r)}>
@@ -129,21 +146,23 @@ export function RecordList({
         </div>
       )}
 
-      <div className="actions" style={{ marginTop: 10 }}>
-        <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>
-          Previous
-        </button>
-        <span>
-          Page {current + 1} of {totalPages}
-        </span>
-        <button
-          type="button"
-          disabled={(current + 1) * 20 >= filtered.length}
-          onClick={() => setPage(current + 1)}
-        >
-          Next
-        </button>
-      </div>
+      {paginate && (
+        <div className="actions sv-list-pagination" style={{ marginTop: 10 }}>
+          <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>
+            Previous
+          </button>
+          <span>
+            Page {current + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={(current + 1) * 20 >= filtered.length}
+            onClick={() => setPage(current + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -176,8 +195,8 @@ export function RecordDetail({
     ...(workflows ? ['Workflows'] : [])
   ];
   return (
-    <section className="panel">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+    <section className="panel sv-record-detail">
+      <div className="actions sv-record-header" style={{ justifyContent: 'space-between' }}>
         <h2>{title}</h2>
         {actions}
       </div>
@@ -191,7 +210,7 @@ export function RecordDetail({
           ))}
         </div>
       )}
-      <div className="actions" style={{ marginBottom: 12 }}>
+      <div className="actions sv-record-tabs" style={{ marginBottom: 12 }}>
         {tabs.map((t) => (
           <button
             type="button"
@@ -205,24 +224,24 @@ export function RecordDetail({
         ))}
       </div>
       {tab === 'Details' ? (
-        <dl>
+        <dl className="sv-record-fields">
           {Object.entries(fields).map(([name, value]) => (
-            <React.Fragment key={name}>
+            <div className="sv-record-field" key={name}>
               <dt>
                 <strong>{name}</strong>
               </dt>
               <dd style={{ marginLeft: 0, marginBottom: 8 }}>{value}</dd>
-            </React.Fragment>
+            </div>
           ))}
         </dl>
       ) : tab === 'Related' ? (
-        related ?? <p>No related records available.</p>
+        (related ?? <p>No related records available.</p>)
       ) : tab === 'Approvals' ? (
-        approvals ?? <p>No approval history available.</p>
+        (approvals ?? <p>No approval history available.</p>)
       ) : tab === 'Workflows' ? (
-        workflows ?? <p>No workflow executions recorded.</p>
+        (workflows ?? <p>No workflow executions recorded.</p>)
       ) : (
-        history ?? <p>No activity available.</p>
+        (history ?? <p>No activity available.</p>)
       )}
     </section>
   );

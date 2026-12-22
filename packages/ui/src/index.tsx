@@ -1,5 +1,6 @@
 import React from 'react';
 import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
+export { WorkspacePageHeader, WorkspaceMetricGrid, WorkspaceMetric, RecordFormLayout } from './WorkspaceLayouts.js';
 export { RecordList, RecordDetail, type ListRecord } from './RecordViews.js';
 
 export interface BrandHeaderProps {

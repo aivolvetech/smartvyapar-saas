@@ -16,7 +16,7 @@ import type {
   WorkspacePreferenceDto,
   WorkspaceTabDescriptorDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { RecordDetail, RecordList, WorkspaceMetricGrid, WorkspaceMetric, type ListRecord } from '@sv/ui';
 import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
 import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
 import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
@@ -494,7 +494,8 @@ function Dashboard({
   warehouses,
   selectedRecord,
   onOpenRecord,
-  onCloseRecord
+  onCloseRecord,
+  children
 }: {
   tenant: TenantSummary | undefined;
   ctx: TenantContext;
@@ -504,6 +505,7 @@ function Dashboard({
   selectedRecord: { title: string; fields: Record<string, string> } | null;
   onOpenRecord: (rec: ListRecord) => void;
   onCloseRecord: () => void;
+  children?: React.ReactNode;
 }) {
   const orgRecords: ListRecord[] = orgs.map((o) => ({
     id: `org:${o.id}`,
@@ -530,9 +532,16 @@ function Dashboard({
             <strong>{warehouses.length}</strong>
           </p>
         </div>
-        <span className="rdms-status">LIVE ENTITLEMENT ACTIVE</span>
+        <span className="rdms-status">{ctx.license?.status ?? 'UNLICENSED'}</span>
       </section>
 
+      <WorkspaceMetricGrid>
+        <WorkspaceMetric label="Authorized organizations" value={orgs.length} />
+        <WorkspaceMetric label="Authorized branches" value={branches.length} />
+        <WorkspaceMetric label="Authorized warehouses" value={warehouses.length} />
+        <WorkspaceMetric label="Authorized modules" value={ctx.features.length} />
+      </WorkspaceMetricGrid>
+      {children}
       <div className="panel">
         <h2>Your business locations ({directoryRecords.length})</h2>
         <p className="rdms-muted">
@@ -1015,7 +1024,7 @@ export function RdmsWorkspace({
       className={`rdms-app ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
       data-density={density}
       data-ui-mode={ctx.uiMode}
-      style={{ '--rdms-teal': tenantBranding?.primary_color || '#65508c' } as React.CSSProperties}
+      style={{ '--rdms-teal': tenantBranding?.primary_color || '#6055d9' } as React.CSSProperties}
     >
       <aside className="rdms-sidebar" aria-label="RDMS navigation">
         <div className="rdms-sidebar-brand">
@@ -1574,6 +1583,16 @@ export function RdmsWorkspace({
               <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
                 {tab.kind === 'DASHBOARD' ? (
                   <div style={{ display: 'grid', gap: 16 }}>
+                    <Dashboard
+                      tenant={tenant}
+                      ctx={ctx}
+                      orgs={orgs}
+                      branches={visibleBranches}
+                      warehouses={visibleWarehouses}
+                      selectedRecord={selectedRecord}
+                      onOpenRecord={handleOpenRecord}
+                      onCloseRecord={() => setSelectedRecord(null)}
+                    >
                     <DashboardBuilderPanel
                       tenantId={tenantId}
                       api={api}
@@ -1589,16 +1608,7 @@ export function RdmsWorkspace({
                       onOpenApprovals={() => visit('approvals')}
                       onMessage={onMessage}
                     />
-                    <Dashboard
-                      tenant={tenant}
-                      ctx={ctx}
-                      orgs={orgs}
-                      branches={visibleBranches}
-                      warehouses={visibleWarehouses}
-                      selectedRecord={selectedRecord}
-                      onOpenRecord={handleOpenRecord}
-                      onCloseRecord={() => setSelectedRecord(null)}
-                    />
+                    </Dashboard>
                   </div>
                 ) : tab.kind === 'CUSTOM_OBJECT' || tab.kind === 'RECORD' ? (
                   <DynamicObjectWorkspace

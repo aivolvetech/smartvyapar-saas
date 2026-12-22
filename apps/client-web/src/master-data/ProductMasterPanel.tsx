@@ -13,7 +13,7 @@ import type {
   TaxRateDto,
   UnitOfMeasureDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { RecordDetail, RecordList, RecordFormLayout, WorkspacePageHeader, type ListRecord } from '@sv/ui';
 import {
   AccessBlockedNotice,
   appendCustomFieldsToRecordDetail,
@@ -82,6 +82,7 @@ export function ProductMasterPanel({
     alternate_equivalents: Array<{ uom_id: string; uom_code: string; converted_available_qty: string }>;
     by_warehouse: InventoryBalanceDto[];
   } | null>(null);
+  const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
   const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>('none');
 
   // Product form fields
@@ -160,11 +161,6 @@ export function ProductMasterPanel({
       });
       setProducts(res.items);
       setTotal(res.total);
-      setSelectedId((prev) => {
-        if (prev && res.items.some((p) => p.id === prev)) return prev;
-        if (initialSelectedId && res.items.some((p) => p.id === initialSelectedId)) return initialSelectedId;
-        return res.items[0]?.id || '';
-      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to load products.';
       if (isAccessDeniedMessage(msg)) setBlockedError(msg);
@@ -180,11 +176,12 @@ export function ProductMasterPanel({
     brandFilter,
     typeFilter,
     includeArchived,
-    offset,
-    initialSelectedId
+    offset
   ]);
 
+  const detailRequest = useRef(0);
   const loadSelectedProduct = useCallback(async () => {
+    const request = ++detailRequest.current;
     if (!selectedId) {
       setSelectedDetail(null);
       setStockSummary(null);
@@ -195,9 +192,11 @@ export function ProductMasterPanel({
         api.getProduct(tenantId, selectedId),
         inventoryEntitled ? api.getProductStockSummary(tenantId, selectedId).catch(() => null) : Promise.resolve(null)
       ]);
+      if (request !== detailRequest.current) return;
       setSelectedDetail(detail);
       setStockSummary(stock);
     } catch {
+      if (request !== detailRequest.current) return;
       setSelectedDetail(null);
       setStockSummary(null);
     }
@@ -216,7 +215,10 @@ export function ProductMasterPanel({
   }, [loadSelectedProduct]);
 
   useEffect(() => {
-    if (initialSelectedId) setSelectedId(initialSelectedId);
+    if (initialSelectedId) {
+      setSelectedId(initialSelectedId);
+      setShowDetail(true);
+    }
   }, [initialSelectedId]);
 
   const listRecords: ListRecord[] = useMemo(
@@ -224,7 +226,8 @@ export function ProductMasterPanel({
       products.map((p) => ({
         id: p.id,
         name: `${p.product_code} — ${p.name}${p.base_uom_code ? ` (${p.base_uom_code})` : ''}`,
-        status: `${p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE'} · ₹${p.selling_price ?? '0.00'}`
+        status: p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE',
+        values: { category: p.category_name ?? '—', brand: p.brand_name ?? '—', price: p.selling_price == null ? '—' : `₹${p.selling_price}` }
       })),
     [products]
   );
@@ -394,9 +397,10 @@ export function ProductMasterPanel({
         onMessage(`Product ${productCode} updated.`, 'success');
       }
       setFormMode('none');
+      setShowDetail(true);
       onDirtyChange?.(false);
       await loadProducts();
-      await loadSelectedProduct();
+      if (formMode === 'edit') await loadSelectedProduct();
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Unable to save product.', 'error');
     }
@@ -408,7 +412,7 @@ export function ProductMasterPanel({
     try {
       const found = await api.lookupProductByBarcode(tenantId, barcodeLookup.trim());
       setSelectedId(found.id);
-      setSelectedDetail(found);
+      setShowDetail(true);
       onMessage(`Matched barcode ${barcodeLookup.trim()} -> ${found.product_code}`, 'success');
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Barcode not found.', 'error');
@@ -540,18 +544,17 @@ export function ProductMasterPanel({
 
   return (
     <div className="client-product-master" style={{ display: 'grid', gap: 16 }}>
+      {formMode === 'none' && !showDetail && (
       <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-          <div>
-            <p className="eyebrow">PRODUCT CATALOG</p>
-            <h2>Product Master</h2>
-          </div>
-          <div className="actions">
+        <WorkspacePageHeader
+          title="Product Master"
+          description="Manage catalog, prices and inventory."
+          actions={
             <button type="button" className="primary" onClick={openCreateForm}>
               + New Product
             </button>
-          </div>
-        </div>
+          }
+        />
 
         <div className="rdms-kpi-grid" style={{ marginBottom: 12 }}>
           <div className="rdms-kpi">
@@ -566,12 +569,6 @@ export function ProductMasterPanel({
             <span>Categories / Brands</span>
             <strong>
               {categories.length} / {brands.length}
-            </strong>
-          </div>
-          <div className="rdms-kpi">
-            <span>Selected Product Available Stock</span>
-            <strong>
-              {stockSummary ? `${stockSummary.total_available_qty} (${stockSummary.stock_status})` : 'Unavailable'}
             </strong>
           </div>
         </div>
@@ -661,16 +658,16 @@ export function ProductMasterPanel({
           </label>
         </div>
       </section>
+      )}
 
       {formMode !== 'none' && (
-        <section className="panel" aria-label="Product Form">
-          <h3>
-            {formMode === 'create'
+        <RecordFormLayout label="Product Form" title={
+            formMode === 'create'
               ? 'New Product'
               : formMode === 'clone'
                 ? `Clone Product: ${selectedDetail?.product_code}`
-                : `Edit Product: ${selectedDetail?.product_code}`}
-          </h3>
+                : `Edit Product: ${selectedDetail?.product_code}`
+          } description="Complete the required fields before saving.">
           <form onSubmit={handleSaveProduct} style={{ display: 'grid', gap: 12 }}>
             {formMode === 'clone' ? (
               <div style={formGridStyle}>
@@ -923,7 +920,7 @@ export function ProductMasterPanel({
               </>
             )}
 
-            <div className="actions">
+            <div className="actions sv-form-actions">
               <button type="submit" className="primary">
                 {formMode === 'clone' ? 'Clone Product' : 'Save Product'}
               </button>
@@ -938,16 +935,21 @@ export function ProductMasterPanel({
               </button>
             </div>
           </form>
-        </section>
+        </RecordFormLayout>
       )}
 
-      <div className="setup-split">
+      {formMode === 'none' && !showDetail && (
+      <div>
         <section className="panel">
           <RecordList
             records={listRecords}
+            columns={[{ key: 'category', label: 'Category' }, { key: 'brand', label: 'Brand' }, { key: 'price', label: 'Selling Price' }]}
+            paginate={false}
+            showSelection={false}
             loading={loading}
             onOpen={(rec) => {
               setSelectedId(rec.id);
+              setShowDetail(true);
               setFormMode('none');
               onDirtyChange?.(false);
             }}
@@ -972,9 +974,14 @@ export function ProductMasterPanel({
             </button>
           </div>
         </section>
-
+      </div>
+      )}
+      {formMode === 'none' && showDetail && (
         <div>
-          {selectedDetail ? (
+          <button type="button" className="sv-product-back" onClick={() => setShowDetail(false)}>
+            ← Back to Products
+          </button>
+          {selectedDetail && selectedDetail.id === selectedId ? (
             <RecordDetail
               title={`${selectedDetail.product_code} — ${selectedDetail.name}`}
               highlights={[
@@ -1199,11 +1206,11 @@ export function ProductMasterPanel({
             />
           ) : (
             <section className="panel">
-              <p className="rdms-muted">Select or create a product to view pricing, UOMs, barcodes, and extensions.</p>
+              <p className="rdms-muted" role="status">Product details are loading or unavailable for your current access.</p>
             </section>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -460,8 +460,8 @@ export function DashboardBuilderPanel({
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <div className="actions" style={{ flexWrap: 'wrap' }}>
+        <div className="sv-dashboard-toolbar">
+          <div className="actions sv-dashboard-filters">
             <select
               aria-label="Select dashboard"
               value={selectedDashId}
@@ -491,7 +491,7 @@ export function DashboardBuilderPanel({
               ))}
             </select>
           </div>
-          <div className="actions" style={{ flexWrap: 'wrap' }}>
+          <div className="actions sv-dashboard-actions">
             {selectedDash && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                 <input

@@ -13,7 +13,6 @@ import { RdmsWorkspace } from './RdmsWorkspace.js';
 import { ClientPortalV2Preview } from './ClientPortalV2Preview.js';
 import '@sv/ui/styles.css';
 import './client-workspace.css';
-import '../../../packages/ui/src/styles.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,

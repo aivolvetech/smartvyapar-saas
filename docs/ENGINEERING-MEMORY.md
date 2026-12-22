@@ -1,5 +1,9 @@
 # Engineering Memory
 
+## Distributor Global UI V2 (feature branch checkpoint)
+
+Implemented on the isolated UI feature branch: client-scoped presentation tokens, reusable workspace header/metrics/form layout and refreshed shared record views, scoped workspace overview and compact dashboard toolbar, and Product Master list/detail/form navigation. No backend/migration/auth changes; all business values continue to come from existing authorized APIs. Planned: full financial dashboard and rollout to other modules, plus browser and live DB acceptance before merge. See [Distributor Global UI V2](DISTRIBUTOR-GLOBAL-UI-V2.md).
+
 ## P0 invitation frontend verification (PR #16 follow-up)
 
 Frontend branch `fix/ui-invitation-first-login` is based on invitation PR #16 at `36af0c7`. It fixes invitation recovery across reload/sign-in/TOTP, existing-account MFA and tenant routing, preview retry errors, and the active User Management resend/delivery controls. The invitation-link page no longer asks for Display Name; it reuses the invitation recipient details. Real Chromium tests use disposable PostgreSQL 18, normal role grants, Better Auth + TOTP and a controlled SMTP sink. See [P0-INVITATION-FRONTEND-QA.md](P0-INVITATION-FRONTEND-QA.md) and its sanitized evidence for actual verification. No backend, migration, production or staging configuration is changed. Local Prisma engine downloads and hosted staging connectivity remain blocked by proxy 403; external inbox delivery is not certified.
