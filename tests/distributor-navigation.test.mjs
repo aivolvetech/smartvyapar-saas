@@ -20,6 +20,7 @@ const { StockTransfersPanel } = await import('../apps/client-web/src/inventory/S
 const { PurchaseWorkspace } = await import('../apps/client-web/src/purchase/PurchaseWorkspace.tsx');
 const { SalesWorkspace } = await import('../apps/client-web/src/sales/SalesWorkspace.tsx');
 const { QuickBusinessSetup } = await import('../apps/client-web/src/setup/QuickBusinessSetup.tsx');
+const { SetupWorkspace, SETUP_ITEMS, SETUP_GROUPS, readSetupStats, quickAccessIds, searchSetupSettings } = await import('../apps/client-web/src/setup/SetupWorkspace.tsx');
 cssHook.deregister();
 
 const noop = () => {};
@@ -232,4 +233,57 @@ test('quick setup displays a simple review with existing resources and only miss
   const blocked = renderModule(QuickBusinessSetup, { data: { orgs: [], branches: [], warehouses: [], years: [] }, loading: false, error: 'Access unavailable', onRefresh: noop });
   assert.match(blocked, /Access unavailable/);
   assert.doesNotMatch(blocked, /Create missing essentials/);
+});
+
+test('compact setup preserves every existing tool and groups six basic destinations and five advanced categories', () => {
+  assert.equal(SETUP_GROUPS.basic.length, 6);
+  assert.equal(SETUP_GROUPS.advanced.length, 5);
+  const reachable = new Set(Object.values(SETUP_GROUPS).flat().flatMap(g => g.targets.map(t => t.id)));
+  assert.deepEqual([...reachable].sort(), SETUP_ITEMS.filter(i => i.id !== 'home').map(i => i.id).sort());
+  assert.equal(SETUP_GROUPS.basic.find(g => g.id === 'preferences').targets[0].companySection, 'formats');
+  assert.equal(SETUP_GROUPS.advanced.find(g => g.id === 'system').targets[0].companySection, 'structure');
+});
+
+test('compact setup searches advanced settings from basic mode, and finds data import by category name', () => {
+  assert.ok(searchSetupSettings('flow builder').some(i => i.id === 'workflows'));
+  assert.ok(searchSetupSettings('data import').some(i => i.id === 'onboarding'));
+  assert.ok(searchSetupSettings('financial years').some(i => i.id === 'company'));
+  assert.equal(searchSetupSettings('no-such-setup-thing').length, 0);
+});
+
+test('compact settings preference and quick access are safe, deduplicated, and backward compatible', () => {
+  assert.deepEqual(readSetupStats('invalid'), { recent: [], counts: {}, collapsed: false });
+  const stats = readSetupStats(JSON.stringify({ recent: ['users','users','bad','home','security'], counts: { users: 3, roles: 7, profiles: -1, branding: 2, 'bad': 10 }, collapsed: true }));
+  assert.equal(stats.collapsed, true);
+  assert.deepEqual(stats.recent, ['users', 'security']);
+  assert.deepEqual(quickAccessIds(stats), ['users', 'security', 'roles', 'branding']);
+  assert.equal(readSetupStats(JSON.stringify({ recent: ['company'], counts: { company: 4 } })).collapsed, false);
+});
+
+test('compact setup home renders only six cards, keeps global search and exposes a sidebar minimize action', () => {
+  const html = renderModule(SetupWorkspace, { onOpenRoute: noop });
+  assert.equal((html.match(/class="sv-setup-group-card /g) ?? []).length, 6);
+  assert.match(html, /Business Settings/);
+  assert.match(html, /Basic Settings/);
+  assert.match(html, /Advanced Settings/);
+  assert.match(html, /aria-label="Quick Find setup settings"/);
+  assert.match(html, /aria-label="Minimize settings sidebar"/);
+  assert.doesNotMatch(html, /Recently Visited Settings|Frequently Used Settings|Workflows &amp; Flow Builder/);
+});
+
+test('saved minimized setup renders icon navigation and still exposes all basic destinations and global search', () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => JSON.stringify({ collapsed: true, recent: ['users'], counts: { users: 2 } }) } });
+  try {
+    const html = renderModule(SetupWorkspace, { onOpenRoute: noop });
+    assert.match(html, /setup-rail-minimized/);
+    assert.match(html, /aria-label="Expand settings sidebar"/);
+    assert.match(html, /aria-label="Company Setup"/);
+    assert.match(html, /aria-label="Quick Find setup settings"/);
+    assert.match(html, /Quick Access/);
+    assert.doesNotMatch(html, /<span>Company Setup<\/span>/);
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
+  }
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { TenantBrandingDto, TenantUserDto, WorkspacePreferenceDto } from '@sv/shared-types';
 import { ApprovalProcessPanel } from '../automation/ApprovalProcessPanel.js';
@@ -8,7 +8,8 @@ import { PageLayoutBuilderPanel } from '../customization/PageLayoutBuilderPanel.
 import { RecordTypesRulesPanel } from '../customization/RecordTypesRulesPanel.js';
 import { SubscriptionConsole } from '../SubscriptionConsole.js';
 import type { SetupScope } from './businessSetup.js';
-import { CompanyOrgSettingsPanel } from './CompanyOrgSettingsPanel.js';
+import { CompanyOrgSettingsPanel, type CompanySettingsSection } from './CompanyOrgSettingsPanel.js';
+import './compact-setup.css';
 import { EffectiveAccessPanel } from './EffectiveAccessPanel.js';
 import { PermissionSetsPanel } from './PermissionSetsPanel.js';
 import { ProfilesPanel } from './ProfilesPanel.js';
@@ -55,7 +56,7 @@ interface SetupCatalogItem {
   keywords: string;
 }
 
-const SETUP_ITEMS: SetupCatalogItem[] = [
+export const SETUP_ITEMS: SetupCatalogItem[] = [
   {
     id: 'home',
     category: 'Overview',
@@ -177,12 +178,92 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
   }
 ];
 
+type SetupMode = 'basic' | 'advanced';
+type SetupTarget = { id: SetupSectionId; companySection?: CompanySettingsSection };
+type SetupGroup = { id: string; title: string; summary: string; icon: string; targets: SetupTarget[] };
+const target = (id: SetupSectionId, companySection?: CompanySettingsSection): SetupTarget => ({ id, companySection });
+
+export const SETUP_GROUPS: Record<SetupMode, SetupGroup[]> = {
+  basic: [
+    { id: 'company', title: 'Company Setup', summary: 'Company, GST, branches and godowns', icon: 'building', targets: [target('company', 'quick')] },
+    { id: 'access', title: 'Users & Access', summary: 'Users, roles and permissions', icon: 'users', targets: [target('users'), target('roles'), target('profiles'), target('permission-sets')] },
+    { id: 'preferences', title: 'Business Preferences', summary: 'Financial year, formats and document numbering', icon: 'calendar', targets: [target('company', 'formats')] },
+    { id: 'imports', title: 'Data Import', summary: 'Master data, opening stock and go-live readiness', icon: 'upload', targets: [target('onboarding')] },
+    { id: 'security', title: 'Security & License', summary: 'Subscription, security and sessions', icon: 'shield', targets: [target('subscription'), target('security')] },
+    { id: 'appearance', title: 'Appearance', summary: 'Logo, theme and workspace preferences', icon: 'palette', targets: [target('branding')] }
+  ],
+  advanced: [
+    { id: 'access-config', title: 'Access Configuration', summary: 'Roles, profiles and effective access', icon: 'users', targets: [target('users'), target('roles'), target('profiles'), target('permission-sets'), target('effective-access')] },
+    { id: 'customization', title: 'Customization', summary: 'Objects, layouts and record types', icon: 'layout', targets: [target('object-manager'), target('page-layouts'), target('record-types-rules')] },
+    { id: 'automation', title: 'Automation', summary: 'Workflows and approval processes', icon: 'automation', targets: [target('workflows'), target('approvals')] },
+    { id: 'applications', title: 'Application Management', summary: 'Applications and workspace configuration', icon: 'layout', targets: [target('app-manager'), target('branding')] },
+    { id: 'system', title: 'System Administration', summary: 'Organization structure, audit and licensing', icon: 'shield', targets: [target('company', 'structure'), target('security'), target('subscription')] }
+  ]
+};
+
+const ICON_PATHS: Record<string, string> = {
+  home: 'M3 10l9-7 9 7v10H3z M9 20v-7h6v7',
+  building: 'M4 21V4h12v17 M16 9h4v12 M2 21h20 M8 8h4 M8 12h4 M8 16h4',
+  users: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2',
+  calendar: 'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M8 14h3 M14 14h2 M8 17h3',
+  upload: 'M12 16V3 M7 8l5-5 5 5 M4 15v6h16v-6',
+  shield: 'M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 12l3 3 5-6',
+  palette: 'M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h5a3 3 0 0 0 3-3c0-4-4-7-9-7z M7 8h.01 M12 6h.01 M5 13h.01',
+  layout: 'M3 3h18v18H3z M3 9h18 M10 9v12',
+  automation: 'M4 3h6v6H4z M14 15h6v6h-6z M14 3h6v6h-6z M7 9v9h7 M10 6h4 M17 9v6',
+  collapse: 'M3 4h18v16H3z M9 4v16 M16 9l-3 3 3 3',
+  expand: 'M3 4h18v16H3z M9 4v16 M13 9l3 3-3 3',
+  search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6'
+};
+function SetupIcon({ name }: { name: string }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON_PATHS[name] ?? ICON_PATHS.layout} /></svg>;
+}
+
 interface SetupStats {
   recent: SetupSectionId[];
   counts: Partial<Record<SetupSectionId, number>>;
+  collapsed: boolean;
+}
+const knownSections = new Set(SETUP_ITEMS.filter(i => i.id !== 'home').map(i => i.id));
+export function readSetupStats(raw: string | null): SetupStats {
+  const empty: SetupStats = { recent: [], counts: {}, collapsed: false };
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object') return empty;
+    const recent = Array.isArray(parsed.recent)
+      ? [...new Set<SetupSectionId>(parsed.recent.filter((id: SetupSectionId) => knownSections.has(id)))].slice(0,5)
+      : [];
+    const counts: SetupStats['counts'] = {};
+    for (const id of knownSections) {
+      const count = parsed.counts?.[id];
+      if (Number.isSafeInteger(count) && count > 0) counts[id] = count;
+    }
+    return { recent, counts, collapsed: parsed.collapsed === true };
+  } catch { return empty; }
+}
+export function quickAccessIds(stats: SetupStats): SetupSectionId[] {
+  const frequent = [...knownSections].filter(id => (stats.counts[id] ?? 0) > 0)
+    .sort((a,b) => (stats.counts[b] ?? 0) - (stats.counts[a] ?? 0));
+  return [...new Set([...stats.recent, ...frequent])].slice(0,5);
+}
+export function searchSetupSettings(text: string) {
+  const q = text.trim().toLowerCase();
+  return SETUP_ITEMS.filter(item => item.id !== 'home' && (!q ||
+    `${item.title} ${item.summary} ${item.keywords}`.toLowerCase().includes(q) ||
+    Object.values(SETUP_GROUPS).flat().some(group =>
+      group.targets.some(t => t.id === item.id) && `${group.title} ${group.summary}`.toLowerCase().includes(q))
+  ));
+}
+function modeForSection(id: SetupSectionId): SetupMode {
+  return id === 'home' || SETUP_GROUPS.basic.some(group => group.targets.some(t => t.id === id)) ? 'basic' : 'advanced';
+}
+function titleForTarget(t: SetupTarget) {
+  if (t.id === 'company' && t.companySection === 'formats') return 'Timezone, Currency & Formats';
+  if (t.id === 'company' && t.companySection === 'structure') return 'Advanced Organization Structure';
+  return SETUP_ITEMS.find(item => item.id === t.id)?.title ?? t.id;
 }
 
-export function SetupWorkspace({
+function SetupWorkspaceView({
   tenantId,
   api,
   initialSection,
@@ -208,20 +289,30 @@ export function SetupWorkspace({
   const storageKey = `sv_setup_nav_${tenantId}`;
   const [activeSection, setActiveSection] = useState<SetupSectionId>(initialSection ?? 'home');
   const [quickFind, setQuickFind] = useState('');
+  const [mode, setMode] = useState<SetupMode>(() => modeForSection(initialSection ?? 'home'));
+  const lastInitialSection = useRef(initialSection);
+  const [groupId, setGroupId] = useState('');
+  const [companyStart, setCompanyStart] = useState<CompanySettingsSection>('quick');
+  const [companyVisit, setCompanyVisit] = useState(0);
   const [inspectUserId, setInspectUserId] = useState<string | undefined>(undefined);
   const [subUsers, setSubUsers] = useState<TenantUserDto[]>([]);
   const [stats, setStats] = useState<SetupStats>(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      return raw ? (JSON.parse(raw) as SetupStats) : { recent: ['users', 'profiles', 'security'], counts: {} };
-    } catch {
-      return { recent: ['users', 'profiles', 'security'], counts: {} };
-    }
+    try { return readSetupStats(localStorage.getItem(storageKey)); }
+    catch { return readSetupStats(null); }
   });
 
   useEffect(() => {
+    if (lastInitialSection.current === initialSection) return;
+    lastInitialSection.current = initialSection;
     if (initialSection) {
       setActiveSection(initialSection);
+      setQuickFind('');
+      setGroupId('');
+      if (initialSection === 'company') {
+        setCompanyStart('quick');
+        setCompanyVisit(v => v + 1);
+      }
+      if (initialSection !== 'home') setMode(modeForSection(initialSection));
     }
   }, [initialSection]);
 
@@ -241,134 +332,118 @@ export function SetupWorkspace({
       .catch(() => setSubUsers([]));
   }, [activeSection, api, tenantId]);
 
-  function openSection(id: SetupSectionId, userIdForInspect?: string) {
+  function openSection(id: SetupSectionId, userIdForInspect?: string, companySection: CompanySettingsSection = 'quick') {
     setActiveSection(id);
-    if (userIdForInspect) setInspectUserId(userIdForInspect);
+    setQuickFind('');
+    if (id === 'home') setGroupId('');
+    else {
+      const nextMode = SETUP_GROUPS[mode].some(g => g.targets.some(t => t.id === id)) ? mode : modeForSection(id);
+      if (nextMode !== mode) setMode(nextMode);
+      setGroupId(prev => SETUP_GROUPS[nextMode].some(g => g.id === prev && g.targets.some(t => t.id === id)) ? prev : '');
+    }
+    if (id === 'effective-access') setInspectUserId(userIdForInspect);
+    if (id === 'company') {
+      setCompanyStart(companySection);
+      setCompanyVisit(v => v + 1);
+    }
     if (id !== 'home') {
-      setStats((prev) => ({
-        recent: [id, ...prev.recent.filter((x) => x !== id)].slice(0, 5),
-        counts: { ...prev.counts, [id]: (prev.counts[id] ?? 0) + 1 }
+      setStats(prev => ({
+        ...prev,
+        recent: [id, ...prev.recent.filter(x => x !== id)].slice(0,5),
+        counts: { ...prev.counts, [id]: Math.min(Number.MAX_SAFE_INTEGER, (prev.counts[id] ?? 0) + 1) }
       }));
     }
   }
-
-  const filteredItems = useMemo(() => {
-    const q = quickFind.trim().toLowerCase();
-    if (!q) return SETUP_ITEMS;
-    return SETUP_ITEMS.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q) ||
-        item.keywords.toLowerCase().includes(q)
-    );
-  }, [quickFind]);
-
-  const frequentItems = useMemo(() => {
-    return Object.entries(stats.counts)
-      .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
-      .slice(0, 4)
-      .map(([id]) => SETUP_ITEMS.find((i) => i.id === id))
-      .filter((x): x is SetupCatalogItem => Boolean(x));
-  }, [stats.counts]);
-
-  const recentItems = useMemo(
-    () =>
-      stats.recent
-        .map((id) => SETUP_ITEMS.find((i) => i.id === id))
-        .filter((x): x is SetupCatalogItem => Boolean(x)),
-    [stats.recent]
-  );
-
-  const categories = Array.from(new Set(filteredItems.map((i) => i.category)));
-  const activeMeta = SETUP_ITEMS.find((i) => i.id === activeSection) ?? SETUP_ITEMS[0]!;
+  function openTarget(t: SetupTarget) {
+    openSection(t.id, undefined, t.companySection);
+  }
+  function changeMode(next: SetupMode) {
+    setMode(next);
+    openSection('home');
+  }
+  function openGroup(group: SetupGroup) {
+    setGroupId(group.id);
+    if (group.targets.length === 1) openTarget(group.targets[0]!);
+    else {
+      setActiveSection('home');
+      setQuickFind('');
+    }
+  }
+  function selectSearchResult(id: SetupSectionId) {
+    setGroupId('');
+    openSection(id);
+  }
+  const filteredItems = useMemo(() => searchSetupSettings(quickFind), [quickFind]);
+  const quickIds = useMemo(() => quickAccessIds(stats), [stats]);
+  const groups = SETUP_GROUPS[mode];
+  const selectedGroup = groups.find(g => g.id === groupId);
+  const activeMeta = SETUP_ITEMS.find(i => i.id === activeSection) ?? SETUP_ITEMS[0]!;
+  const activeGroupId = selectedGroup?.id ?? groups.find(g => g.targets.some(t =>
+    t.id === activeSection && (activeSection !== 'company' || t.companySection === companyStart)
+  ))?.id;
+  const searching = quickFind.trim().length > 0;
 
   return (
-    <div className="setup-shell">
-      <nav className="setup-rail" aria-label="Setup navigation">
-        <label style={{ margin: 0 }}>
-          Quick Find
-          <input
-            type="search"
-            value={quickFind}
-            onChange={(e) => setQuickFind(e.target.value)}
-            placeholder="Find setup tool…"
-            aria-label="Quick Find setup settings"
-          />
-        </label>
-
-        {categories.map((cat) => (
-          <div key={cat}>
-            <div className="setup-cat">{cat}</div>
-            {filteredItems
-              .filter((i) => i.category === cat)
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`setup-nav-item ${activeSection === item.id ? 'active' : ''}`}
-                  onClick={() => openSection(item.id)}
-                >
-                  {item.title}
-                </button>
-              ))}
-          </div>
-        ))}
-      </nav>
-
-      <div style={{ display: 'grid', gap: 16 }}>
-        <div className="panel" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-          <div>
-            <h2 style={{ margin: 0 }}>{activeMeta.title}</h2>
-            <p className="rdms-muted" style={{ margin: '4px 0 0' }}>
-              {activeMeta.summary}
-            </p>
-          </div>
-          {activeSection !== 'home' && (
-            <button type="button" onClick={() => openSection('home')}>
-              ← Setup Home
+    <div className={`setup-shell sv-compact-setup ${stats.collapsed ? 'setup-rail-minimized' : ''}`}>
+      <nav className="setup-rail sv-setup-nav" aria-label="Setup navigation">
+        <div className="sv-setup-nav-heading">
+          {!stats.collapsed && <strong>Settings</strong>}
+          <button className="sv-setup-collapse" type="button" aria-label={stats.collapsed ? 'Expand settings sidebar' : 'Minimize settings sidebar'} title={stats.collapsed ? 'Expand settings sidebar' : 'Minimize settings sidebar'} aria-expanded={!stats.collapsed} onClick={() => setStats(prev => ({ ...prev, collapsed: !prev.collapsed }))}><SetupIcon name={stats.collapsed ? 'expand' : 'collapse'} /></button>
+        </div>
+        <div className="sv-setup-nav-links">
+          <button type="button" className={`setup-nav-item sv-setup-group-link ${activeSection === 'home' && !selectedGroup ? 'active' : ''}`} onClick={() => openSection('home')} aria-label="Setup Home" title="Setup Home"><SetupIcon name="home"/>{!stats.collapsed && <span>Setup Home</span>}</button>
+          {groups.map(group => (
+            <button key={group.id} type="button" className={`setup-nav-item sv-setup-group-link ${group.id === activeGroupId ? 'active' : ''}`} aria-label={group.title} title={group.title} onClick={() => openGroup(group)}>
+              <SetupIcon name={group.icon}/>{!stats.collapsed && <span>{group.title}</span>}
             </button>
-          )}
+          ))}
+        </div>
+      </nav>
+      <div className="sv-setup-content">
+        <div className="panel sv-setup-top">
+          <div className="sv-setup-top-heading">
+            <div>
+              <h2>{searching ? 'Search settings' : activeSection !== 'home' ? activeMeta.title : selectedGroup?.title ?? 'Business Settings'}</h2>
+              {activeSection !== 'home' && <p className="rdms-muted">{activeMeta.summary}</p>}
+            </div>
+            { (activeSection !== 'home' || selectedGroup) && <button type="button" onClick={() => openSection('home')}>← Setup Home</button> }
+          </div>
+          <div className="sv-setup-controls">
+            <div className="sv-setup-modes" aria-label="Settings mode">
+              <button type="button" aria-pressed={mode === 'basic'} className={mode === 'basic' ? 'selected' : ''} onClick={() => changeMode('basic')}>Basic Settings</button>
+              <button type="button" aria-pressed={mode === 'advanced'} className={mode === 'advanced' ? 'selected' : ''} onClick={() => changeMode('advanced')}>Advanced Settings</button>
+            </div>
+            <label className="sv-setup-search">
+              <SetupIcon name="search"/>
+              <input type="search" value={quickFind} aria-label="Quick Find setup settings" placeholder="Find a setting…" onChange={e => { setQuickFind(e.target.value); setActiveSection('home'); setGroupId(''); }}/>
+            </label>
+          </div>
         </div>
 
         {activeSection === 'home' && (
-          <div style={{ display: 'grid', gap: 16 }}>
-            <div className="rdms-grid-2">
-              <div className="panel">
-                <h3 style={{ marginTop: 0 }}>Recently Visited Settings</h3>
-                <div className="actions">
-                  {recentItems.map((item) => (
-                    <button key={item.id} type="button" onClick={() => openSection(item.id)}>
-                      {item.title}
+          <div className="sv-setup-home">
+            {searching ? (
+              <div className="panel sv-setup-results">
+                {filteredItems.length === 0 ? <p role="status">No settings match your search.</p> : filteredItems.map(item => (
+                  <button key={item.id} type="button" className="sv-setup-result" onClick={() => selectSearchResult(item.id)}><span><strong>{item.title}</strong><small>{item.summary}</small></span><span aria-hidden="true">›</span></button>
+                ))}
+              </div>
+            ) : selectedGroup ? (
+              <div className="panel sv-setup-results">
+                {selectedGroup.targets.map(t => <button type="button" key={t.id + (t.companySection ?? '')} className="sv-setup-result" onClick={() => openTarget(t)}><span><strong>{titleForTarget(t)}</strong><small>{SETUP_ITEMS.find(i => i.id === t.id)?.summary}</small></span><span aria-hidden="true">›</span></button>)}
+              </div>
+            ) : (
+              <>
+                {quickIds.length > 0 && <div className="panel sv-setup-quick"><strong>Quick Access</strong><div className="actions">{quickIds.map(id => <button type="button" key={id} onClick={() => selectSearchResult(id)}>{SETUP_ITEMS.find(i => i.id === id)?.title}</button>)}</div></div>}
+                <div className="sv-setup-group-grid">
+                  {groups.map(group => (
+                    <button key={group.id} type="button" className={`sv-setup-group-card sv-setup-tone-${group.icon}`} onClick={() => openGroup(group)}>
+                      <span className="sv-setup-card-icon"><SetupIcon name={group.icon}/></span><span className="sv-setup-card-copy"><strong>{group.title}</strong><small>{group.summary}</small></span><span className="sv-setup-card-arrow" aria-hidden="true">›</span>
                     </button>
                   ))}
                 </div>
-              </div>
-              <div className="panel">
-                <h3 style={{ marginTop: 0 }}>Frequently Used Settings</h3>
-                {frequentItems.length === 0 ? (
-                  <p className="rdms-muted">Open setup tools to populate your frequently used shortcuts.</p>
-                ) : (
-                  <div className="actions">
-                    {frequentItems.map((item) => (
-                      <button key={item.id} type="button" onClick={() => openSection(item.id)}>
-                        {item.title} ({stats.counts[item.id] ?? 0})
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="setup-cards">
-              {filteredItems
-                .filter((i) => i.id !== 'home')
-                .map((item) => (
-                  <button key={item.id} type="button" className="setup-tile" onClick={() => openSection(item.id)}>
-                    <strong>{item.title}</strong>
-                    <small>{item.summary}</small>
-                  </button>
-                ))}
-            </div>
+              </>
+            )}
           </div>
         )}
 
@@ -408,7 +483,7 @@ export function SetupWorkspace({
           />
         )}
         {activeSection === 'company' && (
-          <CompanyOrgSettingsPanel tenantId={tenantId} api={api} onMessage={onMessage} onStructureUpdated={onStructureUpdated} onReadiness={() => openSection('onboarding')} />
+          <CompanyOrgSettingsPanel key={companyVisit} initialSection={companyStart} tenantId={tenantId} api={api} onMessage={onMessage} onStructureUpdated={onStructureUpdated} onReadiness={() => openSection('onboarding')} />
         )}
         {activeSection === 'security' && (
           <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} />
@@ -456,4 +531,10 @@ export function SetupWorkspace({
       </div>
     </div>
   );
+}
+
+
+// Remount tenant-local preference state when switching distributors.
+export function SetupWorkspace(props: Parameters<typeof SetupWorkspaceView>[0]) {
+  return <SetupWorkspaceView key={props.tenantId} {...props} />;
 }

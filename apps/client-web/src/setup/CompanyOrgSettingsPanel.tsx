@@ -12,21 +12,24 @@ import type {
 } from '@sv/shared-types';
 
 type ApiClient = ReturnType<typeof createApiClient>;
+export type CompanySettingsSection = 'quick' | 'company' | 'formats' | 'structure' | 'numbering';
 
 export function CompanyOrgSettingsPanel({
   tenantId,
+  initialSection = 'quick',
   api,
   onMessage,
   onStructureUpdated,
   onReadiness
 }: {
   tenantId: string;
+  initialSection?: CompanySettingsSection;
   api: ApiClient;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
   onStructureUpdated?: (scope?: SetupScope) => Promise<boolean>;
   onReadiness?: () => void;
 }) {
-  const [section, setSection] = useState<'quick' | 'company' | 'formats' | 'structure' | 'numbering'>('quick');
+  const [section, setSection] = useState<CompanySettingsSection>(initialSection);
   const [company, setCompany] = useState<CompanyProfileDto | null>(null);
   const [sys, setSys] = useState<SystemSettingsDto | null>(null);
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
