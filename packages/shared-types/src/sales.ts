@@ -9,6 +9,7 @@ export interface SalesDocumentSummary {
   total: string | null;
   version: number;
   customer_id: string | null;
+  customer_name?: string | null;
 }
 export interface SalesDocumentDetail extends SalesDocumentSummary {
   draft_input: Record<string, unknown> | null;

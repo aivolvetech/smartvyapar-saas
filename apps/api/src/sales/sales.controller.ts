@@ -113,16 +113,17 @@ export class SalesController {
       await this.docs.common.assertScope(c, x, warehouseId);
       const items = [];
       for (const kind of kinds.options) {
+        let metadata;
         try {
-          await this.docs.metadata(c, x, kind, 'read');
+          metadata = await this.docs.metadata(c, x, kind, 'read');
         } catch (e) {
           if (e instanceof ForbiddenException) continue;
           throw e;
         }
         const rows = (
-          await c.query<{ status: string; count: number }>(
-            'SELECT status,count(*)::int count FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind=$3 GROUP BY status ORDER BY status',
-            [x.tenantId, warehouseId, kind]
+          await c.query<{ status: string; count: number; total: string | null }>(
+            'SELECT status,count(*)::int count,CASE WHEN $4 THEN sum(total)::text ELSE NULL END total FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind=$3 GROUP BY status ORDER BY status',
+            [x.tenantId, warehouseId, kind, this.docs.adapter.isCoreFieldReadable(x, metadata.flsMap, 'total')]
           )
         ).rows;
         items.push({ kind, states: rows });
@@ -177,16 +178,20 @@ export class SalesController {
     if (d.kind !== kind) throw new BadRequestException('Sales document kind mismatch');
     return d;
   }
-  @Post('quote') quote(@Req() r: Request, @Param('tenantId') t: string, @Body() raw: unknown) {
+  @Post('quote') quote(@Req() r: Request, @Param('tenantId') t: string, @Body() raw: unknown, @Query('kind') rawKind?: string) {
     const input = validateInput(saleInput, raw);
-    return this.run(r, t, 'INVOICE', 'sales.read', false, false, async (c, x) => {
-      const baseline = await this.docs.prepare(c, x, input, 'INVOICE');
+    const kind = validateInput(z.enum(['ORDER', 'QUOTATION', 'INVOICE']), rawKind ?? 'INVOICE');
+    return this.run(r, t, kind, 'sales.read', false, false, async (c, x) => {
+      const m = await this.docs.metadata(c, x, kind, 'read');
+      if (!['unit_price', 'unit_discount', 'tax_snapshot', 'total'].every(f => this.docs.adapter.isCoreFieldReadable(x, m.flsMap, f))) throw new ForbiddenException('Financial field access denied');
+      const baseline = await this.docs.prepare(c, x, input, kind);
+      if (kind === 'QUOTATION' || !input.customerId || input.source === 'INTEGRATION') return { total: baseline.total, currency: baseline.currency, lines: baseline.lines };
       const promotion = await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, false);
       if (!promotion.applied.length) {
         return { total: baseline.total, currency: baseline.currency, lines: baseline.lines };
       }
       const adjusted = { ...input, lines: promotion.lines };
-      const p = await this.docs.prepare(c, x, adjusted, 'INVOICE', promotion.approvedIndexes);
+      const p = await this.docs.prepare(c, x, adjusted, kind, promotion.approvedIndexes);
       return {
         total: p.total,
         currency: p.currency,

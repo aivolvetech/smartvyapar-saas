@@ -130,3 +130,30 @@ test('quick create goes straight to existing master forms, and import button is 
   assert.doesNotMatch(renderModule(ProductMasterPanel), /Import CSV/);
   assert.match(render(['product_catalog']), /aria-keyshortcuts="Alt\+Q"/);
 });
+
+test('desktop-compatible quick order CSV keeps leading zeros and rejects malformed or over-limit data', async () => {
+  const { parseQuickOrderCsv } = await import('../apps/client-web/src/sales/salesCsv.ts');
+  assert.deepEqual(parseQuickOrderCsv('\uFEFFItemCode,Qty\r\n00123,2.5\r\n"SKU,4",1'), [
+    { rowNumber: 2, productCode: '00123', quantity: '2.5', error: undefined },
+    { rowNumber: 3, productCode: 'SKU,4', quantity: '1', error: undefined }
+  ]);
+  assert.ok(parseQuickOrderCsv('ProductCode,Quantity\nABC,0\nABC,-1\nABC,0.1234567').every(r=>r.error));
+  assert.throws(()=>parseQuickOrderCsv('ProductCode,Rate\nA,1'),/columns/);
+  assert.throws(()=>parseQuickOrderCsv('ProductCode,Quantity\n'+Array.from({length:101},(_,i)=>'P'+i+',1').join('\n')), /100 lines/);
+  assert.ok(parseQuickOrderCsv('ProductCode,Quantity\n"A,1')[0].error);
+});
+
+test('sales dashboard explains missing warehouse and held/session screens do not open checkout automatically', () => {
+  const wh = {id:'w1', name:'Main Warehouse', organization_id:'o1', branch_id:'b1', active:true};
+  assert.match(renderModule(SalesWorkspace,{dashboard:true}),/No authorized warehouse selected/);
+  const order = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER',initialCreate:true});
+  assert.match(order,/Import order items/);
+  assert.match(order,/Search customers/);
+  assert.match(order,/Add Line/);
+  const held = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'INVOICE',pos:true,held:true});
+  assert.match(held,/Held Carts/);
+  assert.doesNotMatch(held,/Confirm checkout/);
+  const sessions = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'INVOICE',pos:true,sessionOnly:true});
+  assert.match(sessions,/POS Sessions/);
+  assert.doesNotMatch(sessions,/Confirm checkout|Search number/);
+});

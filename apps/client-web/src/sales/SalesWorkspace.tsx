@@ -28,6 +28,11 @@ export function SalesWorkspace({
   initialDocumentId,
   initialCreate = false,
   onDirtyChange,
+  onSetupWarehouse,
+  canCreateOrder = true,
+  canCreateInvoice = true,
+  allowedKinds = Object.keys(labels) as SalesDocumentKind[],
+  sessionOnly = false,
   pos = false,
   dashboard = false,
   held = false,
@@ -40,6 +45,11 @@ export function SalesWorkspace({
   initialDocumentId?: string;
   initialCreate?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  onSetupWarehouse?: () => void;
+  canCreateOrder?: boolean;
+  canCreateInvoice?: boolean;
+  allowedKinds?: SalesDocumentKind[];
+  sessionOnly?: boolean;
   pos?: boolean;
   dashboard?: boolean;
   held?: boolean;
@@ -51,12 +61,17 @@ export function SalesWorkspace({
     [status, setStatus] = useState(held ? 'DRAFT' : ''),
     [offset, setOffset] = useState(0),
     [sort, setSort] = useState('DATE_DESC');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [listLoading, setListLoading] = useState(false);
   const [rows, setRows] = useState<SalesDocumentSummary[]>([]),
     [hasMore, setMore] = useState(false),
     [doc, setDoc] = useState<SalesDocumentDetail | null>(null),
     [selection, setSelection] = useState(initialDocumentId ?? ''),
     [refresh, setRefresh] = useState(0),
-    [entry, setEntry] = useState(pos || initialCreate),
+    [entry, setEntry] = useState(
+      (pos && !held && !sessionOnly && canCreateInvoice) || initialCreate
+    ),
     [editing, setEditing] = useState<SalesDocumentDetail | undefined>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -64,7 +79,10 @@ export function SalesWorkspace({
     [printSession, setPrintSession] = useState(false);
   const [picks, setPicks] = useState<Record<string, SalesPick>>({});
   const [metrics, setMetrics] = useState<
-      Array<{ kind: SalesDocumentKind; states: Array<{ status: string; count: number }> }>
+      Array<{
+        kind: SalesDocumentKind;
+        states: Array<{ status: string; count: number; total?: string | null }>;
+      }>
     >([]),
     [summary, setSummary] = useState<PosSession | null>(null),
     [exposure, setExposure] = useState('');
@@ -85,8 +103,23 @@ export function SalesWorkspace({
     >([]);
   const dirtyRef = useRef(onDirtyChange);
   dirtyRef.current = onDirtyChange;
-  useEffect(() => { dirtyRef.current?.(entry); }, [entry]);
+  useEffect(() => {
+    dirtyRef.current?.(entry);
+  }, [entry]);
   const warehouse = warehouses.find((w) => w.id === warehouseId);
+  const scopeId = warehouse?.id ?? '';
+  useEffect(() => {
+    if (!warehouses.some((w) => w.id === warehouseId)) {
+      setWarehouse(warehouses[0]?.id ?? '');
+      setSelection('');
+      setDoc(null);
+      setRows([]);
+      setMetrics([]);
+      setOffset(0);
+      setEntry(false);
+      setEditing(undefined);
+    }
+  }, [warehouses, warehouseId]);
   const fail = useCallback(
     (s: string) => {
       setError(s);
@@ -95,7 +128,15 @@ export function SalesWorkspace({
     [onMessage]
   );
   useEffect(() => {
-    if (!warehouseId) return;
+    if (sessionOnly || !scopeId || (fromDate && toDate && fromDate > toDate)) {
+      setRows([]);
+      setMore(false);
+      setListLoading(false);
+      return;
+    }
+    setListLoading(true);
+    setRows([]);
+    setMore(false);
     let live = true;
     const timer = setTimeout(() => {
       void api
@@ -103,10 +144,13 @@ export function SalesWorkspace({
           kind,
           warehouseId,
           search,
-          status: status || undefined,
+          status: held ? 'DRAFT' : status || undefined,
+          source: held ? 'POS' : undefined,
           offset,
           limit: 20,
-          sort
+          sort,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined
         })
         .then((r) => {
           if (live) {
@@ -114,13 +158,34 @@ export function SalesWorkspace({
             setMore(r.hasMore);
           }
         })
-        .catch((e: Error) => fail(e.message));
+        .catch((e: Error) => {
+          if (live) fail(e.message);
+        })
+        .finally(() => {
+          if (live) setListLoading(false);
+        });
     }, 180);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [api, tenantId, kind, warehouseId, search, status, offset, sort, refresh, fail]);
+  }, [
+    api,
+    tenantId,
+    kind,
+    warehouseId,
+    scopeId,
+    search,
+    status,
+    offset,
+    sort,
+    fromDate,
+    toDate,
+    refresh,
+    fail,
+    held,
+    sessionOnly
+  ]);
   useEffect(() => {
     if (!selection) {
       setDoc(null);
@@ -138,18 +203,30 @@ export function SalesWorkspace({
     };
   }, [api, tenantId, selection, kind, refresh, fail]);
   useEffect(() => {
-    if (!pos || !warehouseId) return;
+    setRegisters([]);
+    setSessions([]);
+    setSession('');
+    setRegister('');
+    setSummary(null);
+    if (!pos || !scopeId) return;
+    let active = true;
     void Promise.all([
       api.listPosRegisters(tenantId, warehouseId),
       api.listPosSessions(tenantId, warehouseId)
     ])
       .then(([r, s]) => {
+        if (!active) return;
         setRegisters(r);
         setSessions(s);
         setSession(s.find((v) => v.status === 'OPEN')?.id ?? '');
       })
-      .catch((e: Error) => fail(e.message));
-  }, [api, tenantId, warehouseId, pos, refresh, fail]);
+      .catch((e: Error) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, tenantId, warehouseId, scopeId, pos, refresh, fail]);
   useEffect(() => {
     if (doc?.kind === 'CREDIT_NOTE')
       void api
@@ -159,12 +236,21 @@ export function SalesWorkspace({
     else setAllocations([]);
   }, [api, tenantId, doc, fail]);
   useEffect(() => {
-    if (dashboard && warehouseId)
-      void api
-        .salesDashboard(tenantId, warehouseId)
-        .then((r) => setMetrics(r.items))
-        .catch((e: Error) => fail(e.message));
-  }, [api, tenantId, warehouseId, dashboard, refresh, fail]);
+    setMetrics([]);
+    if (!dashboard || !scopeId) return;
+    let active = true;
+    void api
+      .salesDashboard(tenantId, scopeId)
+      .then((r) => {
+        if (active) setMetrics(r.items);
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, tenantId, scopeId, dashboard, refresh, fail]);
   useEffect(() => {
     if (doc?.customer_id)
       void api
@@ -232,24 +318,44 @@ export function SalesWorkspace({
     );
     setDeriveKind('');
   }
+  const title = entry
+    ? pos
+      ? 'POS Billing'
+      : labels[kind]
+    : dashboard
+      ? 'Sales Dashboard'
+      : sessionOnly
+        ? 'POS Sessions'
+        : held
+          ? 'Held Carts'
+          : pos
+            ? 'POS Billing'
+            : labels[kind];
+  const canCreate = kind === 'INVOICE' ? canCreateInvoice : canCreateOrder;
   return (
     <section className="sales-workspace">
       <header className="sales-heading">
         <div>
-          <h2>{dashboard ? 'Sales Dashboard' : pos ? 'POS Billing' : labels[kind]}</h2>
+          <h2>{title}</h2>
           <p>
-            Posted sales records ·{' '}
+            {dashboard ? 'Warehouse sales overview' : 'Sales documents'} ·{' '}
             {pos ? 'Cashier declarations' : 'Orders, fulfilment and customer credit'} · INR
           </p>
         </div>
         <select
           aria-label="Sales warehouse"
-          value={warehouseId}
+          value={scopeId}
+          disabled={!warehouses.length || entry || busy}
           onChange={(e) => {
             setWarehouse(e.target.value);
             setSelection('');
+            setOffset(0);
+            setDoc(null);
+            setRows([]);
+            setMetrics([]);
           }}
         >
+          {!warehouses.length && <option value="">No assigned warehouse</option>}
           {warehouses.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
@@ -257,27 +363,68 @@ export function SalesWorkspace({
           ))}
         </select>
       </header>
-      {dashboard && (
-        <div className="sales-fields">
-          {metrics.map((m) => (
-            <section className="sales-detail" key={m.kind}>
-              <h3>{labels[m.kind]}</h3>
-              {m.states.map((s) => (
-                <p key={s.status}>
-                  {s.status.replaceAll('_', ' ')}: <strong>{s.count}</strong>
-                </p>
+      {!warehouse && (
+        <section className="panel sv-empty-state sales-no-warehouse" role="status">
+          <h3>No authorized warehouse selected</h3>
+          <p>
+            Sales, stock reservations and invoices need an active branch and warehouse. Select an
+            assigned warehouse in the workspace header, or ask your administrator to configure one.
+          </p>
+          {onSetupWarehouse && (
+            <button type="button" className="primary" onClick={onSetupWarehouse}>
+              Open company & warehouse setup
+            </button>
+          )}
+        </section>
+      )}
+      {dashboard && warehouse && !entry && !selection && (
+        <section className="sales-dashboard-overview">
+          <div className="sales-actions">
+            <strong>All-time document summary · {warehouse.name}</strong>
+            <button type="button" onClick={() => setRefresh((v) => v + 1)}>
+              Refresh
+            </button>
+          </div>
+          {metrics.length ? (
+            <div className="sales-metric-grid">
+              {metrics.map((m) => (
+                <button
+                  type="button"
+                  className="sales-metric"
+                  key={m.kind}
+                  onClick={() => {
+                    setKind(m.kind);
+                    setStatus('');
+                    setOffset(0);
+                  }}
+                >
+                  <span>{labels[m.kind]}</span>
+                  <strong>{m.states.reduce((sum, s) => sum + s.count, 0)}</strong>
+                  <small>
+                    {m.states
+                      .map((s) => s.status.replaceAll('_', ' ') + ': ' + s.count)
+                      .join(' · ') || 'No records'}
+                  </small>
+                  {m.states.find((s) => s.status === 'POSTED')?.total != null && (
+                    <small>
+                      Posted document total: INR{' '}
+                      {m.states.find((s) => s.status === 'POSTED')?.total}
+                    </small>
+                  )}
+                </button>
               ))}
-              {m.states.length === 0 && <p>No records</p>}
-            </section>
-          ))}
-        </div>
+            </div>
+          ) : (
+            <p className="sv-empty-state">Sales summary unavailable or loading.</p>
+          )}
+        </section>
       )}
       {error && (
         <p role="alert" className="sales-error">
           {error}
         </p>
       )}
-      {pos && (
+      {pos && warehouse && (
         <section className="sales-session">
           <h3>Register session</h3>
           <button
@@ -413,43 +560,65 @@ export function SalesWorkspace({
           )}
         </section>
       )}
-      {!entry && !selection && (
+      {warehouse && !entry && !selection && !sessionOnly && (
         <nav className="sales-actions sv-transaction-actions">
-          {Object.entries(labels).map(([k, label]) => (
+          {(dashboard
+            ? Object.entries(labels)
+            : kind === 'ORDER' || kind === 'QUOTATION'
+              ? Object.entries(labels).filter(([k]) => k === 'ORDER' || k === 'QUOTATION')
+              : []
+          )
+            .filter(([k]) => allowedKinds.includes(k as SalesDocumentKind))
+            .map(([k, label]) => (
+              <button
+                type="button"
+                aria-pressed={kind === k}
+                key={k}
+                onClick={() => {
+                  setKind(k as SalesDocumentKind);
+                  setSelection('');
+                  setEntry(false);
+                  setOffset(0);
+                  setStatus('');
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          {!held && ['ORDER', 'QUOTATION', 'INVOICE'].includes(kind) && (
             <button
               type="button"
-              aria-pressed={kind === k}
-              key={k}
               onClick={() => {
-                setKind(k as SalesDocumentKind);
+                setEditing(undefined);
+                setEntry(true);
                 setSelection('');
-                setEntry(false);
-                setOffset(0);
               }}
+              className="primary"
+              disabled={
+                !warehouse || !canCreate || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)
+              }
             >
-              {label}
+              New{' '}
+              {pos
+                ? 'cart'
+                : kind === 'ORDER'
+                  ? 'Sales Order'
+                  : kind === 'QUOTATION'
+                    ? 'Quotation'
+                    : kind === 'INVOICE'
+                      ? 'Invoice'
+                      : 'draft'}
             </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              setEditing(undefined);
-              setEntry(true);
-              setSelection('');
-            }}
-            className="primary"
-            disabled={!warehouse || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)}
-          >
-            New {pos ? 'cart' : 'draft'}
-          </button>
+          )}
         </nav>
       )}
-      {entry && (
+      {entry && canCreate && (
         <div className="sv-detail-view">
           <button
             type="button"
             className="sv-back-link"
             onClick={() => {
+              if (!window.confirm('Discard unsaved changes to this sales draft?')) return;
               setEntry(false);
               setEditing(undefined);
             }}
@@ -476,13 +645,14 @@ export function SalesWorkspace({
           )}
         </div>
       )}
-      {!entry && !selection && (
+      {warehouse && !entry && !selection && !sessionOnly && (
         <section className="panel sv-transaction-list">
           <div className="sales-fields">
             <label>
-              Search documents
+              Search number / customer
               <input
                 value={search}
+                maxLength={80}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setOffset(0);
@@ -492,7 +662,8 @@ export function SalesWorkspace({
             <label>
               Status
               <select
-                value={status}
+                value={held ? 'DRAFT' : status}
+                disabled={held}
                 onChange={(e) => {
                   setStatus(e.target.value);
                   setOffset(0);
@@ -522,12 +693,53 @@ export function SalesWorkspace({
                 <option value="NUMBER">Document number</option>
               </select>
             </label>
+            <label>
+              From date
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </label>
+            <label>
+              To date
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setStatus('');
+                setFromDate('');
+                setToDate('');
+                setOffset(0);
+                setRefresh((v) => v + 1);
+              }}
+            >
+              Reset filters / refresh
+            </button>
           </div>
+          {fromDate && toDate && fromDate > toDate && (
+            <p role="alert" className="sales-error">
+              From date must precede to date.
+            </p>
+          )}
           <div className="sales-table">
             <table>
               <thead>
                 <tr>
                   <th>Number</th>
+                  <th>Customer</th>
                   <th>Date</th>
                   <th>Status</th>
                   <th>Total INR</th>
@@ -547,6 +759,7 @@ export function SalesWorkspace({
                         {d.number}
                       </button>
                     </td>
+                    <td>{d.customer_name ?? '—'}</td>
                     <td>{d.document_date}</td>
                     <td>{d.status.replaceAll('_', ' ')}</td>
                     <td>{d.total ?? 'Restricted'}</td>
@@ -556,19 +769,25 @@ export function SalesWorkspace({
             </table>
             {rows.length === 0 && (
               <div className="sv-empty-state" role="status">
-                <strong>No documents match these filters.</strong>
+                <strong>
+                  {listLoading ? 'Loading documents…' : 'No documents match these filters.'}
+                </strong>
               </div>
             )}
           </div>
           <div className="sales-actions">
             <button
               type="button"
-              disabled={offset === 0}
+              disabled={listLoading || offset === 0}
               onClick={() => setOffset((v) => Math.max(0, v - 20))}
             >
               Previous
             </button>
-            <button type="button" disabled={!hasMore} onClick={() => setOffset((v) => v + 20)}>
+            <button
+              type="button"
+              disabled={listLoading || !hasMore}
+              onClick={() => setOffset((v) => v + 20)}
+            >
               Next
             </button>
           </div>
@@ -586,14 +805,14 @@ export function SalesWorkspace({
           >
             ← Back to list
           </button>
-          {!doc && (
+          {(!doc || doc.warehouse_id !== scopeId) && (
             <div className="panel sv-empty-state" role="status">
-              Document details are loading or unavailable.
+              Document details are loading or unavailable in the selected warehouse.
             </div>
           )}
         </div>
       )}
-      {!entry && doc && doc.id === selection && (
+      {!entry && doc && doc.id === selection && doc.warehouse_id === scopeId && (
         <article className="sales-detail">
           <h3>
             {doc.number} · {doc.status}
@@ -639,17 +858,20 @@ export function SalesWorkspace({
             <input value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className="sales-actions">
-            {doc.draft_input && ['ORDER', 'QUOTATION', 'INVOICE'].includes(doc.kind) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(doc);
-                  setEntry(true);
-                }}
-              >
-                Edit draft
-              </button>
-            )}
+            {doc.draft_input &&
+              doc.warehouse_id === scopeId &&
+              canCreate &&
+              ['ORDER', 'QUOTATION', 'INVOICE'].includes(doc.kind) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(doc);
+                    setEntry(true);
+                  }}
+                >
+                  Edit draft
+                </button>
+              )}
             {actions.map((a) => (
               <button
                 type="button"

@@ -165,3 +165,120 @@
 .sales-print-sheet h3 {
   color: #111;
 }
+
+/* Distributor sales: operational lists and compact, scoped document actions */
+.rdms-app .sales-workspace {
+  padding: 0;
+  gap: 16px;
+  max-width: none;
+}
+.rdms-app .sales-heading input,
+.rdms-app .sales-heading select,
+.rdms-app .sales-entry input,
+.rdms-app .sales-entry select,
+.rdms-app .sales-workspace textarea {
+  background: var(--rdms-surface);
+  color: var(--rdms-ink);
+  border-color: var(--rdms-border);
+}
+.rdms-app .sales-heading p {
+  margin: 4px 0 0;
+}
+.sales-no-warehouse {
+  padding: 30px;
+  text-align: center;
+}
+.sales-no-warehouse h3 {
+  margin: 0 0 8px;
+}
+.sales-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.rdms-app button.sales-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  border: 1px solid var(--rdms-border);
+  background: var(--rdms-surface);
+  color: var(--rdms-ink);
+  padding: 15px;
+  border-radius: 8px;
+}
+.sales-metric strong {
+  font-size: 26px;
+  color: var(--rdms-teal);
+}
+.sales-metric small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sales-csv-import {
+  border: 1px solid var(--rdms-border);
+  padding: 12px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.sales-csv-import summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sales-csv-import textarea {
+  display: block;
+  width: 100%;
+  min-height: 90px;
+  margin: 8px 0;
+  font-family: monospace;
+}
+.sales-line-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 8px;
+  background: color-mix(in srgb, var(--rdms-teal) 9%, var(--rdms-surface));
+  border-radius: 6px;
+  font-size: 12px;
+}
+.sales-item-summary {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rdms-border);
+  padding: 8px 0;
+}
+.sales-order-lines table {
+  min-width: 900px;
+}
+.sales-order-lines th {
+  white-space: nowrap;
+}
+.sales-order-lines td {
+  vertical-align: top;
+}
+.sales-order-lines td small {
+  display: block;
+  opacity: 0.75;
+  margin-top: 4px;
+}
+.sales-order-lines td input {
+  width: 100px;
+}
+.sales-order-lines td:first-child {
+  min-width: 140px;
+}
+.sales-line-tracking {
+  min-width: 135px;
+}
+.sales-line-tracking summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+.sales-line-tracking label {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.sales-line-tracking select {
+  width: 160px;
+}

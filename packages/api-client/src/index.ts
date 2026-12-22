@@ -2820,7 +2820,7 @@ export function createApiClient(config: ApiClientConfig) {
       request<{
         items: Array<{
           kind: import('@sv/shared-types').SalesDocumentKind;
-          states: Array<{ status: string; count: number }>;
+          states: Array<{ status: string; count: number; total?: string | null }>;
         }>;
       }>(`/tenants/${tenantId}/sales/dashboard?warehouseId=${warehouseId}`),
     salesExposure: (tenantId: string, customerId: string, warehouseId: string) =>
@@ -2849,9 +2849,9 @@ export function createApiClient(config: ApiClientConfig) {
       input: unknown,
       method: 'POST' | 'PUT' | 'PATCH' = 'POST'
     ) => request<{ id: string }>(`/tenants/${tenantId}/sales/${path}`, method, input),
-    quoteSale: (tenantId: string, input: unknown) =>
-      request<{ total: string; currency: string; lines: Array<{ gross_amount: string }> }>(
-        `/tenants/${tenantId}/sales/quote`,
+    quoteSale: (tenantId: string, input: unknown, kind: 'ORDER' | 'QUOTATION' | 'INVOICE' = 'INVOICE') =>
+      request<{ total: string; currency: string; lines: Array<{ gross_amount: string; unit_price: string; quantity: string; product_id: string; tax_snapshot: Record<string, string> }> }>(
+        `/tenants/${tenantId}/sales/quote?kind=${kind}`,
         'POST',
         input
       ),

@@ -2304,7 +2304,16 @@ export function RdmsWorkspace({
                       onDirtyChange={(dirty) => setDirtyTabs(prev => Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty })}
                       api={api}
                       tenantId={tenantId}
-                      warehouses={tab.id.startsWith('quick:new:') ? quickWarehouses : visibleWarehouses}
+                      warehouses={quickWarehouses}
+                      canCreateOrder={ctx.license?.status === 'ACTIVE' && !ctx.isReadOnly && ctx.features.includes('sales_orders') && (ctx.effectivePermissions ?? ctx.grants).includes('sales.order.create')}
+                      canCreateInvoice={ctx.license?.status === 'ACTIVE' && !ctx.isReadOnly && ctx.features.includes('sales_invoices') && (ctx.effectivePermissions ?? ctx.grants).includes('sales.invoice.post')}
+                      allowedKinds={[
+                        ...(ctx.features.includes('sales_orders') ? ['ORDER', 'QUOTATION', 'DELIVERY'] as const : []),
+                        ...(ctx.features.includes('sales_invoices') ? ['INVOICE'] as const : []),
+                        ...(ctx.features.includes('sales_returns') ? ['RETURN', 'CREDIT_NOTE'] as const : [])
+                      ]}
+                      sessionOnly={tab.route === 'sales-sessions'}
+                      onSetupWarehouse={canAdmin ? () => {setSetupSectionOverride('company'); visit('administration');} : undefined}
                       onMessage={onMessage}
                       initialDocumentId={tab.recordId}
                       dashboard={tab.route === 'sales-dashboard'}

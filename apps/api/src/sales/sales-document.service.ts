@@ -207,6 +207,9 @@ export class SalesDocumentService {
       warehouseId: string;
       search: string;
       status?: string;
+      source?: string;
+      fromDate?: string;
+      toDate?: string;
       offset: number;
       limit: number;
       sort: string;
@@ -215,6 +218,7 @@ export class SalesDocumentService {
     await this.common.assertScope(c, x, q.warehouseId);
     const m = await this.metadata(c, x, q.kind, 'read');
     const read = (f: string) => this.adapter.isCoreFieldReadable(x, m.flsMap, f);
+    if (q.fromDate && q.toDate && q.fromDate > q.toDate) throw new BadRequestException('From date must precede to date');
     const order =
       q.sort === 'DATE_ASC'
         ? 'document_date ASC,id'
@@ -223,7 +227,7 @@ export class SalesDocumentService {
           : 'document_date DESC,id DESC';
     const rows = (
       await c.query(
-        `SELECT id,kind,status,number,document_date::text,total,version,customer_id FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind=$3 AND ($4='' OR ($8 AND strpos(lower(number),lower($4))>0)) AND ($5::text IS NULL OR status=$5) ORDER BY ${order} LIMIT $6 OFFSET $7`,
+        `SELECT id,kind,status,number,document_date::text,total,version,customer_id,CASE WHEN $9 THEN party_snapshot->>'name' ELSE NULL END customer_name FROM sv_data.sales_document WHERE tenant_id=$1 AND warehouse_id=$2 AND kind=$3 AND ($4='' OR ($8 AND strpos(lower(number),lower($4))>0) OR ($9 AND strpos(lower(coalesce(party_snapshot->>'name','')),lower($4))>0)) AND ($5::text IS NULL OR status=$5) AND ($10::date IS NULL OR document_date >= $10) AND ($11::date IS NULL OR document_date <= $11) AND ($12::text IS NULL OR source=$12) ORDER BY ${order} LIMIT $6 OFFSET $7`,
         [
           x.tenantId,
           q.warehouseId,
@@ -232,7 +236,11 @@ export class SalesDocumentService {
           q.status ?? null,
           q.limit + 1,
           q.offset,
-          read('number')
+          read('number'),
+          read('customer_id'),
+          q.fromDate ?? null,
+          q.toDate ?? null,
+          q.source ?? null
         ]
       )
     ).rows;

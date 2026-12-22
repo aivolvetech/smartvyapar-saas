@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { QuickOrderImport } from './QuickOrderImport.js';
+import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 import { StandardCustomFieldsEditor } from '../master-data/masterDataShared.js';
 import type { createApiClient } from '@sv/api-client';
 import type {
   DynamicObjectRuntimeBundleDto,
+  InventoryBalanceDto,
   CustomerDto,
   SalesDocumentDetail,
   ProductDto,
@@ -87,7 +90,13 @@ export function SalesEntry({
   const [products, setProducts] = useState<ProductDto[]>([]),
     [customers, setCustomers] = useState<CustomerDto[]>([]),
     [customer, setCustomer] = useState(editing?.customer_id ?? ''),
-    [search, setSearch] = useState('');
+    [search, setSearch] = useState(''),
+    [customerSearch, setCustomerSearch] = useState('');
+  const productSearchRef = useRef<HTMLInputElement>(null);
+  const [stockBalances, setStockBalances] = useState<Record<string, InventoryBalanceDto[]>>({});
+  const [stock, setStock] = useState<Record<string, string>>({});
+  const [stockRefresh, setStockRefresh] = useState(0);
+  const selectedCustomerRef = useRef<CustomerDto | undefined>(undefined);
   const [lines, setLines] = useState<Line[]>(
       () =>
         editing?.lines.map((l) => ({
@@ -103,12 +112,21 @@ export function SalesEntry({
           name: String(l.product_snapshot.name ?? '')
         })) ?? []
     ),
-    [supply, setSupply] = useState(String(editing?.terms_snapshot.placeOfSupply ?? '27')),
+    [supply, setSupply] = useState(String(editing?.terms_snapshot.placeOfSupply ?? '')),
     [date, setDate] = useState(editing?.document_date ?? new Date().toISOString().slice(0, 10)),
     [discount, setDiscount] = useState(String(editing?.terms_snapshot.documentDiscount ?? '0')),
     [freight, setFreight] = useState(String(editing?.draft_input?.freight ?? '0')),
     [remarks, setRemarks] = useState(editing?.remarks ?? '');
-  const [preview, setPreview] = useState(''),
+  const [preview, setPreview] = useState<{
+      fingerprint: string;
+      total: string;
+      lines: Array<{
+        gross_amount: string;
+        unit_price: string;
+        product_id: string;
+        quantity: string;
+      }>;
+    } | null>(null),
     [busy, setBusy] = useState(false),
     [idempotencyKey, setKey] = useState(crypto.randomUUID());
   const [cash, setCash] = useState(''),
@@ -122,12 +140,26 @@ export function SalesEntry({
     const timer = setTimeout(() => {
       void Promise.all([
         api.listProducts(tenantId, { search, activeOnly: true, limit: 30 }),
-        api.listCustomers(tenantId, { activeOnly: true, limit: 100 })
+        api.listCustomers(tenantId, { search: customerSearch, activeOnly: true, limit: 100 })
       ])
         .then(([p, c]) => {
           if (active) {
-            setProducts(p.items);
-            setCustomers(c.items);
+            setProducts(
+              p.items.filter(
+                (v) =>
+                  (!v.organization_id || v.organization_id === warehouse.organization_id) &&
+                  (!v.branch_id || v.branch_id === warehouse.branch_id)
+              )
+            );
+            const scoped = c.items.filter(
+              (v) =>
+                (!v.organization_id || v.organization_id === warehouse.organization_id) &&
+                (!v.branch_id || v.branch_id === warehouse.branch_id)
+            );
+            const selected = selectedCustomerRef.current;
+            setCustomers(
+              selected && !scoped.some((v) => v.id === selected.id) ? [selected, ...scoped] : scoped
+            );
           }
         })
         .catch((e: Error) => onError(e.message));
@@ -136,32 +168,124 @@ export function SalesEntry({
       active = false;
       clearTimeout(timer);
     };
-  }, [api, tenantId, search, onError]);
-  function add(p: ProductDto) {
+  }, [
+    api,
+    tenantId,
+    search,
+    customerSearch,
+    warehouse.organization_id,
+    warehouse.branch_id,
+    onError
+  ]);
+  // Keep selected draft customer visible even outside the first search page.
+  useEffect(() => {
+    if (!editing?.customer_id) return;
+    let active = true;
     void api
-      .getProduct(tenantId, p.id)
-      .then((d) => setDetails((v) => ({ ...v, [p.id]: d })))
-      .catch((e: Error) => onError(e.message));
+      .getCustomer(tenantId, editing.customer_id)
+      .then((c) => {
+        if (active) {
+          selectedCustomerRef.current = c;
+          setCustomers((v) => (v.some((r) => r.id === c.id) ? v : [c, ...v]));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, tenantId, editing?.customer_id]);
+  const productIds = [...new Set(lines.map((l) => l.productId))].sort().join(',');
+  useEffect(() => {
+    let active = true;
+    setStock({});
+    setStockBalances({});
+    const ids = productIds ? productIds.split(',') : [];
+    void (async () => {
+      for (const id of ids) {
+        try {
+          const [product, balance] = await Promise.all([
+            api.getProduct(tenantId, id),
+            api
+              .listInventoryBalances(tenantId, {
+                warehouseId: warehouse.id,
+                productId: id,
+                limit: 500
+              })
+              .catch(() => null)
+          ]);
+          if (!active) return;
+          setDetails((v) => ({ ...v, [id]: product }));
+          const quantity =
+            product.product_type === 'SERVICE'
+              ? 'Service'
+              : !balance || balance.items.length < balance.total
+                ? 'Unavailable'
+                : formatScaledDecimal(
+                    balance.items.reduce(
+                      (sum, b) => sum + parseDecimalScaled(b.available_qty, 6),
+                      0n
+                    ),
+                    6,
+                    6
+                  ) +
+                  ' ' +
+                  (product.base_uom_code ?? 'base units');
+          setStock((v) => ({ ...v, [id]: quantity }));
+          if (balance && balance.items.length >= balance.total)
+            setStockBalances((v) => ({ ...v, [id]: balance.items }));
+        } catch {
+          if (active) setStock((v) => ({ ...v, [id]: 'Unavailable' }));
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [api, tenantId, warehouse.id, productIds, stockRefresh]);
+  function addMany(items: Array<{ product: ProductDto; quantity: string; base?: boolean }>) {
+    if (lines.length + items.length > 100) {
+      onError('Maximum 100 sales lines');
+      return;
+    }
+    if (
+      items.some(
+        ({ product: p }) =>
+          !p.active ||
+          p.archived ||
+          (p.organization_id && p.organization_id !== warehouse.organization_id) ||
+          (p.branch_id && p.branch_id !== warehouse.branch_id)
+      )
+    ) {
+      onError('Product is outside selected warehouse scope');
+      return;
+    }
     setLines((ls) => [
       ...ls,
-      {
+      ...items.map(({ product: p, quantity, base }) => ({
         row: crypto.randomUUID(),
         productId: p.id,
-        uomId: p.default_sales_uom_id ?? p.base_uom_id,
-        quantity: '1',
+        uomId: base ? p.base_uom_id : (p.default_sales_uom_id ?? p.base_uom_id),
+        quantity,
         unitPrice: '',
         unitDiscount: '0',
         locationId: '',
         batchId: '',
         serials: '',
         name: p.name
-      }
+      }))
     ]);
-    setPreview('');
+    setDetails((v) => ({
+      ...v,
+      ...Object.fromEntries(items.map(({ product }) => [product.id, product]))
+    }));
+    setPreview(null);
+  }
+  function add(p: ProductDto) {
+    addMany([{ product: p, quantity: '1' }]);
   }
   function patch(row: string, v: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.row === row ? { ...l, ...v } : l)));
-    setPreview('');
+    setPreview(null);
   }
   const input = () => ({
     ...editing?.draft_input,
@@ -193,6 +317,11 @@ export function SalesEntry({
       serialNumbers: l.serials ? l.serials.split(',').map((s) => s.trim()) : undefined
     }))
   });
+  const fingerprint = JSON.stringify(input());
+  const currentPreview = preview?.fingerprint === fingerprint ? preview : null;
+  const validHeader = Boolean(
+    date && /^\d{2}$/.test(supply) && (customer || pos || kind === 'INVOICE')
+  );
   async function save(checkout: boolean) {
     setBusy(true);
     try {
@@ -230,17 +359,45 @@ export function SalesEntry({
       </h3>
       <div className="sales-fields">
         <label>
+          Find customer
+          <input
+            aria-label="Search customers"
+            value={customerSearch}
+            onChange={(e) => setCustomerSearch(e.target.value)}
+            disabled={!!editing}
+            placeholder="Name or retailer code"
+          />
+        </label>
+        <label>
           Customer
           <select
             aria-label="Sales customer"
             disabled={!!editing}
             value={customer}
-            onChange={(e) => setCustomer(e.target.value)}
+            onChange={(e) => {
+              const id = e.target.value;
+              setCustomer(id);
+              selectedCustomerRef.current = customers.find((c) => c.id === id);
+              if (id)
+                void api
+                  .getCustomer(tenantId, id)
+                  .then((c) => {
+                    if (selectedCustomerRef.current?.id !== id) return;
+                    const state =
+                      c.addresses?.find((a) => a.active && a.is_default && a.state_code)
+                        ?.state_code ?? c.gstin?.slice(0, 2);
+                    if (state) setSupply(state);
+                    if (c.payment_terms) setTerms(c.payment_terms);
+                  })
+                  .catch(() => {});
+            }}
           >
-            <option value="">Walk-in customer</option>
+            <option value="">
+              {pos || kind === 'INVOICE' ? 'Walk-in customer' : 'Select retailer / customer'}
+            </option>
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {c.customer_code} · {c.name}
               </option>
             ))}
           </select>
@@ -258,6 +415,7 @@ export function SalesEntry({
         Search products / barcode
         <input
           autoFocus
+          ref={productSearchRef}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => {
@@ -267,8 +425,13 @@ export function SalesEntry({
                 .lookupProductByBarcode(tenantId, search)
                 .then(add)
                 .catch(() => {
-                  const p = products[0];
-                  if (p) add(p);
+                  const exact = products.filter((p) =>
+                    [p.product_code, p.sku, p.primary_barcode].some(
+                      (code) => code?.toLowerCase() === search.trim().toLowerCase()
+                    )
+                  );
+                  if (exact.length === 1) add(exact[0]!);
+                  else onError('No unique exact product match. Choose a product from the results.');
                 });
             }
           }}
@@ -284,97 +447,205 @@ export function SalesEntry({
           </button>
         ))}
       </div>
-      {kind === 'ORDER' && <p className="entry-hint">Search or scan a product, then press Enter to add it. Quantities and prices remain editable before saving.</p>}
-      {kind === 'ORDER' && !lines.length && <div className="order-empty">No items yet. Select a product above to start this order.</div>}
-      {lines.map((l, i) => (
-        <fieldset key={l.row}>
-          <legend>
-            {i + 1}. {l.name}
-          </legend>
-          <div className="sales-fields">
-            <label>
-              Quantity
-              <input
-                aria-label={`Quantity ${i + 1}`}
-                value={l.quantity}
-                onChange={(e) => patch(l.row, { quantity: e.target.value })}
-              />
-            </label>
-            <label>
-              Unit
-              <select value={l.uomId} onChange={(e) => patch(l.row, { uomId: e.target.value })}>
-                <option value={details[l.productId]?.base_uom_id ?? l.uomId}>
-                  {details[l.productId]?.base_uom_code ?? 'Base unit'}
-                </option>
-                {details[l.productId]?.product_uoms
-                  ?.filter((u) => u.sales_allowed)
-                  .map((u) => (
-                    <option key={u.uom_id} value={u.uom_id}>
-                      {u.uom_code ?? u.uom_id}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Price override
-              <input
-                placeholder="Price book"
-                value={l.unitPrice}
-                onChange={(e) => patch(l.row, { unitPrice: e.target.value })}
-              />
-            </label>
-            <label>
-              Unit discount
-              <input
-                value={l.unitDiscount}
-                onChange={(e) => patch(l.row, { unitDiscount: e.target.value })}
-              />
-            </label>
-            <label>
-              Location
-              <select
-                value={l.locationId}
-                onChange={(e) => patch(l.row, { locationId: e.target.value })}
-              >
-                <option value="">Default available location</option>
-                {locations
-                  .filter((a) => a.location_type === 'AVAILABLE')
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Batch
-              <select value={l.batchId} onChange={(e) => patch(l.row, { batchId: e.target.value })}>
-                <option value="">Select tracked batch</option>
-                {batches
-                  .filter((b) => b.product_id === l.productId)
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.batch_number} · {b.expiry_date ?? 'No expiry'}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Serials (comma-separated)
-              <input
-                value={l.serials}
-                onChange={(e) => patch(l.row, { serials: e.target.value })}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setLines((ls) => ls.filter((v) => v.row !== l.row))}
-            >
-              Remove
-            </button>
-          </div>
-        </fieldset>
-      ))}
+      {kind === 'ORDER' && (
+        <QuickOrderImport
+          key={warehouse.id}
+          api={api}
+          tenantId={tenantId}
+          warehouse={warehouse}
+          remaining={100 - lines.length}
+          onAdd={(rows) => addMany(rows.map((r) => ({ ...r, base: true })))}
+        />
+      )}
+      {kind === 'ORDER' && (
+        <p className="entry-hint">
+          Search or scan a product, then press Enter to add it. Quantities and prices remain
+          editable before saving.
+        </p>
+      )}
+      {kind === 'ORDER' && !lines.length && (
+        <div className="order-empty">No items yet. Select a product above to start this order.</div>
+      )}
+      <div className="sales-actions sales-item-summary">
+        <strong>{lines.length} line items</strong>
+        <button
+          type="button"
+          disabled={!lines.length}
+          onClick={() => setStockRefresh((v) => v + 1)}
+        >
+          Refresh stock
+        </button>
+      </div>
+      {!!lines.length && (
+        <div className="sales-table sales-order-lines">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Available stock</th>
+                <th>Quantity</th>
+                <th>UOM</th>
+                <th>Rate override</th>
+                <th>Unit discount</th>
+                <th>Line total</th>
+                <th>Tracking</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const p = details[l.productId];
+                const available =
+                  l.locationId && stockBalances[l.productId]
+                    ? formatScaledDecimal(
+                        stockBalances[l.productId]!.filter(
+                          (b) =>
+                            b.location_id === l.locationId &&
+                            (!l.batchId || b.batch_id === l.batchId)
+                        ).reduce((sum, b) => sum + parseDecimalScaled(b.available_qty, 6), 0n),
+                        6,
+                        6
+                      ) +
+                      ' ' +
+                      (p?.base_uom_code ?? 'base units')
+                    : (stock[l.productId] ?? 'Checking…');
+                const quoted =
+                  currentPreview?.lines[i]?.product_id === l.productId &&
+                  currentPreview.lines[i]?.quantity === l.quantity
+                    ? currentPreview.lines[i]
+                    : undefined;
+                const uoms = [
+                  ...new Map(
+                    [
+                      {
+                        uom_id: p?.base_uom_id ?? l.uomId,
+                        uom_code: p?.base_uom_code ?? 'Base unit'
+                      },
+                      ...(p?.product_uoms?.filter((u) => u.sales_allowed) ?? [])
+                    ].map((u) => [u.uom_id, u])
+                  ).values()
+                ];
+                if (!uoms.some((u) => u.uom_id === l.uomId))
+                  uoms.push({ uom_id: l.uomId, uom_code: 'Selected unit' });
+                return (
+                  <tr key={l.row}>
+                    <td>
+                      <strong>{l.name}</strong>
+                      <small>{p?.product_code ?? ''}</small>
+                    </td>
+                    <td>
+                      <strong>{available}</strong>
+                      <small>{l.locationId ? 'Selected location' : warehouse.name}</small>
+                    </td>
+                    <td>
+                      <input
+                        aria-label={`Quantity ${i + 1}`}
+                        value={l.quantity}
+                        inputMode="decimal"
+                        onChange={(e) => patch(l.row, { quantity: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <select
+                        aria-label={`Unit ${i + 1}`}
+                        value={l.uomId}
+                        onChange={(e) => patch(l.row, { uomId: e.target.value })}
+                      >
+                        {uoms.map((u) => (
+                          <option key={u.uom_id} value={u.uom_id}>
+                            {u.uom_code ?? u.uom_id}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <input
+                        aria-label={`Price override ${i + 1}`}
+                        placeholder={quoted?.unit_price ?? 'Price book'}
+                        value={l.unitPrice}
+                        inputMode="decimal"
+                        onChange={(e) => patch(l.row, { unitPrice: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        aria-label={`Unit discount ${i + 1}`}
+                        value={l.unitDiscount}
+                        inputMode="decimal"
+                        onChange={(e) => patch(l.row, { unitDiscount: e.target.value })}
+                      />
+                    </td>
+                    <td>{quoted?.gross_amount ?? '—'}</td>
+                    <td>
+                      <details className="sales-line-tracking">
+                        <summary>
+                          {l.locationId || l.batchId || l.serials ? 'Selected' : 'Location / batch'}
+                        </summary>
+                        <label>
+                          Location
+                          <select
+                            value={l.locationId}
+                            onChange={(e) =>
+                              patch(l.row, { locationId: e.target.value, batchId: '' })
+                            }
+                          >
+                            <option value="">Default available location</option>
+                            {locations
+                              .filter((a) => a.location_type === 'AVAILABLE')
+                              .map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.name}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          Batch
+                          <select
+                            value={l.batchId}
+                            onChange={(e) => patch(l.row, { batchId: e.target.value })}
+                          >
+                            <option value="">Select batch</option>
+                            {batches
+                              .filter((b) => b.product_id === l.productId)
+                              .map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.batch_number} · {b.expiry_date ?? 'No expiry'}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          Serial numbers
+                          <input
+                            value={l.serials}
+                            onChange={(e) => patch(l.row, { serials: e.target.value })}
+                          />
+                        </label>
+                      </details>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => setLines((ls) => ls.filter((r) => r.row !== l.row))}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={lines.length >= 100}
+        onClick={() => productSearchRef.current?.focus()}
+      >
+        + Add Line
+      </button>
       <div className="sales-fields">
         <label>
           Document discount
@@ -452,25 +723,36 @@ export function SalesEntry({
       <div className="sales-actions">
         <button
           type="button"
-          disabled={busy || !lines.length}
+          disabled={busy || !lines.length || !validHeader}
           onClick={() => {
             void api
-              .quoteSale(tenantId, input())
-              .then((q) => setPreview(`${q.currency} ${q.total}`))
+              .quoteSale(
+                tenantId,
+                input(),
+                kind === 'ORDER' || kind === 'QUOTATION' ? kind : 'INVOICE'
+              )
+              .then((q) =>
+                setPreview({ fingerprint, total: `${q.currency} ${q.total}`, lines: q.lines })
+              )
               .catch((e: Error) => onError(e.message));
           }}
         >
           Calculate total
         </button>
-        <strong aria-live="polite">{preview}</strong>
-        <button type="button" className="primary" disabled={busy || !lines.length} onClick={() => void save(false)}>
+        <strong aria-live="polite">{currentPreview?.total ?? 'Calculate the current total'}</strong>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !lines.length || !validHeader}
+          onClick={() => void save(false)}
+        >
           {pos ? 'Hold cart' : 'Save draft'}
         </button>
         {pos && (
           <button
             type="button"
             className="primary"
-            disabled={busy || !lines.length || !sessionId}
+            disabled={busy || !lines.length || !sessionId || !validHeader}
             onClick={() => void save(true)}
           >
             Confirm checkout
@@ -482,7 +764,7 @@ export function SalesEntry({
           onClick={() => {
             setLines([]);
             setKey(crypto.randomUUID());
-            setPreview('');
+            setPreview(null);
           }}
         >
           Clear cart

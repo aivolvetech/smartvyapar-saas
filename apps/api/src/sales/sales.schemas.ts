@@ -108,6 +108,9 @@ export const listQuery = z.object({
   warehouseId: uuid,
   search: z.string().max(80).default(''),
   status: z.string().max(30).optional(),
+  source: z.enum(['MANUAL', 'POS', 'PORTAL', 'INTEGRATION']).optional(),
+  fromDate: z.iso.date().optional(),
+  toDate: z.iso.date().optional(),
   offset: z.coerce.number().int().min(0).max(10000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   sort: z.enum(['DATE_DESC', 'DATE_ASC', 'NUMBER']).default('DATE_DESC')
