@@ -34,6 +34,7 @@ import { InventoryOperationsPanel } from './inventory/InventoryOperationsPanel.j
 import { StockTransfersPanel } from './inventory/StockTransfersPanel.js';
 import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
+import type { SetupScope } from './setup/businessSetup.js';
 import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
 import {
@@ -1234,6 +1235,36 @@ export function RdmsWorkspace({
     };
   }, [api, tenantId, ctx.role, allowedStandard]);
 
+  const refreshBusinessStructure = useCallback(async (scope?: SetupScope) => {
+    try {
+      const [nextOrgs, nextBranches, nextWarehouses] = await Promise.all([
+        api.listOrganizations(tenantId), api.listBranches(tenantId), api.listWarehouses(tenantId)
+      ]);
+      setOrgs(nextOrgs);
+      setBranches(nextBranches);
+      setWarehouses(nextWarehouses);
+      // Only use the newly configured scope if it is returned by the authorized API.
+      const org = scope && nextOrgs.find(o => o.id === scope.organizationId && o.active);
+      const branch = scope && org && nextBranches.find(b => b.id === scope.branchId && b.organization_id === org.id && b.active);
+      const warehouse = scope && branch && nextWarehouses.find(w => w.id === scope.warehouseId && w.branch_id === branch.id && w.organization_id === branch.organization_id && w.active);
+      if (org && branch && warehouse) {
+        setSelectedOrgId(org.id); setSelectedBranchId(branch.id); setSelectedWarehouseId(warehouse.id);
+      } else {
+        setSelectedOrgId(prev => nextOrgs.some(o => o.id === prev && o.active) ? prev : nextOrgs.find(o => o.active)?.id ?? '');
+        setSelectedBranchId(prev => nextBranches.some(b => b.id === prev && b.active && nextOrgs.some(o => o.id === b.organization_id && o.active)) ? prev : '');
+        setSelectedWarehouseId(prev => nextWarehouses.some(w => w.id === prev && w.active && nextBranches.some(b => b.id === w.branch_id && b.active) && nextOrgs.some(o => o.id === w.organization_id && o.active)) ? prev : '');
+      }
+      if (scope && !(org && branch && warehouse)) {
+        onMessage('The configured location is not in your current authorized access. Review user scope.', 'error');
+        return false;
+      }
+      return true;
+    } catch (err) {
+      onMessage(err instanceof Error ? err.message : 'Unable to refresh workspace locations. Refresh the app.', 'error');
+      return false;
+    }
+  }, [api, tenantId, onMessage]);
+
   function refreshCustomTabs() {
     void api
       .listCustomTabs(tenantId)
@@ -2202,6 +2233,7 @@ export function RdmsWorkspace({
                         initialSection={setupSectionOverride}
                         onMessage={onMessage}
                         onTabsUpdated={refreshCustomTabs}
+                        onStructureUpdated={refreshBusinessStructure}
                         onAppsUpdated={refreshAppsAndBranding}
                         onBrandingUpdated={(b) => setTenantBranding(b)}
                         onPreferencesReset={(p) => {

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import { QuickBusinessSetup } from './QuickBusinessSetup.js';
+import { indiaBusinessDate, indianFinancialYear, type FinancialYear, type SetupScope } from './businessSetup.js';
 import type {
   BranchDto,
   CompanyProfileDto,
@@ -14,20 +16,29 @@ type ApiClient = ReturnType<typeof createApiClient>;
 export function CompanyOrgSettingsPanel({
   tenantId,
   api,
-  onMessage
+  onMessage,
+  onStructureUpdated,
+  onReadiness
 }: {
   tenantId: string;
   api: ApiClient;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
+  onStructureUpdated?: (scope?: SetupScope) => Promise<boolean>;
+  onReadiness?: () => void;
 }) {
-  const [section, setSection] = useState<'company' | 'formats' | 'structure' | 'numbering'>('company');
+  const [section, setSection] = useState<'quick' | 'company' | 'formats' | 'structure' | 'numbering'>('quick');
   const [company, setCompany] = useState<CompanyProfileDto | null>(null);
   const [sys, setSys] = useState<SystemSettingsDto | null>(null);
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
   const [depts, setDepts] = useState<Array<{ id: string; code: string; name: string; organization_id: string }>>([]);
-  const [fys, setFys] = useState<Array<{ id: string; code: string; starts_on: string; ends_on: string; status: string }>>([]);
+  const [fys, setFys] = useState<FinancialYear[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const messageRef = useRef(onMessage);
+  useEffect(() => { messageRef.current = onMessage; }, [onMessage]);
   const [sequences, setSequences] = useState<NumberSequenceDto[]>([]);
 
   // Company profile form state
@@ -68,8 +79,8 @@ export function CompanyOrgSettingsPanel({
   const [deptName, setDeptName] = useState('');
   const [fyOrgId, setFyOrgId] = useState('');
   const [fyCode, setFyCode] = useState('');
-  const [fyStart, setFyStart] = useState('2026-04-01');
-  const [fyEnd, setFyEnd] = useState('2027-03-31');
+  const [fyStart, setFyStart] = useState(() => indianFinancialYear(indiaBusinessDate()).startsOn);
+  const [fyEnd, setFyEnd] = useState(() => indianFinancialYear(indiaBusinessDate()).endsOn);
 
   // Document numbering
   const [seqOrgId, setSeqOrgId] = useState('');
@@ -79,6 +90,8 @@ export function CompanyOrgSettingsPanel({
   const [seqPadding, setSeqPadding] = useState(6);
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
       const [cp, ss, o, b, w, d, f, n] = await Promise.all([
         api.getCompanyProfile(tenantId),
@@ -87,7 +100,7 @@ export function CompanyOrgSettingsPanel({
         api.listBranches(tenantId),
         api.listWarehouses(tenantId),
         api.listDepartments(tenantId).catch(() => []),
-        api.listFinancialYears(tenantId).catch(() => []),
+        api.listFinancialYears(tenantId),
         api.listNumberSequences(tenantId).catch(() => [])
       ]);
       setCompany(cp);
@@ -119,20 +132,25 @@ export function CompanyOrgSettingsPanel({
       setDepts(d);
       setFys(f);
       setSequences(n);
-      if (o[0]) {
-        if (!branchOrgId) setBranchOrgId(o[0].id);
-        if (!deptOrgId) setDeptOrgId(o[0].id);
-        if (!fyOrgId) setFyOrgId(o[0].id);
-        if (!seqOrgId) setSeqOrgId(o[0].id);
-      }
-      if (b[0]) {
-        if (!whBranchId) setWhBranchId(b[0].id);
-        if (!seqBranchId) setSeqBranchId(b[0].id);
-      }
+      const activeOrgs = o.filter(item => item.active);
+      const activeBranches = b.filter(item => item.active);
+      const selectExisting = (prev: string, rows: Array<{ id: string }>) => rows.some(row => row.id === prev) ? prev : rows[0]?.id ?? '';
+      setBranchOrgId(prev => selectExisting(prev, activeOrgs));
+      setDeptOrgId(prev => selectExisting(prev, activeOrgs));
+      setFyOrgId(prev => selectExisting(prev, activeOrgs));
+      setSeqOrgId(prev => selectExisting(prev, activeOrgs));
+      setWhBranchId(prev => selectExisting(prev, activeBranches));
+      setSeqBranchId(prev => selectExisting(prev, activeBranches));
+      return true;
     } catch (err: unknown) {
-      onMessage(err instanceof Error ? err.message : 'Unable to load organization configuration.', 'error');
+      const message = err instanceof Error ? err.message : 'Unable to load organization configuration.';
+      setLoadError(message);
+      messageRef.current(message, 'error');
+      return false;
+    } finally {
+      setLoading(false);
     }
-  }, [api, tenantId, branchOrgId, deptOrgId, fyOrgId, seqOrgId, whBranchId, seqBranchId, onMessage]);
+  }, [api, tenantId]);
 
   useEffect(() => {
     void loadAll();
@@ -141,21 +159,28 @@ export function CompanyOrgSettingsPanel({
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="actions">
-        <button type="button" className={section === 'company' ? 'primary' : ''} onClick={() => setSection('company')}>
+        <button type="button" disabled={quickBusy} className={section === 'quick' ? 'primary' : ''} onClick={() => setSection('quick')}>Quick Setup</button>
+        <button type="button" disabled={quickBusy} className={section === 'company' ? 'primary' : ''} onClick={() => setSection('company')}>
           Company Legal & GSTIN
         </button>
-        <button type="button" className={section === 'formats' ? 'primary' : ''} onClick={() => setSection('formats')}>
+        <button type="button" disabled={quickBusy} className={section === 'formats' ? 'primary' : ''} onClick={() => setSection('formats')}>
           Timezone, Currency & Formats
         </button>
-        <button type="button" className={section === 'structure' ? 'primary' : ''} onClick={() => setSection('structure')}>
-          Orgs, Branches, Warehouses & FY
+        <button type="button" disabled={quickBusy} className={section === 'structure' ? 'primary' : ''} onClick={() => setSection('structure')}>
+          Advanced Structure
         </button>
-        <button type="button" className={section === 'numbering' ? 'primary' : ''} onClick={() => setSection('numbering')}>
+        <button type="button" disabled={quickBusy} className={section === 'numbering' ? 'primary' : ''} onClick={() => setSection('numbering')}>
           Document Numbering
         </button>
       </div>
 
-      {section === 'company' && company && (
+      {section === 'quick' && <QuickBusinessSetup key={tenantId} api={api} tenantId={tenantId}
+        data={{ orgs, branches, warehouses, years: fys }} loading={loading} error={loadError}
+        onReadiness={onReadiness} onBusyChange={setQuickBusy} onRefresh={loadAll} onComplete={async scope => (await onStructureUpdated?.(scope)) ?? true}
+        onAdvanced={() => setSection('structure')} onCompany={() => setSection('company')} />}
+      {section !== 'quick' && loading && <div className="panel" role="status">Loading business settings…</div>}
+      {section !== 'quick' && loadError && <div className="panel" role="alert">{loadError} <button type="button" onClick={() => void loadAll()}>Retry</button></div>}
+      {section === 'company' && company && !loading && !loadError && (
         <form
           className="panel"
           onSubmit={(e) => {
@@ -249,7 +274,7 @@ export function CompanyOrgSettingsPanel({
         </form>
       )}
 
-      {section === 'formats' && sys && (
+      {section === 'formats' && sys && !loading && !loadError && (
         <form
           className="panel"
           onSubmit={(e) => {
@@ -348,7 +373,7 @@ export function CompanyOrgSettingsPanel({
         </form>
       )}
 
-      {section === 'structure' && (
+      {section === 'structure' && !loading && !loadError && (
         <div style={{ display: 'grid', gap: 16 }}>
           <div className="rdms-grid-2">
             <form
@@ -362,6 +387,7 @@ export function CompanyOrgSettingsPanel({
                     setOrgName('');
                     setOrgLegal('');
                     onMessage('Organization created (quota enforced).', 'success');
+                    await onStructureUpdated?.();
                     await loadAll();
                   } catch (err: unknown) {
                     onMessage(err instanceof Error ? err.message : 'Organization creation failed.', 'error');
@@ -389,6 +415,7 @@ export function CompanyOrgSettingsPanel({
                     setBranchCode('');
                     setBranchName('');
                     onMessage('Branch created (quota enforced).', 'success');
+                    await onStructureUpdated?.();
                     await loadAll();
                   } catch (err: unknown) {
                     onMessage(err instanceof Error ? err.message : 'Branch creation failed.', 'error');
@@ -429,6 +456,7 @@ export function CompanyOrgSettingsPanel({
                     setWhCode('');
                     setWhName('');
                     onMessage('Warehouse created (quota enforced).', 'success');
+                    await onStructureUpdated?.();
                     await loadAll();
                   } catch (err: unknown) {
                     onMessage(err instanceof Error ? err.message : 'Warehouse creation failed.', 'error');
@@ -496,6 +524,7 @@ export function CompanyOrgSettingsPanel({
                       });
                       setFyCode('');
                       onMessage('Financial year added.', 'success');
+                    await onStructureUpdated?.();
                       await loadAll();
                     } catch (err: unknown) {
                       onMessage(err instanceof Error ? err.message : 'Financial year failed.', 'error');
@@ -546,7 +575,7 @@ export function CompanyOrgSettingsPanel({
                             .updateOrganization(tenantId, o.id, { active: !o.active })
                             .then(() => {
                               onMessage('Organization status updated.', 'success');
-                              return loadAll();
+                              return Promise.all([loadAll(), onStructureUpdated?.()]);
                             })
                             .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
                         }
@@ -570,7 +599,7 @@ export function CompanyOrgSettingsPanel({
                             .updateBranch(tenantId, b.id, { active: !b.active })
                             .then(() => {
                               onMessage('Branch status updated.', 'success');
-                              return loadAll();
+                              return Promise.all([loadAll(), onStructureUpdated?.()]);
                             })
                             .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
                         }
@@ -594,7 +623,7 @@ export function CompanyOrgSettingsPanel({
                             .updateWarehouse(tenantId, w.id, { active: !w.active })
                             .then(() => {
                               onMessage('Warehouse status updated.', 'success');
-                              return loadAll();
+                              return Promise.all([loadAll(), onStructureUpdated?.()]);
                             })
                             .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
                         }
@@ -610,7 +639,7 @@ export function CompanyOrgSettingsPanel({
         </div>
       )}
 
-      {section === 'numbering' && (
+      {section === 'numbering' && !loading && !loadError && (
         <div className="panel" style={{ display: 'grid', gap: 14 }}>
           <h3 style={{ margin: 0 }}>Business Document Numbering Preferences</h3>
           <form

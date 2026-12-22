@@ -7,6 +7,7 @@ import { ObjectManagerPanel } from '../customization/ObjectManagerPanel.js';
 import { PageLayoutBuilderPanel } from '../customization/PageLayoutBuilderPanel.js';
 import { RecordTypesRulesPanel } from '../customization/RecordTypesRulesPanel.js';
 import { SubscriptionConsole } from '../SubscriptionConsole.js';
+import type { SetupScope } from './businessSetup.js';
 import { CompanyOrgSettingsPanel } from './CompanyOrgSettingsPanel.js';
 import { EffectiveAccessPanel } from './EffectiveAccessPanel.js';
 import { PermissionSetsPanel } from './PermissionSetsPanel.js';
@@ -190,7 +191,8 @@ export function SetupWorkspace({
   onAppsUpdated,
   onBrandingUpdated,
   onPreferencesReset,
-  onOpenRoute
+  onOpenRoute,
+  onStructureUpdated
 }: {
   tenantId: string;
   api: ApiClient;
@@ -201,6 +203,7 @@ export function SetupWorkspace({
   onBrandingUpdated?: (branding: TenantBrandingDto) => void;
   onPreferencesReset?: (prefs: WorkspacePreferenceDto) => void;
   onOpenRoute: (route: string) => void;
+  onStructureUpdated?: (scope?: SetupScope) => Promise<boolean>;
 }) {
   const storageKey = `sv_setup_nav_${tenantId}`;
   const [activeSection, setActiveSection] = useState<SetupSectionId>(initialSection ?? 'home');
@@ -405,7 +408,7 @@ export function SetupWorkspace({
           />
         )}
         {activeSection === 'company' && (
-          <CompanyOrgSettingsPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+          <CompanyOrgSettingsPanel tenantId={tenantId} api={api} onMessage={onMessage} onStructureUpdated={onStructureUpdated} onReadiness={() => openSection('onboarding')} />
         )}
         {activeSection === 'security' && (
           <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} />

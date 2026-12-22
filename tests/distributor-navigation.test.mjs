@@ -19,6 +19,7 @@ const { WarehouseLocationsPanel } = await import('../apps/client-web/src/invento
 const { StockTransfersPanel } = await import('../apps/client-web/src/inventory/StockTransfersPanel.tsx');
 const { PurchaseWorkspace } = await import('../apps/client-web/src/purchase/PurchaseWorkspace.tsx');
 const { SalesWorkspace } = await import('../apps/client-web/src/sales/SalesWorkspace.tsx');
+const { QuickBusinessSetup } = await import('../apps/client-web/src/setup/QuickBusinessSetup.tsx');
 cssHook.deregister();
 
 const noop = () => {};
@@ -156,4 +157,79 @@ test('sales dashboard explains missing warehouse and held/session screens do not
   const sessions = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'INVOICE',pos:true,sessionOnly:true});
   assert.match(sessions,/POS Sessions/);
   assert.doesNotMatch(sessions,/Confirm checkout|Search number/);
+});
+
+const { indiaBusinessDate, indianFinancialYear, planBusinessSetup, executeBusinessSetup } = await import('../apps/client-web/src/setup/businessSetup.ts');
+const setupChoice = { organizationId: '', branchId: '', warehouseId: '', branchName: 'Main Branch', warehouseName: 'Main Warehouse' };
+const setupOrg = { id: 'org', code: 'HQ_ORG', name: 'Sampada Enterprises', active: true };
+const setupBranch = { id: 'branch', organization_id: 'org', code: '001', name: 'Company 1', active: true };
+const setupWarehouse = { id: 'wh', organization_id: 'org', branch_id: 'branch', code: 'WH-MAIN', name: 'Main Warehouse', active: true };
+const setupYear = { id: 'year', organization_id: 'org', code: 'FY26-27', starts_on: '2026-04-01', ends_on: '2027-03-31', status: 'OPEN' };
+
+test('quick setup selects existing company, branch and financial year; only missing warehouse is proposed', () => {
+  const result = planBusinessSetup({ orgs: [setupOrg], branches: [setupBranch], warehouses: [], years: [setupYear] }, setupChoice, '2026-12-22');
+  assert.equal(result.organizationId, 'org');
+  assert.equal(result.branch.id, 'branch');
+  assert.equal(result.year.id, 'year');
+  assert.deepEqual(result.warehouse, { code: 'WH-MAIN', name: 'Main Warehouse' });
+});
+
+test('quick setup derives Indian FY across March/April and IST midnight', () => {
+  assert.deepEqual(indianFinancialYear('2027-03-31'), { code: 'FY26-27', startsOn: '2026-04-01', endsOn: '2027-03-31' });
+  assert.deepEqual(indianFinancialYear('2027-04-01'), { code: 'FY27-28', startsOn: '2027-04-01', endsOn: '2028-03-31' });
+  assert.equal(indiaBusinessDate(new Date('2027-03-31T18:31:00Z')), '2027-04-01');
+});
+
+test('quick setup never reactivates inactive resources, duplicates existing codes or guesses ambiguous scopes', () => {
+  const data = { orgs: [setupOrg], branches: [{ ...setupBranch, code: 'MAIN', active: false }], warehouses: [], years: [] };
+  assert.equal(planBusinessSetup(data, setupChoice, '2026-12-22').branch.code, 'MAIN-2');
+  assert.throws(() => planBusinessSetup({ ...data, orgs: [setupOrg, { ...setupOrg, id: 'second' }] }, setupChoice, '2026-12-22'), /Select which organization/);
+  assert.throws(() => planBusinessSetup({ ...data, branches: [setupBranch, { ...setupBranch, id: 'second' }] }, setupChoice, '2026-12-22'), /Select which branch/);
+  assert.throws(() => planBusinessSetup({ ...data, branches: [setupBranch], warehouses: [setupWarehouse, { ...setupWarehouse, id: 'second' }] }, setupChoice, '2026-12-22'), /Select which warehouse/);
+});
+
+test('quick setup refuses closed and overlapping FY rather than silently changing it', () => {
+  const data = { orgs: [setupOrg], branches: [setupBranch], warehouses: [setupWarehouse], years: [{ ...setupYear, status: 'CLOSED' }] };
+  assert.throws(() => planBusinessSetup(data, setupChoice, '2026-12-22'), /not open/);
+  assert.throws(() => planBusinessSetup({ ...data, years: [{ ...setupYear, ends_on: '2026-10-01' }] }, setupChoice, '2026-12-22'), /overlaps/);
+  assert.throws(() => planBusinessSetup({ ...data, years: [setupYear, { ...setupYear, id: 'second' }] }, setupChoice, '2026-12-22'), /Multiple financial years/);
+});
+
+test('quick setup uses existing protected API methods, resumes after a partial failure, and does not duplicate records', async () => {
+  const data = { orgs: [setupOrg], branches: [], warehouses: [], years: [] };
+  const calls = [];
+  let failWarehouse = true;
+  const api = {
+    listOrganizations: async () => data.orgs, listBranches: async () => data.branches,
+    listWarehouses: async () => data.warehouses, listFinancialYears: async () => data.years,
+    createBranch: async (_, body) => { calls.push('branch'); const row = { ...setupBranch, ...body }; data.branches.push(row); return row; },
+    createWarehouse: async (_, body) => { calls.push('warehouse'); if (failWarehouse) throw Error('Quota denied'); const row = { ...setupWarehouse, code: body.code }; data.warehouses.push(row); return row; },
+    createFinancialYear: async (_, body) => { calls.push('year'); const row = { ...setupYear, code: body.code, starts_on: body.startsOn, ends_on: body.endsOn }; data.years.push(row); return row; }
+  };
+  const original = planBusinessSetup(data, setupChoice, indiaBusinessDate());
+  await assert.rejects(executeBusinessSetup(api, 'tenant', setupChoice, original, noop), /Quota denied/);
+  await assert.rejects(executeBusinessSetup(api, 'tenant', setupChoice, original, noop), /structure changed/);
+  failWarehouse = false;
+  const resumed = planBusinessSetup(data, setupChoice, indiaBusinessDate());
+  assert.deepEqual(await executeBusinessSetup(api, 'tenant', setupChoice, resumed, noop), { organizationId: 'org', branchId: 'branch', warehouseId: 'wh' });
+  const completed = planBusinessSetup(data, setupChoice, indiaBusinessDate());
+  await executeBusinessSetup(api, 'tenant', setupChoice, completed, noop);
+  assert.deepEqual(calls, ['branch', 'warehouse', 'warehouse', 'year']);
+});
+
+test('quick setup displays a simple review with existing resources and only missing ones proposed', () => {
+  const year = { ...setupYear, ...indianFinancialYear(indiaBusinessDate()), starts_on: indianFinancialYear(indiaBusinessDate()).startsOn, ends_on: indianFinancialYear(indiaBusinessDate()).endsOn };
+  const html = renderModule(QuickBusinessSetup, {
+    data: { orgs: [setupOrg], branches: [setupBranch], warehouses: [], years: [year] },
+    loading: false, error: '', onRefresh: noop, onComplete: noop, onAdvanced: noop, onCompany: noop
+  });
+  assert.match(html, /Get your business ready/);
+  assert.match(html, /Company 1/);
+  assert.match(html, /Main Warehouse/);
+  assert.match(html, /Already configured/);
+  assert.match(html, /Create missing essentials/);
+  assert.doesNotMatch(html, /Create Organization|Add FY|Add Branch/);
+  const blocked = renderModule(QuickBusinessSetup, { data: { orgs: [], branches: [], warehouses: [], years: [] }, loading: false, error: 'Access unavailable', onRefresh: noop });
+  assert.match(blocked, /Access unavailable/);
+  assert.doesNotMatch(blocked, /Create missing essentials/);
 });
