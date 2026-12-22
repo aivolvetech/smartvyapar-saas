@@ -88,9 +88,12 @@ test('global exception filter sanitizes unexpected internal errors', () => {
   const filter = new AllExceptionsFilter();
   let capturedStatus = 0;
   let capturedBody = null;
+  const logs = [];
+  filter.logger.error = message => logs.push(message);
   const mockHost = {
     switchToHttp: () => ({
       getResponse: () => ({
+        req: { route: { path: '/v1/tenants/:tenantId/sales/documents' } },
         status: (code) => {
           capturedStatus = code;
           return {
@@ -103,9 +106,13 @@ test('global exception filter sanitizes unexpected internal errors', () => {
     })
   };
 
-  filter.catch(new Error('sensitive postgres connection string leak'), mockHost);
+  filter.catch(Object.assign(new Error('sensitive postgres connection string leak'), { code: '42P01', detail: 'private data' }), mockHost);
   assert.equal(capturedStatus, 500);
   assert.deepEqual(capturedBody, { statusCode: 500, message: 'Internal server error' });
+  assert.deepEqual(logs, ['Internal request failure: route=/v1/tenants/:tenantId/sales/documents code=42P01']);
+  filter.catch(Object.assign(new Error('another secret'), { code: 'secret-token' }), mockHost);
+  assert.match(logs[1], /code=UNKNOWN$/);
+  assert.doesNotMatch(logs.join(' '), /private data|connection string|secret-token|another secret/);
 });
 
 test('readiness endpoint returns HTTP 503 when auth or database is unconfigured', async () => {

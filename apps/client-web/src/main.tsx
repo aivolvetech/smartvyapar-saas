@@ -103,7 +103,7 @@ function ClientApp() {
     []
   );
 
-  function showMessage(msg: string, kind: 'success' | 'error' = 'success') {
+  const showMessage = useCallback((msg: string, kind: 'success' | 'error' = 'success') => {
     if (kind === 'error') {
       setError(msg);
       setNotice('');
@@ -111,7 +111,7 @@ function ClientApp() {
       setNotice(msg);
       setError('');
     }
-  }
+  }, []);
 
   useEffect(() => {
     void api

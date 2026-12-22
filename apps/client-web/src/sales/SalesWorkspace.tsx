@@ -64,6 +64,9 @@ export function SalesWorkspace({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState('');
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [metricsError, setMetricsError] = useState('');
   const [rows, setRows] = useState<SalesDocumentSummary[]>([]),
     [hasMore, setMore] = useState(false),
     [doc, setDoc] = useState<SalesDocumentDetail | null>(null),
@@ -120,14 +123,17 @@ export function SalesWorkspace({
       setEditing(undefined);
     }
   }, [warehouses, warehouseId]);
+  const messageRef = useRef(onMessage);
+  useEffect(() => { messageRef.current = onMessage; }, [onMessage]);
   const fail = useCallback(
     (s: string) => {
       setError(s);
-      onMessage(s, 'error');
+      messageRef.current(s, 'error');
     },
-    [onMessage]
+    []
   );
   useEffect(() => {
+    setListError('');
     if (sessionOnly || !scopeId || (fromDate && toDate && fromDate > toDate)) {
       setRows([]);
       setMore(false);
@@ -159,7 +165,7 @@ export function SalesWorkspace({
           }
         })
         .catch((e: Error) => {
-          if (live) fail(e.message);
+          if (live) setListError(e.message);
         })
         .finally(() => {
           if (live) setListLoading(false);
@@ -197,7 +203,7 @@ export function SalesWorkspace({
       .then((d) => {
         if (live) setDoc(d);
       })
-      .catch((e: Error) => fail(e.message));
+      .catch((e: Error) => { if (live) fail(e.message); });
     return () => {
       live = false;
     };
@@ -237,7 +243,10 @@ export function SalesWorkspace({
   }, [api, tenantId, doc, fail]);
   useEffect(() => {
     setMetrics([]);
+    setMetricsError('');
+    setMetricsLoading(false);
     if (!dashboard || !scopeId) return;
+    setMetricsLoading(true);
     let active = true;
     void api
       .salesDashboard(tenantId, scopeId)
@@ -245,12 +254,12 @@ export function SalesWorkspace({
         if (active) setMetrics(r.items);
       })
       .catch((e) => {
-        if (active) fail(e.message);
-      });
+        if (active) setMetricsError(e.message);
+      }).finally(() => { if (active) setMetricsLoading(false); });
     return () => {
       active = false;
     };
-  }, [api, tenantId, scopeId, dashboard, refresh, fail]);
+  }, [api, tenantId, scopeId, dashboard, refresh]);
   useEffect(() => {
     if (doc?.customer_id)
       void api
@@ -415,7 +424,9 @@ export function SalesWorkspace({
               ))}
             </div>
           ) : (
-            <p className="sv-empty-state">Sales summary unavailable or loading.</p>
+            <p className={metricsError ? 'sales-error' : 'sv-empty-state'} role={metricsError ? 'alert' : 'status'}>
+              {metricsError ? `Unable to load sales summary: ${metricsError} Use Refresh to try again.` : metricsLoading ? 'Loading sales summary…' : 'No sales summary available.'}
+            </p>
           )}
         </section>
       )}
@@ -729,6 +740,7 @@ export function SalesWorkspace({
               Reset filters / refresh
             </button>
           </div>
+          {listError && <p role="alert" className="sales-error">Unable to load sales documents: {listError} Use Reset filters / refresh to retry.</p>}
           {fromDate && toDate && fromDate > toDate && (
             <p role="alert" className="sales-error">
               From date must precede to date.
@@ -770,7 +782,7 @@ export function SalesWorkspace({
             {rows.length === 0 && (
               <div className="sv-empty-state" role="status">
                 <strong>
-                  {listLoading ? 'Loading documents…' : 'No documents match these filters.'}
+                  {listLoading ? 'Loading documents…' : listError ? 'Documents could not be loaded.' : 'No documents match these filters.'}
                 </strong>
               </div>
             )}
