@@ -24,3 +24,10 @@
 6. Verify Platform Admin and invitation/MFA flows are unchanged.
 
 Only the first checkpoint is included. Do not merge until quality gates and browser/DB acceptance are reviewed.
+
+## Approved category navigation
+- Main rail groups Workspace, Operations (Master Data, Sales, POS, Purchase, Inventory, Distribution), Finance (Accounting, Banking & Cash, Reports), and System (Administration, Account).
+- A contextual secondary menu groups existing screens by business process; Administration retains its own existing setup rail. Shortcuts, custom modules and published app navigation remain accessible.
+- The Dashboard tab is pinned and restored even from older preferences; tab labels are visible, and the open-tab cap no longer evicts dirty/pinned tabs.
+- Route visibility uses tenant entitlement codes and the existing owner/admin role check. Effective profile/permission-set evaluation remains server-side; the tenant context does not expose the full effective permission matrix. No authorization, posting, database, or API contracts changed.
+- Banking is a legacy Bank Book alias and remains available to existing saved routes; legacy Payments/Receipts/Outstanding views are grouped separately. Business Reports remains explicitly forthcoming.

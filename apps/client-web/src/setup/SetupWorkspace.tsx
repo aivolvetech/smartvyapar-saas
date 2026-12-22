@@ -46,9 +46,9 @@ interface SetupCatalogItem {
     | 'Identity & Access'
     | 'Company & Structure'
     | 'Security & Licensing'
-    | 'Customization (M07)'
-    | 'Automation (M08)'
-    | 'Workspace & Apps (M09)';
+    | 'Customization'
+    | 'Automation'
+    | 'Workspace & Apps';
   title: string;
   summary: string;
   keywords: string;
@@ -127,49 +127,49 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
   },
   {
     id: 'object-manager',
-    category: 'Customization (M07)',
+    category: 'Customization',
     title: 'Object Manager',
     summary: 'Standard & custom objects, 16 field types, object permissions, versions & workspace tabs.',
     keywords: 'object manager custom object fields tabs permissions metadata publish'
   },
   {
     id: 'page-layouts',
-    category: 'Customization (M07)',
+    category: 'Customization',
     title: 'Page Layout Builder',
     summary: 'Drag-and-drop 1/2 column layouts, profile layout assignments & preview.',
     keywords: 'page layout sections drag drop preview profile layout'
   },
   {
     id: 'record-types-rules',
-    category: 'Customization (M07)',
+    category: 'Customization',
     title: 'Record Types & Rules',
     summary: 'Record types, picklist restrictions & declarative AST validation rules.',
     keywords: 'record types picklist restrictions validation rules formula ast'
   },
   {
     id: 'workflows',
-    category: 'Automation (M08)',
+    category: 'Automation',
     title: 'Workflows & Flow Builder',
     summary: 'Visual no-code flows, triggers, decisions, durable worker actions & execution history.',
     keywords: 'workflows flow builder automation trigger decision action wait worker'
   },
   {
     id: 'approvals',
-    category: 'Automation (M08)',
+    category: 'Automation',
     title: 'Approval Processes',
     summary: 'Sequential multi-level approvals, record locking, manager hierarchy & final actions.',
     keywords: 'approvals manager sequential locking submit approve reject recall'
   },
   {
     id: 'app-manager',
-    category: 'Workspace & Apps (M09)',
+    category: 'Workspace & Apps',
     title: 'Application Manager',
     summary: 'Configure business applications, navigation menus, profile availability & default routes.',
     keywords: 'application manager app launcher navigation retail sales inventory accounting service'
   },
   {
     id: 'branding',
-    category: 'Workspace & Apps (M09)',
+    category: 'Workspace & Apps',
     title: 'Branding & Theme Settings',
     summary: 'Company logo, application display name, brand color, theme defaults & preference reset.',
     keywords: 'branding theme dark light compact color logo personalization defaults'

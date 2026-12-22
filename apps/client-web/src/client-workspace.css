@@ -132,3 +132,73 @@
   .rdms-app .sv-dashboard-filters, .rdms-app .sv-dashboard-actions { width: 100%; }
   .rdms-app .sv-dashboard-filters select { flex: 1 1 150px; }
 }
+
+/* Approved category rail + contextual module menu. Both scroll independently of records. */
+.rdms-app { grid-template-columns: 210px minmax(0,1fr); }
+.rdms-app.rdms-sidebar-collapsed { grid-template-columns: 56px minmax(0,1fr); }
+.rdms-app .rdms-sidebar { background: #142139; padding: 14px 10px; min-width: 0; }
+.rdms-app .rdms-sidebar-brand { padding: 0 6px 12px; gap: 8px; }
+.rdms-app .rdms-sidebar-brand span { flex: 0 0 34px; background: #6750d7; }
+.rdms-app .rdms-sidebar-brand strong { font-size: 13px; overflow-wrap: anywhere; }
+.rdms-org-label { display: grid; gap: 4px; padding: 13px 6px; border-bottom: 1px solid #ffffff20; }
+.rdms-org-label strong { font-size: 12px; color: #fff; overflow-wrap: anywhere; }
+.rdms-org-label small { color: #9babc4; font-size: 11px; }
+.rdms-app .rdms-categories .rdms-nav-group { margin: 10px 0; }
+.rdms-app .rdms-categories .rdms-nav-group p { margin: 12px 8px 5px; font-size: 10px; color: #91a3bf; }
+.rdms-app .rdms-categories .rdms-nav-group button { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 8px; margin: 2px 0; font-weight: 500; font-size: 13px; }
+.rdms-app .rdms-categories .rdms-nav-group button.active { background: #6750d7; color: white; font-weight: 650; }
+.rdms-category-icon { width: 17px; height: 17px; flex: 0 0 17px; }
+.rdms-category-chevron { margin-left: auto; opacity: .65; font-size: 17px; }
+.rdms-sidebar-collapsed .rdms-org-label { display: none; }
+.rdms-app.rdms-sidebar-collapsed .rdms-sidebar { padding: 12px 6px; }
+.rdms-app.rdms-sidebar-collapsed .rdms-sidebar-brand { justify-content: center; padding: 0 0 12px; }
+.rdms-app.rdms-sidebar-collapsed .rdms-categories button { justify-content: center; }
+.rdms-app .rdms-topbar { flex-wrap: wrap; justify-content: flex-start; }
+.rdms-app .rdms-search { flex: 1 1 210px; min-width: 160px; max-width: 420px; }
+.rdms-app .rdms-selectors { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+.rdms-app .rdms-selectors select { max-width: 220px; min-width: 0; }
+.rdms-app .rdms-tabbar { padding: 5px 12px 0; min-height: 43px; }
+.rdms-app .rdms-tabbar-list { align-items: stretch; gap: 4px; }
+.rdms-app .rdms-wtab { flex: 0 0 auto; max-width: 240px; min-width: 110px; color: var(--rdms-ink); padding: 7px 10px; border-bottom: 0; }
+.rdms-app .rdms-wtab.active { background: var(--rdms-surface); color: #624acb; border-top: 2px solid #6750d7; }
+.rdms-app .rdms-wtab.pinned { border-style: solid; }
+.rdms-app .rdms-wtab-title { display: block; flex: 1 1 auto; min-width: 0; width: auto; max-width: 200px; padding: 0; background: none; color: inherit; font-weight: 600; font-size: 12px; }
+.rdms-app .rdms-wtab-iconbtn { width: auto; padding: 0 3px; flex: 0 0 auto; background: none; color: inherit; }
+.rdms-app.rdms-dark .rdms-wtab.active { color: #c5b5ff; }
+.rdms-workspace-body { display: flex; flex: 1; min-width: 0; align-items: stretch; }
+.rdms-app .rdms-workspace-body > .rdms-content { flex: 1 1 0; min-width: 0; overflow-x: auto; }
+.rdms-secondary { flex: 0 0 218px; width: 218px; min-width: 0; padding: 14px 10px; background: var(--rdms-surface); border-right: 1px solid var(--rdms-border); color: var(--rdms-ink); align-self: start; position: sticky; top: 0; max-height: 86vh; overflow-y: auto; }
+.rdms-secondary-header { display: flex; align-items: center; justify-content: space-between; padding: 0 7px 8px; font-size: 14px; border-bottom: 1px solid var(--rdms-border); }
+.rdms-app .rdms-secondary-header button { border: 0; background: transparent; padding: 0 7px; font-size: 20px; color: var(--rdms-muted); }
+.rdms-secondary-group { padding-top: 13px; }
+.rdms-secondary-group h3 { color: var(--rdms-muted); text-transform: uppercase; font-size: 10px; line-height: 1.4; letter-spacing: .65px; margin: 0 7px 5px; }
+.rdms-secondary-group small { display: block; padding: 6px 7px; color: var(--rdms-muted); }
+.rdms-app .rdms-secondary-group button { display: block; width: 100%; text-align: left; padding: 9px 8px; margin: 2px 0; border: 0; color: var(--rdms-ink); background: transparent; line-height: 1.4; font-weight: 500; font-size: 12px; overflow-wrap: anywhere; }
+.rdms-app .rdms-secondary-group button:hover { background: #ede9ff; color: #513bbb; }
+.rdms-app .rdms-secondary-group button.selected { background: #ede9ff; color: #513bbb; font-weight: 700; }
+.rdms-app.rdms-dark .rdms-secondary-group button.selected, .rdms-app.rdms-dark .rdms-secondary-group button:hover { background: #38315d; color: #ded4ff; }
+.rdms-app .rdms-quick-actions { margin: 0; }
+.rdms-quick-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px; }
+.rdms-app .rdms-quick-grid button { display: flex; align-items: center; gap: 9px; text-align: left; background: var(--rdms-surface); color: var(--rdms-ink); border: 1px solid var(--rdms-border); min-height: 40px; padding: 9px 10px; }
+.rdms-quick-grid svg { color: #7658d7; }
+.rdms-quick-grid button span { margin-left: auto; color: var(--rdms-muted); }
+.rdms-app .sv-metric:nth-child(1) { border-top-color: #7658e4; }
+.rdms-app .sv-metric:nth-child(2) { border-top-color: #24a398; }
+.rdms-app .sv-metric:nth-child(3) { border-top-color: #4385df; }
+.rdms-app .sv-metric:nth-child(4) { border-top-color: #d9a84c; }
+.rdms-app .setup-shell { grid-template-columns: minmax(180px,218px) minmax(0,1fr); }
+@media(max-width: 1100px) {
+  .rdms-app { grid-template-columns: 180px minmax(0,1fr); }
+  .rdms-secondary { width: 185px; flex-basis: 185px; }
+}
+@media(max-width: 720px) {
+  .rdms-app, .rdms-app.rdms-sidebar-collapsed { grid-template-columns: minmax(0,1fr); }
+  .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 240px; }
+  .rdms-app .rdms-categories { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rdms-app .rdms-categories .rdms-nav-group { flex: 1 1 125px; margin: 0; }
+  .rdms-workspace-body { flex-direction: column; }
+  .rdms-secondary { width: 100%; flex-basis: auto; max-height: 200px; position: static; border-right: 0; border-bottom: 1px solid var(--rdms-border); }
+  .rdms-app .rdms-workspace-body > .rdms-content { width: 100%; flex: 1 1 auto; }
+  .rdms-app .rdms-search { max-width: 100%; }
+  .rdms-app .setup-shell { grid-template-columns: minmax(0,1fr); }
+}

@@ -16,7 +16,13 @@ import type {
   WorkspacePreferenceDto,
   WorkspaceTabDescriptorDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, WorkspaceMetricGrid, WorkspaceMetric, type ListRecord } from '@sv/ui';
+import {
+  RecordDetail,
+  RecordList,
+  WorkspaceMetricGrid,
+  WorkspaceMetric,
+  type ListRecord
+} from '@sv/ui';
 import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
 import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
 import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
@@ -36,7 +42,10 @@ import {
 } from './workspace/UniversalSearchModal.js';
 import { AccountingWorkspace } from './accounting/AccountingWorkspace.js';
 import { DistributionWorkspace } from './distribution/DistributionWorkspace.js';
-import { AdvancedDistributionWorkspace, type AdvancedRoute } from './distribution/AdvancedDistributionWorkspace.js';
+import {
+  AdvancedDistributionWorkspace,
+  type AdvancedRoute
+} from './distribution/AdvancedDistributionWorkspace.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -144,125 +153,480 @@ const STANDARD_MASTER_OBJECT_ROUTE: Partial<Record<string, StandardRoute>> = {
 
 type Route = StandardRoute | `custom:${string}`;
 
-interface NavGroup {
+interface NavItem {
+  route: StandardRoute;
   label: string;
-  items: Array<{ route: StandardRoute; label: string }>;
+  section: string;
+  feature?: string;
+}
+interface NavGroup {
+  area: string;
+  label: string;
+  icon: string;
+  items: NavItem[];
 }
 
+// Presentation metadata only; the API remains authoritative for permissions and scope.
 const NAVIGATION: NavGroup[] = [
   {
+    area: 'Workspace',
     label: 'Workspace',
+    icon: 'layout',
     items: [
-      { route: 'dashboard', label: 'Dashboard' },
-      { route: 'approvals', label: 'My Approvals & Tasks' }
+      { route: 'dashboard', label: 'Dashboard', section: 'Overview' },
+      { route: 'approvals', label: 'My Approvals & Tasks', section: 'Overview' }
     ]
   },
   {
+    area: 'Operations',
     label: 'Master Data',
+    icon: 'database',
     items: [
-      { route: 'products', label: 'Products' },
-      { route: 'categories', label: 'Product Categories' },
-      { route: 'brands', label: 'Brands' },
-      { route: 'units', label: 'Units of Measure' },
-      { route: 'customers', label: 'Customers' },
-      { route: 'suppliers', label: 'Suppliers' },
-      { route: 'price-lists', label: 'Price Lists' },
-      { route: 'tax', label: 'Tax Configuration' }
+      {
+        route: 'products',
+        label: 'Products',
+        section: 'Product Masters',
+        feature: 'product_catalog'
+      },
+      {
+        route: 'categories',
+        label: 'Product Categories',
+        section: 'Product Masters',
+        feature: 'product_catalog'
+      },
+      { route: 'brands', label: 'Brands', section: 'Product Masters', feature: 'product_catalog' },
+      {
+        route: 'units',
+        label: 'Units of Measure',
+        section: 'Product Masters',
+        feature: 'product_catalog'
+      },
+      {
+        route: 'customers',
+        label: 'Customers',
+        section: 'Business Partners',
+        feature: 'customer_management'
+      },
+      {
+        route: 'suppliers',
+        label: 'Suppliers',
+        section: 'Business Partners',
+        feature: 'supplier_management'
+      },
+      {
+        route: 'price-lists',
+        label: 'Price Lists',
+        section: 'Commercial Masters',
+        feature: 'pricing_management'
+      },
+      {
+        route: 'tax',
+        label: 'Tax Configuration',
+        section: 'Commercial Masters',
+        feature: 'tax_configuration'
+      }
     ]
   },
   {
-    label: 'Sales Management',
+    area: 'Operations',
+    label: 'Sales',
+    icon: 'cart',
     items: [
-      { route: 'sales-dashboard', label: 'Sales Dashboard' },
-      { route: 'sales-delivery', label: 'Delivery and Dispatch' },
-      { route: 'sales-pos', label: 'POS Billing' },
-      { route: 'sales-held', label: 'Held Carts' },
-      { route: 'sales-sessions', label: 'POS Sessions' },
-      { route: 'sales-orders', label: 'Sales Orders' },
-      { route: 'sales-invoices', label: 'Sales Invoices' },
-      { route: 'sales-returns', label: 'Sales Returns' },
-      { route: 'credit-notes', label: 'Credit Notes' }
+      {
+        route: 'sales-dashboard',
+        label: 'Sales Dashboard',
+        section: 'Overview',
+        feature: 'sales_orders'
+      },
+      {
+        route: 'sales-orders',
+        label: 'Sales Orders',
+        section: 'Order to Cash',
+        feature: 'sales_orders'
+      },
+      {
+        route: 'sales-delivery',
+        label: 'Delivery and Dispatch',
+        section: 'Order to Cash',
+        feature: 'sales_orders'
+      },
+      {
+        route: 'sales-invoices',
+        label: 'Sales Invoices',
+        section: 'Order to Cash',
+        feature: 'sales_invoices'
+      },
+      {
+        route: 'sales-returns',
+        label: 'Sales Returns',
+        section: 'Returns & Adjustments',
+        feature: 'sales_returns'
+      },
+      {
+        route: 'credit-notes',
+        label: 'Credit Notes',
+        section: 'Returns & Adjustments',
+        feature: 'sales_returns'
+      }
     ]
   },
   {
-    label: 'Purchase Management',
+    area: 'Operations',
+    label: 'POS',
+    icon: 'receipt',
     items: [
-      { route: 'purchase-dashboard', label: 'Purchase Dashboard' },
-      { route: 'purchase-orders', label: 'Purchase Orders' },
-      { route: 'purchase-receipts', label: 'Goods Receipts' },
-      { route: 'purchase-invoices', label: 'Purchase Invoices' },
-      { route: 'purchase-returns', label: 'Purchase Returns' },
-      { route: 'debit-notes', label: 'Debit Notes' }
+      { route: 'sales-pos', label: 'POS Billing', section: 'Point of Sale', feature: 'pos' },
+      { route: 'sales-held', label: 'Held Carts', section: 'Point of Sale', feature: 'pos' },
+      { route: 'sales-sessions', label: 'POS Sessions', section: 'Point of Sale', feature: 'pos' }
     ]
   },
   {
+    area: 'Operations',
+    label: 'Purchase',
+    icon: 'bag',
+    items: [
+      {
+        route: 'purchase-dashboard',
+        label: 'Purchase Dashboard',
+        section: 'Overview',
+        feature: 'purchase_orders'
+      },
+      {
+        route: 'purchase-orders',
+        label: 'Purchase Orders',
+        section: 'Procurement',
+        feature: 'purchase_orders'
+      },
+      {
+        route: 'purchase-receipts',
+        label: 'Goods Receipts',
+        section: 'Procurement',
+        feature: 'purchase_orders'
+      },
+      {
+        route: 'purchase-invoices',
+        label: 'Purchase Invoices',
+        section: 'Procurement',
+        feature: 'purchase_invoices'
+      },
+      {
+        route: 'purchase-returns',
+        label: 'Purchase Returns',
+        section: 'Returns & Adjustments',
+        feature: 'purchase_returns'
+      },
+      {
+        route: 'debit-notes',
+        label: 'Debit Notes',
+        section: 'Returns & Adjustments',
+        feature: 'purchase_returns'
+      }
+    ]
+  },
+  {
+    area: 'Operations',
     label: 'Inventory',
+    icon: 'box',
     items: [
-      { route: 'stock-overview', label: 'Stock Overview' },
-      { route: 'stock-ledger', label: 'Stock Ledger' },
-      { route: 'stock-adjustments', label: 'Stock Adjustments' },
-      { route: 'stock-transfers', label: 'Stock Transfers' },
-      { route: 'warehouse-management', label: 'Warehouse Management' }
+      {
+        route: 'stock-overview',
+        label: 'Stock Overview',
+        section: 'Stock Visibility',
+        feature: 'inventory'
+      },
+      {
+        route: 'stock-ledger',
+        label: 'Stock Ledger',
+        section: 'Stock Visibility',
+        feature: 'inventory'
+      },
+      {
+        route: 'stock-adjustments',
+        label: 'Stock Adjustments',
+        section: 'Stock Operations',
+        feature: 'inventory'
+      },
+      {
+        route: 'stock-transfers',
+        label: 'Stock Transfers',
+        section: 'Stock Operations',
+        feature: 'warehouse_management'
+      },
+      {
+        route: 'warehouse-management',
+        label: 'Warehouse Management',
+        section: 'Storage',
+        feature: 'warehouse_management'
+      }
     ]
   },
   {
+    area: 'Operations',
+    label: 'Distribution',
+    icon: 'truck',
+    items: [
+      {
+        route: 'distribution-dashboard',
+        label: 'Distribution Dashboard',
+        section: 'Overview',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-hierarchy',
+        label: 'Hierarchy',
+        section: 'Network',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-territories',
+        label: 'Territories',
+        section: 'Network',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-routes',
+        label: 'Routes & Beats',
+        section: 'Network',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-stops',
+        label: 'Retailer Route Stops',
+        section: 'Network',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-field-force',
+        label: 'Sales Force & Visits',
+        section: 'Field Operations',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-orders',
+        label: 'Secondary Sales Orders',
+        section: 'Field Operations',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-collections',
+        label: 'Collections',
+        section: 'Field Operations',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-schemes',
+        label: 'Schemes & Promotions',
+        section: 'Trade Programs',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-claims',
+        label: 'Claims & Settlements',
+        section: 'Trade Programs',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-targets',
+        label: 'Sales Targets',
+        section: 'Planning',
+        feature: 'distribution_management'
+      },
+      {
+        route: 'distribution-replenishment',
+        label: 'Stock Replenishment',
+        section: 'Planning',
+        feature: 'distribution_management'
+      }
+    ]
+  },
+  {
+    area: 'Finance',
     label: 'Accounting',
+    icon: 'book',
     items: [
-      { route: 'accounting-dashboard', label: 'Accounting Dashboard' },
-      { route: 'chart-of-accounts', label: 'Chart of Accounts' },
-      { route: 'general-ledger', label: 'General Ledger' },
-      { route: 'journal-entries', label: 'Journal Entries' },
-      { route: 'receipt-vouchers', label: 'Receipt Vouchers' },
-      { route: 'payment-vouchers', label: 'Payment Vouchers' },
-      { route: 'contra-vouchers', label: 'Contra Vouchers' },
-      { route: 'journal-vouchers', label: 'Journal Vouchers' },
-      { route: 'expense-vouchers', label: 'Expense Vouchers' },
-      { route: 'opening-balances', label: 'Opening Balances' },
-      { route: 'pending-approvals', label: 'Pending Approvals' },
-      { route: 'customer-ledger', label: 'Customer Ledger' },
-      { route: 'supplier-ledger', label: 'Supplier Ledger' },
-      { route: 'receivable-aging', label: 'Receivable Aging' },
-      { route: 'payable-aging', label: 'Payable Aging' },
-      { route: 'allocations', label: 'Payment & Credit Allocations' },
-      { route: 'cash-book', label: 'Cash Book' },
-      { route: 'bank-book', label: 'Bank Book' },
-      { route: 'bank-accounts', label: 'Bank Accounts' },
-      { route: 'bank-import', label: 'Bank Statement Import' },
-      { route: 'bank-reconciliation', label: 'Bank Reconciliation' },
-      { route: 'trial-balance', label: 'Trial Balance' },
-      { route: 'profit-loss', label: 'Profit & Loss' },
-      { route: 'balance-sheet', label: 'Balance Sheet' },
-      { route: 'financial-periods', label: 'Financial Periods' },
-      { route: 'accounting-events', label: 'Accounting Event Monitor' },
-      { route: 'banking', label: 'Banking' },
-      { route: 'payments', label: 'Payments' },
-      { route: 'receipts', label: 'Receipts' },
-      { route: 'outstanding', label: 'Outstanding Balances' }
+      {
+        route: 'accounting-dashboard',
+        label: 'Accounting Dashboard',
+        section: 'Overview',
+        feature: 'accounting'
+      },
+      {
+        route: 'chart-of-accounts',
+        label: 'Chart of Accounts',
+        section: 'Books & Ledgers',
+        feature: 'accounting'
+      },
+      {
+        route: 'general-ledger',
+        label: 'General Ledger',
+        section: 'Books & Ledgers',
+        feature: 'accounting'
+      },
+      {
+        route: 'journal-entries',
+        label: 'Journal Entries',
+        section: 'Books & Ledgers',
+        feature: 'accounting'
+      },
+      {
+        route: 'receipt-vouchers',
+        label: 'Receipt Vouchers',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'payment-vouchers',
+        label: 'Payment Vouchers',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'contra-vouchers',
+        label: 'Contra Vouchers',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'journal-vouchers',
+        label: 'Journal Vouchers',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'expense-vouchers',
+        label: 'Expense Vouchers',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'pending-approvals',
+        label: 'Pending Approvals',
+        section: 'Vouchers',
+        feature: 'accounting'
+      },
+      {
+        route: 'customer-ledger',
+        label: 'Customer Ledger',
+        section: 'Receivables & Payables',
+        feature: 'accounting'
+      },
+      {
+        route: 'supplier-ledger',
+        label: 'Supplier Ledger',
+        section: 'Receivables & Payables',
+        feature: 'accounting'
+      },
+      {
+        route: 'receivable-aging',
+        label: 'Receivable Aging',
+        section: 'Receivables & Payables',
+        feature: 'accounting'
+      },
+      {
+        route: 'payable-aging',
+        label: 'Payable Aging',
+        section: 'Receivables & Payables',
+        feature: 'accounting'
+      },
+      {
+        route: 'allocations',
+        label: 'Payment & Credit Allocations',
+        section: 'Receivables & Payables',
+        feature: 'accounting'
+      },
+      {
+        route: 'opening-balances',
+        label: 'Opening Balances',
+        section: 'Financial Controls',
+        feature: 'accounting'
+      },
+      {
+        route: 'financial-periods',
+        label: 'Financial Periods',
+        section: 'Financial Controls',
+        feature: 'accounting'
+      },
+      {
+        route: 'accounting-events',
+        label: 'Accounting Event Monitor',
+        section: 'Financial Controls',
+        feature: 'accounting'
+      },
+      { route: 'payments', label: 'Payments', section: 'Legacy views', feature: 'accounting' },
+      { route: 'receipts', label: 'Receipts', section: 'Legacy views', feature: 'accounting' },
+      {
+        route: 'outstanding',
+        label: 'Outstanding Balances',
+        section: 'Legacy views',
+        feature: 'accounting'
+      }
     ]
   },
   {
-    label: 'Distribution Management',
+    area: 'Finance',
+    label: 'Banking & Cash',
+    icon: 'bank',
     items: [
-      { route: 'distribution-dashboard', label: 'Distribution Dashboard' },
-      { route: 'distribution-territories', label: 'Territories' },
-      { route: 'distribution-routes', label: 'Routes & Beats' },
-      { route: 'distribution-stops', label: 'Retailer Route Stops' },
-      { route: 'distribution-orders', label: 'Secondary Sales Orders' },
-      { route: 'distribution-collections', label: 'Collections' },
-      { route: 'distribution-hierarchy', label: 'Hierarchy' },
-      { route: 'distribution-field-force', label: 'Sales Force & Visits' },
-      { route: 'distribution-schemes', label: 'Schemes & Promotions' },
-      { route: 'distribution-claims', label: 'Claims & Settlements' },
-      { route: 'distribution-targets', label: 'Sales Targets' },
-      { route: 'distribution-replenishment', label: 'Stock Replenishment' },
-      { route: 'distribution-reports', label: 'Distribution Reports' }
+      { route: 'cash-book', label: 'Cash Book', section: 'Cash & Bank', feature: 'accounting' },
+      { route: 'bank-book', label: 'Bank Book', section: 'Cash & Bank', feature: 'accounting' },
+      {
+        route: 'bank-accounts',
+        label: 'Bank Accounts',
+        section: 'Cash & Bank',
+        feature: 'accounting'
+      },
+      {
+        route: 'bank-import',
+        label: 'Bank Statement Import',
+        section: 'Reconciliation',
+        feature: 'accounting'
+      },
+      {
+        route: 'bank-reconciliation',
+        label: 'Bank Reconciliation',
+        section: 'Reconciliation',
+        feature: 'accounting'
+      }
     ]
   },
   {
+    area: 'Finance',
+    label: 'Reports',
+    icon: 'chart',
+    items: [
+      {
+        route: 'trial-balance',
+        label: 'Trial Balance',
+        section: 'Financial Statements',
+        feature: 'accounting'
+      },
+      {
+        route: 'profit-loss',
+        label: 'Profit & Loss',
+        section: 'Financial Statements',
+        feature: 'accounting'
+      },
+      {
+        route: 'balance-sheet',
+        label: 'Balance Sheet',
+        section: 'Financial Statements',
+        feature: 'accounting'
+      },
+      {
+        route: 'distribution-reports',
+        label: 'Distribution Reports',
+        section: 'Distribution Reports',
+        feature: 'distribution_management'
+      },
+      { route: 'reports', label: 'Business Reports', section: 'Coming soon' }
+    ]
+  },
+  {
+    area: 'System',
     label: 'Administration',
-    items: [{ route: 'administration', label: 'Client Setup & Security' }]
-  },
-  { label: 'Reports', items: [{ route: 'reports', label: 'Business Reports' }] }
+    icon: 'settings',
+    items: [{ route: 'administration', label: 'Client Setup & Security', section: 'Setup' }]
+  }
 ];
 
 const DETAIL: Partial<Record<StandardRoute, { title: string; description: string }>> = {
@@ -367,19 +731,59 @@ const DETAIL: Partial<Record<StandardRoute, { title: string; description: string
     title: 'Warehouse Management',
     description: 'Create and control warehouse access by branch and role.'
   },
-  'distribution-dashboard': { title: 'Distribution Dashboard', description: 'Territory coverage, secondary orders, route activity and collections.' },
-  'distribution-territories': { title: 'Distribution Territories', description: 'Maintain organization and branch-scoped distributor territories.' },
-  'distribution-routes': { title: 'Routes & Beats', description: 'Plan recurring distributor routes and field beats.' },
-  'distribution-stops': { title: 'Retailer Route Stops', description: 'Assign authorized retailer customers to route stops.' },
-  'distribution-orders': { title: 'Secondary Sales Orders', description: 'Capture retailer orders with exact quantity, pricing and GST totals.' },
-  'distribution-collections': { title: 'Collections', description: 'Record and reverse distributor or retailer collection references with audit reasons.' },
-  'distribution-hierarchy': { title: 'Distribution Hierarchy', description: 'Configure distribution levels, nodes and dated assignments.' },
-  'distribution-field-force': { title: 'Sales Force & Visits', description: 'Assign representatives and manage outlet visits.' },
-  'distribution-schemes': { title: 'Schemes & Promotions', description: 'Configure and approve server-calculated promotions.' },
-  'distribution-claims': { title: 'Claims & Settlements', description: 'Review claims and settle approved reimbursements through Accounting.' },
-  'distribution-targets': { title: 'Sales Targets', description: 'Approve targets and compare actual posted performance.' },
-  'distribution-replenishment': { title: 'Stock Replenishment', description: 'Review stock shortages and create authorized draft Purchase Orders.' },
-  'distribution-reports': { title: 'Distribution Reports', description: 'Scope-aware operational reports with print and CSV export.' },
+  'distribution-dashboard': {
+    title: 'Distribution Dashboard',
+    description: 'Territory coverage, secondary orders, route activity and collections.'
+  },
+  'distribution-territories': {
+    title: 'Distribution Territories',
+    description: 'Maintain organization and branch-scoped distributor territories.'
+  },
+  'distribution-routes': {
+    title: 'Routes & Beats',
+    description: 'Plan recurring distributor routes and field beats.'
+  },
+  'distribution-stops': {
+    title: 'Retailer Route Stops',
+    description: 'Assign authorized retailer customers to route stops.'
+  },
+  'distribution-orders': {
+    title: 'Secondary Sales Orders',
+    description: 'Capture retailer orders with exact quantity, pricing and GST totals.'
+  },
+  'distribution-collections': {
+    title: 'Collections',
+    description:
+      'Record and reverse distributor or retailer collection references with audit reasons.'
+  },
+  'distribution-hierarchy': {
+    title: 'Distribution Hierarchy',
+    description: 'Configure distribution levels, nodes and dated assignments.'
+  },
+  'distribution-field-force': {
+    title: 'Sales Force & Visits',
+    description: 'Assign representatives and manage outlet visits.'
+  },
+  'distribution-schemes': {
+    title: 'Schemes & Promotions',
+    description: 'Configure and approve server-calculated promotions.'
+  },
+  'distribution-claims': {
+    title: 'Claims & Settlements',
+    description: 'Review claims and settle approved reimbursements through Accounting.'
+  },
+  'distribution-targets': {
+    title: 'Sales Targets',
+    description: 'Approve targets and compare actual posted performance.'
+  },
+  'distribution-replenishment': {
+    title: 'Stock Replenishment',
+    description: 'Review stock shortages and create authorized draft Purchase Orders.'
+  },
+  'distribution-reports': {
+    title: 'Distribution Reports',
+    description: 'Scope-aware operational reports with print and CSV export.'
+  },
   'customer-ledger': {
     title: 'Customer Ledger',
     description: 'Customer transactions, receipts and running balance.'
@@ -420,23 +824,36 @@ const DETAIL: Partial<Record<StandardRoute, { title: string; description: string
   }
 };
 
-function Icon({ route }: { route: Route }) {
-  const icons: Partial<Record<Route, string>> = {
-    dashboard: '▦',
-    products: '◫',
-    customers: '◉',
-    suppliers: '◌',
-    'sales-orders': '↗',
-    'purchase-orders': '↙',
-    'stock-overview': '▤',
-    banking: '◈',
-    administration: '⚙',
-    reports: '▥'
+function NavigationIcon({ name }: { name: string }) {
+  const paths: Record<string, string> = {
+    layout: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    database: 'M4 5a8 3 0 1 0 16 0 8 3 0 1 0-16 0 M4 5v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0',
+    cart: 'M3 4h3l3 12h10l3-9H7 M10 20h.01 M18 20h.01',
+    receipt: 'M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h8 M8 16h4',
+    bag: 'M5 8h14l2 13H3z M8 8V6a4 4 0 0 1 8 0v2',
+    box: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',
+    truck: 'M3 6h12v12H3z M15 10h4l3 4v4h-7 M7 20h.01 M18 20h.01',
+    book: 'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h8',
+    bank: 'M3 9l9-6 9 6z M5 12v6 M10 12v6 M14 12v6 M19 12v6 M3 21h18',
+    chart: 'M4 3v18h17 M8 17v-5 M13 17V8 M18 17V5',
+    settings:
+      'M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1 M12 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12',
+    star: 'M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z',
+    user: 'M12 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2'
   };
   return (
-    <span className="rdms-nav-icon" aria-hidden="true">
-      {icons[route] ?? '·'}
-    </span>
+    <svg
+      className="rdms-category-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name] ?? paths.layout} />
+    </svg>
   );
 }
 
@@ -545,7 +962,8 @@ function Dashboard({
       <div className="panel">
         <h2>Your business locations ({directoryRecords.length})</h2>
         <p className="rdms-muted">
-          Organizations and branches available to your account. Select a location to see its details.
+          Organizations and branches available to your account. Select a location to see its
+          details.
         </p>
         <RecordList records={directoryRecords} onOpen={onOpenRecord} />
       </div>
@@ -564,6 +982,14 @@ function Dashboard({
     </>
   );
 }
+
+const DEFAULT_DASHBOARD_TAB: WorkspaceTabDescriptorDto = {
+  id: 'mod:dashboard',
+  kind: 'DASHBOARD',
+  route: 'dashboard',
+  title: 'Dashboard',
+  pinned: true
+};
 
 export function RdmsWorkspace({
   tenantId,
@@ -590,20 +1016,36 @@ export function RdmsWorkspace({
   onSwitchWorkspace: () => void;
   onSignOutAll?: () => void;
 }) {
-  const DEFAULT_DASHBOARD_TAB: WorkspaceTabDescriptorDto = {
-    id: 'mod:dashboard',
-    kind: 'DASHBOARD',
-    route: 'dashboard',
-    title: 'Executive Dashboard',
-    pinned: true
-  };
+  const canAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+  const visibleNavigation = useMemo(
+    () =>
+      NAVIGATION.map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            (item.route !== 'administration' || canAdmin) &&
+            (!item.feature || ctx.features.includes(item.feature)) &&
+          (item.feature !== 'pos' || ctx.features.includes('sales_invoices'))
+        )
+      })).filter((group) => group.items.length > 0),
+    [canAdmin, ctx.features]
+  );
+  const allowedStandard = useMemo(
+    () =>
+      new Set<StandardRoute>([
+        ...visibleNavigation.flatMap((group) => group.items.map((item) => item.route)),
+        ...(ctx.features.includes('accounting') ? ['banking' as const] : [])
+      ]),
+    [visibleNavigation, ctx.features]
+  );
 
   const [route, setRoute] = useState<Route>('dashboard');
   const storageKey = 'rdms-ui:' + tenantId + ':' + userEmail;
   const [collapsed, setCollapsed] = useState(false);
   const [favorites, setFavorites] = useState<Route[]>([]);
   const [recent, setRecent] = useState<Route[]>([]);
-  const [closed, setClosed] = useState<string[]>([]);
+  const [menuOverride, setMenuOverride] = useState<string | null>(null);
+  const [secondaryHidden, setSecondaryHidden] = useState(false);
   const [ready, setReady] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
@@ -652,7 +1094,6 @@ export function RdmsWorkspace({
           ? saved.recent.filter((id: Route) => id in DETAIL || String(id).startsWith('custom:'))
           : []
       );
-      setClosed(Array.isArray(saved.closed) ? saved.closed : []);
       if (saved.theme === 'dark' || saved.theme === 'light') {
         setTheme(saved.theme);
       }
@@ -665,15 +1106,12 @@ export function RdmsWorkspace({
   useEffect(() => {
     if (ready) {
       try {
-        localStorage.setItem(
-          storageKey,
-          JSON.stringify({ collapsed, favorites, recent, closed, theme })
-        );
+        localStorage.setItem(storageKey, JSON.stringify({ collapsed, favorites, recent, theme }));
       } catch {
         /* Storage unavailable. */
       }
     }
-  }, [ready, storageKey, collapsed, favorites, recent, closed, theme]);
+  }, [ready, storageKey, collapsed, favorites, recent, theme]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -757,13 +1195,17 @@ export function RdmsWorkspace({
             if ((tb.kind === 'CUSTOM_OBJECT' || tb.kind === 'RECORD') && tb.objectApiName) {
               return allowedObjNames.has(tb.objectApiName);
             }
-            return true;
+            return allowedStandard.has(tb.route as StandardRoute);
           });
-          if (validRestored.length > 0) {
-            setOpenTabs(validRestored);
-            setActiveTabId(validRestored[0]!.id);
-            setRoute(validRestored[0]!.route as Route);
-          }
+          const restored = [
+            DEFAULT_DASHBOARD_TAB,
+            ...validRestored.filter(
+              (tb) => tb.route !== 'dashboard' && tb.id !== DEFAULT_DASHBOARD_TAB.id
+            )
+          ];
+          setOpenTabs(restored);
+          setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
+          setRoute('dashboard');
         }
       } else if (brandInfo) {
         setTheme(brandInfo.default_theme);
@@ -774,7 +1216,7 @@ export function RdmsWorkspace({
     return () => {
       active = false;
     };
-  }, [api, tenantId, ctx.role]);
+  }, [api, tenantId, ctx.role, allowedStandard]);
 
   function refreshCustomTabs() {
     void api
@@ -817,11 +1259,20 @@ export function RdmsWorkspace({
   }
 
   function openWorkspaceTab(tab: WorkspaceTabDescriptorDto) {
+    if (!tab.route.startsWith('custom:') && !allowedStandard.has(tab.route as StandardRoute)) {
+      onMessage('This module is not available in your workspace.', 'error');
+      return;
+    }
+    setMenuOverride(null);
+    setSecondaryHidden(false);
+    const current = openTabs.find((t) => t.id === tab.id);
+    if (!current && openTabs.length >= 20) {
+      onMessage('Close a workspace tab before opening another (maximum 20).', 'error');
+      return;
+    }
     setOpenTabs((prev) => {
-      const existing = prev.find(
-        (t) => t.id === tab.id || (tab.recordId && t.recordId === tab.recordId)
-      );
-      const next = existing ? prev : [...prev.slice(-19), tab];
+      const existing = prev.find((t) => t.id === tab.id);
+      const next = existing ? prev : [...prev, tab];
       const sorted = [...next.filter((t) => t.pinned), ...next.filter((t) => !t.pinned)];
       persistWorkspacePrefs({ openTabsJson: sorted });
       return sorted;
@@ -855,6 +1306,7 @@ export function RdmsWorkspace({
   }
 
   function closeWorkspaceTab(tabId: string) {
+    if (tabId === DEFAULT_DASHBOARD_TAB.id) return;
     if (
       dirtyTabs[tabId] &&
       !window.confirm('You have unsaved form changes in this tab. Close anyway?')
@@ -903,6 +1355,7 @@ export function RdmsWorkspace({
   }
 
   function togglePinTab(tabId: string) {
+    if (tabId === DEFAULT_DASHBOARD_TAB.id) return;
     setOpenTabs((prev) => {
       const mapped = prev.map((t) => (t.id === tabId ? { ...t, pinned: !t.pinned } : t));
       const sorted = [...mapped.filter((t) => t.pinned), ...mapped.filter((t) => !t.pinned)];
@@ -927,7 +1380,10 @@ export function RdmsWorkspace({
   }
 
   function visit(id: Route) {
-    setRoute(id);
+    if (!id.startsWith('custom:') && !allowedStandard.has(id as StandardRoute)) {
+      onMessage('This module is not available in your workspace.', 'error');
+      return;
+    }
     setSelectedRecord(null);
     setRecent((items) => [id, ...items.filter((r) => r !== id)].slice(0, 5));
     const tab = buildTabDescriptor(id);
@@ -978,7 +1434,6 @@ export function RdmsWorkspace({
   }
 
   const tenant = tenants.find((item) => item.id === tenantId);
-  const canAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
   const getRouteTitle = (r: Route): string => {
     if (r.startsWith('custom:')) {
       const apiName = r.slice('custom:'.length);
@@ -989,7 +1444,7 @@ export function RdmsWorkspace({
   const results = useMemo(
     () =>
       [
-        ...NAVIGATION.flatMap((group) => group.items),
+        ...visibleNavigation.flatMap((group) => group.items),
         ...customTabs
           .filter((t) => t.object_api_name)
           .map((t) => ({
@@ -999,7 +1454,7 @@ export function RdmsWorkspace({
       ]
         .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
         .slice(0, 7),
-    [search, customTabs]
+    [search, customTabs, visibleNavigation]
   );
   const activeCustomTab = route.startsWith('custom:')
     ? (customTabs.find((t) => t.object_api_name === route.slice('custom:'.length)) ?? null)
@@ -1018,6 +1473,55 @@ export function RdmsWorkspace({
     : warehouses;
 
   const activeApp = workspaceApps.find((a) => a.id === activeAppId) ?? null;
+
+  const activeCategory =
+    menuOverride ??
+    (route.startsWith('custom:')
+      ? 'Custom Modules'
+      : (visibleNavigation.find((group) =>
+          group.items.some(
+            (item) => item.route === route || (route === 'banking' && item.route === 'bank-book')
+          )
+        )?.label ?? 'Workspace'));
+  const activeGroup = visibleNavigation.find((group) => group.label === activeCategory);
+  const appNavItems = (
+    activeApp?.published_config_json?.navItems ??
+    activeApp?.nav_items_json ??
+    []
+  )
+    .map((ni) => ({
+      ...ni,
+      mappedRoute: (ni.objectApiName
+        ? `custom:${ni.objectApiName}`
+        : ni.route.startsWith('object:')
+          ? `custom:${ni.route.slice(7)}`
+          : ni.route === 'setup'
+            ? 'administration'
+            : ni.route) as Route
+    }))
+    .filter(
+      (ni) =>
+        ni.mappedRoute.startsWith('custom:') || allowedStandard.has(ni.mappedRoute as StandardRoute)
+    );
+  const shortcutAllowed = (id: Route) =>
+    id.startsWith('custom:')
+      ? customTabs.some((t) => `custom:${t.object_api_name}` === id)
+      : allowedStandard.has(id as StandardRoute);
+  const showSecondary =
+    !secondaryHidden &&
+    activeCategory !== 'Administration' &&
+    (activeCategory !== 'Workspace' || route !== 'dashboard' || menuOverride === 'Workspace');
+  const renderMenuItem = (id: Route, label: string, key: string = id) => (
+    <button
+      type="button"
+      key={key}
+      className={route === id ? 'selected' : ''}
+      aria-current={route === id ? 'page' : undefined}
+      onClick={() => visit(id)}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div
@@ -1041,143 +1545,97 @@ export function RdmsWorkspace({
             {collapsed ? '' : tenantBranding?.app_display_name || branding.productName}
           </strong>
         </div>
-        <nav aria-label="Modules">
-          {activeApp &&
-            (activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).length > 0 &&
-            !collapsed && (
-              <div className="rdms-nav-group">
-                <p>App: {activeApp.name}</p>
-                {(activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).map(
-                  (ni) => {
-                    const mappedRoute = (
-                      ni.objectApiName
-                        ? `custom:${ni.objectApiName}`
-                        : ni.route.startsWith('object:')
-                          ? `custom:${ni.route.slice('object:'.length)}`
-                          : ni.route === 'setup'
-                            ? 'administration'
-                            : ni.route
-                    ) as Route;
-                    return (
-                      <button
-                        type="button"
-                        key={ni.id}
-                        className={route === mappedRoute ? 'active' : ''}
-                        onClick={() => visit(mappedRoute)}
-                      >
-                        <span>▸ {ni.label}</span>
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            )}
-          {!collapsed && (
-            <div className="rdms-nav-group">
-              <p>Quick access</p>
-              <button type="button" onClick={() => visit('dashboard')}>
-                <span>Dashboard</span>
-              </button>
-              <button type="button" onClick={() => visit('approvals')}>
-                <span>My Approvals &amp; Tasks</span>
-              </button>
-              <button type="button" onClick={() => visit('administration')}>
-                <span>Administration</span>
-              </button>
-              {favorites.map((id) => (
-                <button type="button" key={id} onClick={() => visit(id)}>
-                  <span>★ {getRouteTitle(id)}</span>
-                </button>
-              ))}
-              {recent.length > 0 && (
-                <details>
-                  <summary>Recently visited</summary>
-                  {recent.map((id) => (
-                    <button type="button" key={id} onClick={() => visit(id)}>
-                      <span>{getRouteTitle(id)}</span>
-                    </button>
-                  ))}
-                </details>
-              )}
-            </div>
-          )}
-
-          {customTabs.length > 0 && (
-            <div className="rdms-nav-group">
-              {!collapsed && <p>Custom Modules</p>}
-              {customTabs
-                .filter((t) => t.object_api_name)
-                .map((tab) => {
-                  const tabRoute: Route = `custom:${tab.object_api_name!}`;
-                  return (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      title={tab.label}
-                      aria-current={route === tabRoute ? 'page' : undefined}
-                      className={route === tabRoute ? 'active' : ''}
-                      onClick={() => visit(tabRoute)}
-                    >
-                      <span aria-hidden="true">◆</span>
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          )}
-
-          {NAVIGATION.map((group) => (
-            <div className="rdms-nav-group" key={group.label}>
-              {!collapsed && (
-                <button
-                  type="button"
-                  aria-expanded={!closed.includes(group.label)}
-                  onClick={() =>
-                    setClosed((items) =>
-                      items.includes(group.label)
-                        ? items.filter((x) => x !== group.label)
-                        : [...items, group.label]
-                    )
-                  }
-                >
-                  <span>
-                    {group.label} {closed.includes(group.label) ? '+' : '−'}
-                  </span>
-                </button>
-              )}
-              {(collapsed || !closed.includes(group.label)) &&
-                group.items.map((item) => (
+        <div className="rdms-org-label">
+          <strong>{tenant?.name ?? 'Workspace'}</strong>
+          <small>Distributor workspace</small>
+        </div>
+        <nav aria-label="Modules" className="rdms-categories">
+          {['Workspace', 'Operations', 'Finance', 'System'].map((area) => (
+            <div className="rdms-nav-group" key={area}>
+              {area !== 'Workspace' && <p>{area}</p>}
+              {visibleNavigation
+                .filter((group) => group.area === area)
+                .map((group) => (
                   <button
                     type="button"
-                    key={item.route}
-                    title={item.label}
-                    aria-current={route === item.route ? 'page' : undefined}
-                    className={route === item.route ? 'active' : ''}
-                    onClick={() => visit(item.route)}
+                    key={group.label}
+                    title={group.label}
+                    aria-label={group.label}
+                    aria-current={activeCategory === group.label ? 'true' : undefined}
+                    className={activeCategory === group.label ? 'active' : ''}
+                    onClick={() => {
+                      if (!group.items.some((item) => item.route === route))
+                        visit(group.items[0]!.route);
+                      setMenuOverride(group.label);
+                      setSecondaryHidden(false);
+                    }}
                   >
-                    <Icon route={item.route} />
-                    <span>{item.label}</span>
+                    <NavigationIcon name={group.icon} />
+                    <span>{group.label}</span>
+                    <span className="rdms-category-chevron">›</span>
                   </button>
                 ))}
-            </div>
-          ))}
-
-          {!collapsed && (
-            <div className="rdms-nav-group">
-              <p>Security &amp; Session</p>
-              <button type="button" onClick={onSetupMfa}>
-                <span>Verify / Set Up MFA</span>
-              </button>
-              <button type="button" onClick={onSwitchWorkspace}>
-                <span>Switch Workspace</span>
-              </button>
-              {onSignOutAll && (
-                <button type="button" onClick={onSignOutAll}>
-                  <span>Sign Out All Devices</span>
+              {area === 'Workspace' && (
+                <button
+                  type="button"
+                  title="Shortcuts"
+                  aria-label="Shortcuts"
+                  className={activeCategory === 'Shortcuts' ? 'active' : ''}
+                  onClick={() => {
+                    setMenuOverride('Shortcuts');
+                    setSecondaryHidden(false);
+                  }}
+                >
+                  <NavigationIcon name="star" />
+                  <span>Shortcuts</span>
+                  <span className="rdms-category-chevron">›</span>
+                </button>
+              )}
+              {area === 'Operations' && customTabs.some((tab) => tab.object_api_name) && (
+                <button
+                  type="button"
+                  title="Custom Modules"
+                  aria-label="Custom Modules"
+                  className={activeCategory === 'Custom Modules' ? 'active' : ''}
+                  onClick={() => {
+                    setMenuOverride('Custom Modules');
+                    setSecondaryHidden(false);
+                  }}
+                >
+                  <NavigationIcon name="box" />
+                  <span>Custom Modules</span>
+                  <span className="rdms-category-chevron">›</span>
+                </button>
+              )}
+              {area === 'Operations' && activeApp && appNavItems.length > 0 && (
+                <button
+                  type="button"
+                  title={activeApp.name}
+                  aria-label="Application menu"
+                  className={activeCategory === 'Application' ? 'active' : ''}
+                  onClick={() => {
+                    setMenuOverride('Application');
+                    setSecondaryHidden(false);
+                  }}
+                >
+                  <NavigationIcon name="layout" />
+                  <span>{activeApp.name}</span>
+                  <span className="rdms-category-chevron">›</span>
+                </button>
+              )}
+              {area === 'System' && (
+                <button
+                  type="button"
+                  title="Account"
+                  aria-label="Account"
+                  onClick={() => setShowProfileCard((v) => !v)}
+                >
+                  <NavigationIcon name="user" />
+                  <span>Account</span>
                 </button>
               )}
             </div>
-          )}
+          ))}
         </nav>
       </aside>
 
@@ -1333,6 +1791,8 @@ export function RdmsWorkspace({
           <button
             type="button"
             className="rdms-profile"
+            aria-label="Account and session"
+            aria-expanded={showProfileCard}
             onClick={() => setShowProfileCard(!showProfileCard)}
           >
             <span>{userEmail.slice(0, 1).toUpperCase()}</span>
@@ -1363,6 +1823,8 @@ export function RdmsWorkspace({
                     type="button"
                     className="rdms-wtab-title"
                     onClick={() => {
+                      setMenuOverride(null);
+                      setSecondaryHidden(false);
                       setActiveTabId(tab.id);
                       setRoute(tab.route as Route);
                     }}
@@ -1370,17 +1832,19 @@ export function RdmsWorkspace({
                   >
                     {isDirty ? '● ' : ''}
                     {tab.pinned ? '📌 ' : ''}
-                    {tab.title}
+                    {tab.title || getRouteTitle(tab.route as Route)}
                   </button>
-                  <button
-                    type="button"
-                    className="rdms-wtab-iconbtn"
-                    title={tab.pinned ? 'Unpin tab' : 'Pin tab'}
-                    aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'}
-                    onClick={() => togglePinTab(tab.id)}
-                  >
-                    •
-                  </button>
+                  {tab.id !== DEFAULT_DASHBOARD_TAB.id && (
+                    <button
+                      type="button"
+                      className="rdms-wtab-iconbtn"
+                      title={tab.pinned ? 'Unpin tab' : 'Pin tab'}
+                      aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'}
+                      onClick={() => togglePinTab(tab.id)}
+                    >
+                      {tab.pinned ? '◆' : '◇'}
+                    </button>
+                  )}
                   {openTabs.length > 1 && !tab.pinned && (
                     <button
                       type="button"
@@ -1433,6 +1897,8 @@ export function RdmsWorkspace({
                 type="button"
                 className={t.id === activeTabId ? 'primary' : ''}
                 onClick={() => {
+                  setMenuOverride(null);
+                  setSecondaryHidden(false);
                   setActiveTabId(t.id);
                   setRoute(t.route as Route);
                   setShowOverflowTabs(false);
@@ -1444,459 +1910,526 @@ export function RdmsWorkspace({
           </div>
         )}
 
-        <main className="rdms-content">
-          {notifications && (
-            <div role="status" className="panel">
-              <div className="actions" style={{ justifyContent: 'space-between' }}>
-                <h2 style={{ margin: 0 }}>In-App Notifications</h2>
+        <div className="rdms-workspace-body">
+          {showSecondary && (
+            <nav className="rdms-secondary" aria-label={activeCategory + ' screens'}>
+              <div className="rdms-secondary-header">
+                <strong>{activeCategory}</strong>
+                <button
+                  type="button"
+                  title="Hide module menu"
+                  aria-label="Hide module menu"
+                  onClick={() => setSecondaryHidden(true)}
+                >
+                  ‹
+                </button>
+              </div>
+              {activeGroup &&
+                Array.from(new Set(activeGroup.items.map((item) => item.section))).map(
+                  (section) => (
+                    <div className="rdms-secondary-group" key={section}>
+                      <h3>{section}</h3>
+                      {activeGroup.items
+                        .filter((item) => item.section === section)
+                        .map((item) => renderMenuItem(item.route, item.label))}
+                    </div>
+                  )
+                )}
+              {activeCategory === 'Shortcuts' && (
+                <>
+                  <div className="rdms-secondary-group">
+                    <h3>Favourites</h3>
+                    {favorites
+                      .filter(shortcutAllowed)
+                      .map((id) => renderMenuItem(id, getRouteTitle(id)))}
+                    {!favorites.filter(shortcutAllowed).length && <small>No favourites yet</small>}
+                  </div>
+                  <div className="rdms-secondary-group">
+                    <h3>Recently visited</h3>
+                    {recent
+                      .filter(shortcutAllowed)
+                      .map((id) => renderMenuItem(id, getRouteTitle(id)))}
+                  </div>
+                </>
+              )}
+              {activeCategory === 'Custom Modules' && (
+                <div className="rdms-secondary-group">
+                  {customTabs
+                    .filter((t) => t.object_api_name)
+                    .map((t) => renderMenuItem(`custom:${t.object_api_name}`, t.label))}
+                </div>
+              )}
+              {activeCategory === 'Application' && (
+                <div className="rdms-secondary-group">
+                  {appNavItems.map((ni) => renderMenuItem(ni.mappedRoute, ni.label, ni.id))}
+                </div>
+              )}
+            </nav>
+          )}
+          <main className="rdms-content">
+            {notifications && (
+              <div role="status" className="panel">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <h2 style={{ margin: 0 }}>In-App Notifications</h2>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifications(false);
+                        visit('approvals');
+                      }}
+                    >
+                      Open Approvals &amp; Tasks
+                    </button>
+                    <button type="button" onClick={() => setNotifications(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+                {notificationFeed.length === 0 ? (
+                  <p className="rdms-muted">No notifications yet.</p>
+                ) : (
+                  <ul style={{ marginBottom: 0 }}>
+                    {notificationFeed.slice(0, 5).map((n) => (
+                      <li key={n.id}>
+                        <strong>{n.title}:</strong> {n.body} {!n.read_at ? '(Unread)' : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {showProfileCard && (
+              <div className="panel">
+                <h2>Account &amp; Workspace Session</h2>
+                <p>
+                  <strong>Email:</strong> {userEmail} · <strong>Role:</strong> {ctx.role} ·{' '}
+                  <strong>License:</strong> {ctx.license?.status ?? 'Unlicensed'}
+                </p>
                 <div className="actions">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotifications(false);
-                      visit('approvals');
-                    }}
-                  >
-                    Open Approvals &amp; Tasks
+                  <button type="button" className="primary" onClick={onSetupMfa}>
+                    Verify / Set Up MFA
                   </button>
-                  <button type="button" onClick={() => setNotifications(false)}>
+                  <button type="button" onClick={onSwitchWorkspace}>
+                    Switch Workspace
+                  </button>
+                  {onSignOutAll && (
+                    <button type="button" onClick={onSignOutAll}>
+                      Sign Out All Devices
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowProfileCard(false)}>
                     Close
                   </button>
                 </div>
               </div>
-              {notificationFeed.length === 0 ? (
-                <p className="rdms-muted">No notifications yet.</p>
-              ) : (
-                <ul style={{ marginBottom: 0 }}>
-                  {notificationFeed.slice(0, 5).map((n) => (
-                    <li key={n.id}>
-                      <strong>{n.title}:</strong> {n.body} {!n.read_at ? '(Unread)' : ''}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+            )}
 
-          {showProfileCard && (
-            <div className="panel">
-              <h2>Account &amp; Workspace Session</h2>
-              <p>
-                <strong>Email:</strong> {userEmail} · <strong>Role:</strong> {ctx.role} ·{' '}
-                <strong>License:</strong> {ctx.license?.status ?? 'Unlicensed'}
-              </p>
-              <div className="actions">
-                <button type="button" className="primary" onClick={onSetupMfa}>
-                  Verify / Set Up MFA
-                </button>
-                <button type="button" onClick={onSwitchWorkspace}>
-                  Switch Workspace
-                </button>
-                <button type="button" onClick={() => setShowProfileCard(false)}>
-                  Close
-                </button>
+            <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <nav className="rdms-breadcrumb" aria-label="Breadcrumb" style={{ marginBottom: 0 }}>
+                <span>{activeCategory}</span>
+                <b>/</b>
+                <span>{meta.title}</span>
+              </nav>
+              <button
+                type="button"
+                aria-pressed={favorites.includes(route)}
+                onClick={() =>
+                  setFavorites((items) =>
+                    items.includes(route) ? items.filter((id) => id !== route) : [...items, route]
+                  )
+                }
+              >
+                {favorites.includes(route) ? '★ Remove favourite' : '☆ Add favourite'}
+              </button>
+            </div>
+
+            {route !== 'dashboard' && (
+              <div className="rdms-title-row">
+                <div>
+                  <h1>{meta.title}</h1>
+                  <p>{meta.description}</p>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-            <nav className="rdms-breadcrumb" aria-label="Breadcrumb" style={{ marginBottom: 0 }}>
-              <span>Workspace</span>
-              <b>/</b>
-              <span>{meta.title}</span>
-            </nav>
-            <button
-              type="button"
-              aria-pressed={favorites.includes(route)}
-              onClick={() =>
-                setFavorites((items) =>
-                  items.includes(route) ? items.filter((id) => id !== route) : [...items, route]
-                )
-              }
-            >
-              {favorites.includes(route) ? '★ Remove favourite' : '☆ Add favourite'}
-            </button>
-          </div>
-
-          {route !== 'dashboard' && (
-            <div className="rdms-title-row">
-              <div>
-                <h1>{meta.title}</h1>
-                <p>{meta.description}</p>
-              </div>
-              {route !== 'administration' &&
-                route !== 'approvals' &&
-                !route.startsWith('custom:') &&
-                ![
-                  'products',
-                  'categories',
-                  'brands',
-                  'units',
-                  'customers',
-                  'suppliers',
-                  'price-lists',
-                  'tax',
-                  'sales-dashboard',
-                  'sales-orders',
-                  'sales-invoices',
-                  'sales-returns',
-                  'credit-notes',
-                  'sales-delivery',
-                  'sales-pos',
-                  'sales-held',
-                  'sales-sessions',
-                  'purchase-dashboard',
-                  'purchase-orders',
-                  'purchase-receipts',
-                  'purchase-invoices',
-                  'purchase-returns',
-                  'debit-notes',
-                  'stock-overview',
-                  'stock-ledger',
-                  'stock-adjustments',
-                  'stock-transfers',
-                  'warehouse-management',
-                  'distribution-dashboard',
-                  'distribution-territories',
-                  'distribution-routes',
-                  'distribution-stops',
-                  'distribution-orders',
-                  'distribution-collections',
-                  'distribution-hierarchy',
-                  'distribution-field-force',
-                  'distribution-schemes',
-                  'distribution-claims',
-                  'distribution-targets',
-                  'distribution-replenishment',
-                  'distribution-reports'
-                ].includes(route) && (
-                  <button type="button" disabled className="primary">
-                    Create {meta.title.replace(/s$/, '')}
-                  </button>
-                )}
-            </div>
-          )}
-
-          {openTabs.map((tab) => {
-            const visible = tab.id === activeTabId;
-            return (
-              <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
-                {tab.kind === 'DASHBOARD' ? (
-                  <div style={{ display: 'grid', gap: 16 }}>
-                    <Dashboard
-                      tenant={tenant}
-                      ctx={ctx}
-                      orgs={orgs}
-                      branches={visibleBranches}
-                      warehouses={visibleWarehouses}
-                      selectedRecord={selectedRecord}
-                      onOpenRecord={handleOpenRecord}
-                      onCloseRecord={() => setSelectedRecord(null)}
-                    >
-                    <DashboardBuilderPanel
+            {openTabs.map((tab) => {
+              const visible = tab.id === activeTabId;
+              return (
+                <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
+                  {tab.kind === 'DASHBOARD' ? (
+                    <div style={{ display: 'grid', gap: 16 }}>
+                      <Dashboard
+                        tenant={tenant}
+                        ctx={ctx}
+                        orgs={orgs}
+                        branches={visibleBranches}
+                        warehouses={visibleWarehouses}
+                        selectedRecord={selectedRecord}
+                        onOpenRecord={handleOpenRecord}
+                        onCloseRecord={() => setSelectedRecord(null)}
+                      >
+                        <div className="panel rdms-quick-actions">
+                          <h2>Quick actions</h2>
+                          <div className="rdms-quick-grid">
+                            {(
+                              [
+                                ['sales-orders', 'Sales Orders', 'cart'],
+                                ['purchase-orders', 'Purchase Orders', 'bag'],
+                                ['sales-pos', 'POS Billing', 'receipt'],
+                                ['receipt-vouchers', 'Receive Payment', 'bank'],
+                                ['approvals', 'My Approvals & Tasks', 'layout'],
+                                ['administration', 'Setup & Readiness', 'settings']
+                              ] as const
+                            )
+                              .filter(([id]) => allowedStandard.has(id))
+                              .map(([id, label, icon]) => (
+                                <button
+                                  type="button"
+                                  key={id}
+                                  onClick={() => {
+                                    if (id === 'administration')
+                                      setSetupSectionOverride('onboarding');
+                                    visit(id);
+                                  }}
+                                >
+                                  <NavigationIcon name={icon} />
+                                  {label}
+                                  <span aria-hidden="true">›</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                        <DashboardBuilderPanel
+                          tenantId={tenantId}
+                          api={api}
+                          canManageShared={canAdmin}
+                          defaultDashboardId={
+                            workspacePrefs?.default_dashboard_id ??
+                            tenantBranding?.default_dashboard_id ??
+                            null
+                          }
+                          organizations={orgs}
+                          branches={visibleBranches}
+                          onOpenRecord={openRecordTab}
+                          onOpenApprovals={() => visit('approvals')}
+                          onMessage={onMessage}
+                        />
+                      </Dashboard>
+                    </div>
+                  ) : tab.kind === 'CUSTOM_OBJECT' || tab.kind === 'RECORD' ? (
+                    <DynamicObjectWorkspace
+                      tenantId={tenantId}
+                      objectApiName={tab.objectApiName ?? String(tab.route).replace(/^custom:/, '')}
+                      api={api}
+                      selectedOrgId={selectedOrgId}
+                      selectedBranchId={selectedBranchId}
+                      selectedWarehouseId={selectedWarehouseId}
+                      initialRecordId={tab.recordId ?? null}
+                      onOpenRecordTab={openRecordTab}
+                      onOpenApprovals={() => visit('approvals')}
+                      onDirtyChange={(dirty) =>
+                        setDirtyTabs((prev) =>
+                          Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                        )
+                      }
+                      onMessage={onMessage}
+                    />
+                  ) : tab.kind === 'APPROVALS' ? (
+                    <MyApprovalsWorkspace
                       tenantId={tenantId}
                       api={api}
-                      canManageShared={canAdmin}
-                      defaultDashboardId={
-                        workspacePrefs?.default_dashboard_id ??
-                        tenantBranding?.default_dashboard_id ??
-                        null
+                      onOpenCustomRecord={(objectApiName, recordId) => {
+                        if (recordId) openRecordTab(objectApiName, recordId, objectApiName);
+                        else visit(`custom:${objectApiName}`);
+                      }}
+                      onMessage={onMessage}
+                      onNotificationsChanged={() => {
+                        void api
+                          .listInAppNotifications(tenantId)
+                          .then(setNotificationFeed)
+                          .catch(() => {});
+                      }}
+                    />
+                  ) : tab.kind === 'SETUP' ? (
+                    canAdmin ? (
+                      <SetupWorkspace
+                        tenantId={tenantId}
+                        api={api}
+                        initialSection={setupSectionOverride}
+                        onMessage={onMessage}
+                        onTabsUpdated={refreshCustomTabs}
+                        onAppsUpdated={refreshAppsAndBranding}
+                        onBrandingUpdated={(b) => setTenantBranding(b)}
+                        onPreferencesReset={(p) => {
+                          setWorkspacePrefs(p);
+                          setTheme(p.theme);
+                          setDensity(p.density);
+                          setOpenTabs([DEFAULT_DASHBOARD_TAB]);
+                          setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
+                          setRoute('dashboard');
+                          setMenuOverride(null);
+                        }}
+                        onOpenRoute={(targetRoute) => visit(targetRoute as Route)}
+                      />
+                    ) : (
+                      <section className="panel rdms-denied">
+                        <h2>Administration access required</h2>
+                        <p>Your current role does not have access to tenant administration.</p>
+                      </section>
+                    )
+                  ) : tab.route === 'products' ? (
+                    <ProductMasterPanel
+                      api={api}
+                      inventoryEntitled={ctx.features.includes('inventory')}
+                      tenantId={tenantId}
+                      orgs={orgs}
+                      branches={branches}
+                      selectedOrgId={selectedOrgId}
+                      selectedBranchId={selectedBranchId}
+                      initialSelectedId={tab.recordId ?? undefined}
+                      onDirtyChange={(dirty) =>
+                        setDirtyTabs((prev) =>
+                          Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                        )
+                      }
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'categories' ||
+                    tab.route === 'brands' ||
+                    tab.route === 'units' ||
+                    tab.route === 'tax' ? (
+                    <CatalogMastersPanel
+                      mode={tab.route}
+                      api={api}
+                      tenantId={tenantId}
+                      orgs={orgs}
+                      branches={branches}
+                      selectedOrgId={selectedOrgId}
+                      selectedBranchId={selectedBranchId}
+                      initialSelectedId={tab.recordId ?? undefined}
+                      onDirtyChange={(dirty) =>
+                        setDirtyTabs((prev) =>
+                          Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                        )
+                      }
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'customers' || tab.route === 'suppliers' ? (
+                    <PartyMasterPanel
+                      mode={tab.route}
+                      api={api}
+                      tenantId={tenantId}
+                      orgs={orgs}
+                      branches={branches}
+                      selectedOrgId={selectedOrgId}
+                      selectedBranchId={selectedBranchId}
+                      initialSelectedId={tab.recordId ?? undefined}
+                      onDirtyChange={(dirty) =>
+                        setDirtyTabs((prev) =>
+                          Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                        )
+                      }
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'price-lists' ? (
+                    <PriceBookPanel
+                      api={api}
+                      tenantId={tenantId}
+                      orgs={orgs}
+                      branches={branches}
+                      selectedOrgId={selectedOrgId}
+                      selectedBranchId={selectedBranchId}
+                      initialSelectedId={tab.recordId ?? undefined}
+                      onDirtyChange={(dirty) =>
+                        setDirtyTabs((prev) =>
+                          Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
+                        )
+                      }
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route.startsWith('sales-') || tab.route === 'credit-notes' ? (
+                    <SalesWorkspace
+                      key={tab.id}
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                      initialDocumentId={tab.recordId}
+                      dashboard={tab.route === 'sales-dashboard'}
+                      held={tab.route === 'sales-held'}
+                      pos={
+                        tab.route === 'sales-pos' ||
+                        tab.route === 'sales-sessions' ||
+                        tab.route === 'sales-held'
+                      }
+                      initialKind={
+                        tab.route === 'sales-returns'
+                          ? 'RETURN'
+                          : tab.route === 'credit-notes'
+                            ? 'CREDIT_NOTE'
+                            : tab.route === 'sales-delivery'
+                              ? 'DELIVERY'
+                              : [
+                                    'sales-invoices',
+                                    'sales-held',
+                                    'sales-pos',
+                                    'sales-sessions'
+                                  ].includes(tab.route)
+                                ? 'INVOICE'
+                                : 'ORDER'
+                      }
+                    />
+                  ) : tab.route === 'purchase-dashboard' ||
+                    tab.route === 'purchase-orders' ||
+                    tab.route === 'purchase-receipts' ||
+                    tab.route === 'purchase-invoices' ||
+                    tab.route === 'purchase-returns' ||
+                    tab.route === 'debit-notes' ? (
+                    <PurchaseWorkspace
+                      key={tab.id}
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                      initialDocumentId={tab.recordId}
+                      dashboard={tab.route === 'purchase-dashboard'}
+                      initialKind={
+                        tab.route === 'purchase-receipts'
+                          ? 'RECEIPT'
+                          : tab.route === 'purchase-invoices'
+                            ? 'INVOICE'
+                            : tab.route === 'purchase-returns'
+                              ? 'RETURN'
+                              : tab.route === 'debit-notes'
+                                ? 'DEBIT_NOTE'
+                                : 'ORDER'
+                      }
+                    />
+                  ) : [
+                      'distribution-hierarchy',
+                      'distribution-field-force',
+                      'distribution-schemes',
+                      'distribution-claims',
+                      'distribution-targets',
+                      'distribution-replenishment',
+                      'distribution-reports'
+                    ].includes(tab.route) ? (
+                    <AdvancedDistributionWorkspace
+                      key={tab.id}
+                      api={api}
+                      tenantId={tenantId}
+                      route={tab.route as AdvancedRoute}
+                      organizations={orgs}
+                      branches={visibleBranches}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route.startsWith('distribution-') ? (
+                    <DistributionWorkspace
+                      key={tab.id}
+                      api={api}
+                      tenantId={tenantId}
+                      route={
+                        tab.route as
+                          | 'distribution-dashboard'
+                          | 'distribution-territories'
+                          | 'distribution-routes'
+                          | 'distribution-stops'
+                          | 'distribution-orders'
+                          | 'distribution-collections'
                       }
                       organizations={orgs}
                       branches={visibleBranches}
-                      onOpenRecord={openRecordTab}
-                      onOpenApprovals={() => visit('approvals')}
+                      warehouses={visibleWarehouses}
                       onMessage={onMessage}
                     />
-                    </Dashboard>
-                  </div>
-                ) : tab.kind === 'CUSTOM_OBJECT' || tab.kind === 'RECORD' ? (
-                  <DynamicObjectWorkspace
-                    tenantId={tenantId}
-                    objectApiName={tab.objectApiName ?? String(tab.route).replace(/^custom:/, '')}
-                    api={api}
-                    selectedOrgId={selectedOrgId}
-                    selectedBranchId={selectedBranchId}
-                    selectedWarehouseId={selectedWarehouseId}
-                    initialRecordId={tab.recordId ?? null}
-                    onOpenRecordTab={openRecordTab}
-                    onOpenApprovals={() => visit('approvals')}
-                    onDirtyChange={(dirty) =>
-                      setDirtyTabs((prev) =>
-                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
-                      )
-                    }
-                    onMessage={onMessage}
-                  />
-                ) : tab.kind === 'APPROVALS' ? (
-                  <MyApprovalsWorkspace
-                    tenantId={tenantId}
-                    api={api}
-                    onOpenCustomRecord={(objectApiName, recordId) => {
-                      if (recordId) openRecordTab(objectApiName, recordId, objectApiName);
-                      else visit(`custom:${objectApiName}`);
-                    }}
-                    onMessage={onMessage}
-                    onNotificationsChanged={() => {
-                      void api
-                        .listInAppNotifications(tenantId)
-                        .then(setNotificationFeed)
-                        .catch(() => {});
-                    }}
-                  />
-                ) : tab.kind === 'SETUP' ? (
-                  canAdmin ? (
-                    <SetupWorkspace
-                      tenantId={tenantId}
+                  ) : [
+                      'customer-ledger',
+                      'supplier-ledger',
+                      'banking',
+                      'payments',
+                      'receipts',
+                      'outstanding',
+                      'accounting-dashboard',
+                      'chart-of-accounts',
+                      'general-ledger',
+                      'journal-entries',
+                      'receipt-vouchers',
+                      'payment-vouchers',
+                      'contra-vouchers',
+                      'journal-vouchers',
+                      'expense-vouchers',
+                      'opening-balances',
+                      'pending-approvals',
+                      'receivable-aging',
+                      'payable-aging',
+                      'allocations',
+                      'cash-book',
+                      'bank-book',
+                      'bank-accounts',
+                      'bank-import',
+                      'bank-reconciliation',
+                      'trial-balance',
+                      'profit-loss',
+                      'balance-sheet',
+                      'financial-periods',
+                      'accounting-events'
+                    ].includes(tab.route) ? (
+                    <AccountingWorkspace
                       api={api}
-                      initialSection={setupSectionOverride}
+                      tenantId={tenantId}
+                      organizations={orgs}
+                      branches={visibleBranches}
+                      route={tab.route}
                       onMessage={onMessage}
-                      onTabsUpdated={refreshCustomTabs}
-                      onAppsUpdated={refreshAppsAndBranding}
-                      onBrandingUpdated={(b) => setTenantBranding(b)}
-                      onPreferencesReset={(p) => {
-                        setWorkspacePrefs(p);
-                        setTheme(p.theme);
-                        setDensity(p.density);
-                        setOpenTabs([DEFAULT_DASHBOARD_TAB]);
-                        setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
-                      }}
-                      onOpenRoute={(targetRoute) => visit(targetRoute as Route)}
+                    />
+                  ) : tab.route === 'stock-overview' ? (
+                    <InventoryOverviewPanel
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'stock-ledger' || tab.route === 'stock-adjustments' ? (
+                    <InventoryOperationsPanel
+                      mode={tab.route}
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'stock-transfers' ? (
+                    <StockTransfersPanel
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
+                    />
+                  ) : tab.route === 'warehouse-management' ? (
+                    <WarehouseLocationsPanel
+                      api={api}
+                      tenantId={tenantId}
+                      warehouses={visibleWarehouses}
+                      onMessage={onMessage}
                     />
                   ) : (
-                    <section className="panel rdms-denied">
-                      <h2>Administration access required</h2>
-                      <p>Your current role does not have access to tenant administration.</p>
-                    </section>
-                  )
-                ) : tab.route === 'products' ? (
-                  <ProductMasterPanel
-                    api={api}
-                    inventoryEntitled={ctx.features.includes('inventory')}
-                    tenantId={tenantId}
-                    orgs={orgs}
-                    branches={branches}
-                    selectedOrgId={selectedOrgId}
-                    selectedBranchId={selectedBranchId}
-                    initialSelectedId={tab.recordId ?? undefined}
-                    onDirtyChange={(dirty) =>
-                      setDirtyTabs((prev) =>
-                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
-                      )
-                    }
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'categories' ||
-                  tab.route === 'brands' ||
-                  tab.route === 'units' ||
-                  tab.route === 'tax' ? (
-                  <CatalogMastersPanel
-                    mode={tab.route}
-                    api={api}
-                    tenantId={tenantId}
-                    orgs={orgs}
-                    branches={branches}
-                    selectedOrgId={selectedOrgId}
-                    selectedBranchId={selectedBranchId}
-                    initialSelectedId={tab.recordId ?? undefined}
-                    onDirtyChange={(dirty) =>
-                      setDirtyTabs((prev) =>
-                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
-                      )
-                    }
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'customers' || tab.route === 'suppliers' ? (
-                  <PartyMasterPanel
-                    mode={tab.route}
-                    api={api}
-                    tenantId={tenantId}
-                    orgs={orgs}
-                    branches={branches}
-                    selectedOrgId={selectedOrgId}
-                    selectedBranchId={selectedBranchId}
-                    initialSelectedId={tab.recordId ?? undefined}
-                    onDirtyChange={(dirty) =>
-                      setDirtyTabs((prev) =>
-                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
-                      )
-                    }
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'price-lists' ? (
-                  <PriceBookPanel
-                    api={api}
-                    tenantId={tenantId}
-                    orgs={orgs}
-                    branches={branches}
-                    selectedOrgId={selectedOrgId}
-                    selectedBranchId={selectedBranchId}
-                    initialSelectedId={tab.recordId ?? undefined}
-                    onDirtyChange={(dirty) =>
-                      setDirtyTabs((prev) =>
-                        Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
-                      )
-                    }
-                    onMessage={onMessage}
-                  />
-                ) : tab.route.startsWith('sales-') || tab.route === 'credit-notes' ? (
-                  <SalesWorkspace
-                    key={tab.id}
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                    initialDocumentId={tab.recordId}
-                    dashboard={tab.route === 'sales-dashboard'}
-                    held={tab.route === 'sales-held'}
-                    pos={
-                      tab.route === 'sales-pos' ||
-                      tab.route === 'sales-sessions' ||
-                      tab.route === 'sales-held'
-                    }
-                    initialKind={
-                      tab.route === 'sales-returns'
-                        ? 'RETURN'
-                        : tab.route === 'credit-notes'
-                          ? 'CREDIT_NOTE'
-                          : tab.route === 'sales-delivery'
-                            ? 'DELIVERY'
-                            : [
-                                  'sales-invoices',
-                                  'sales-held',
-                                  'sales-pos',
-                                  'sales-sessions'
-                                ].includes(tab.route)
-                              ? 'INVOICE'
-                              : 'ORDER'
-                    }
-                  />
-                ) : tab.route === 'purchase-dashboard' ||
-                  tab.route === 'purchase-orders' ||
-                  tab.route === 'purchase-receipts' ||
-                  tab.route === 'purchase-invoices' ||
-                  tab.route === 'purchase-returns' ||
-                  tab.route === 'debit-notes' ? (
-                  <PurchaseWorkspace
-                    key={tab.id}
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                    initialDocumentId={tab.recordId}
-                    dashboard={tab.route === 'purchase-dashboard'}
-                    initialKind={
-                      tab.route === 'purchase-receipts'
-                        ? 'RECEIPT'
-                        : tab.route === 'purchase-invoices'
-                          ? 'INVOICE'
-                          : tab.route === 'purchase-returns'
-                            ? 'RETURN'
-                            : tab.route === 'debit-notes'
-                              ? 'DEBIT_NOTE'
-                              : 'ORDER'
-                    }
-                  />
-                ) : ['distribution-hierarchy','distribution-field-force','distribution-schemes','distribution-claims','distribution-targets','distribution-replenishment','distribution-reports'].includes(tab.route) ? (
-                  <AdvancedDistributionWorkspace
-                    key={tab.id} api={api} tenantId={tenantId} route={tab.route as AdvancedRoute}
-                    organizations={orgs} branches={visibleBranches} warehouses={visibleWarehouses} onMessage={onMessage}
-                  />
-                ) : tab.route.startsWith('distribution-') ? (
-                  <DistributionWorkspace
-                    key={tab.id}
-                    api={api}
-                    tenantId={tenantId}
-                    route={tab.route as 'distribution-dashboard' | 'distribution-territories' | 'distribution-routes' | 'distribution-stops' | 'distribution-orders' | 'distribution-collections'}
-                    organizations={orgs}
-                    branches={visibleBranches}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                  />
-                ) : [
-                    'customer-ledger',
-                    'supplier-ledger',
-                    'banking',
-                    'payments',
-                    'receipts',
-                    'outstanding',
-                    'accounting-dashboard',
-                    'chart-of-accounts',
-                    'general-ledger',
-                    'journal-entries',
-                    'receipt-vouchers',
-                    'payment-vouchers',
-                    'contra-vouchers',
-                    'journal-vouchers',
-                    'expense-vouchers',
-                    'opening-balances',
-                    'pending-approvals',
-                    'receivable-aging',
-                    'payable-aging',
-                    'allocations',
-                    'cash-book',
-                    'bank-book',
-                    'bank-accounts',
-                    'bank-import',
-                    'bank-reconciliation',
-                    'trial-balance',
-                    'profit-loss',
-                    'balance-sheet',
-                    'financial-periods',
-                    'accounting-events'
-                  ].includes(tab.route) ? (
-                  <AccountingWorkspace
-                    api={api}
-                    tenantId={tenantId}
-                    organizations={orgs}
-                    branches={visibleBranches}
-                    route={tab.route}
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'stock-overview' ? (
-                  <InventoryOverviewPanel
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'stock-ledger' || tab.route === 'stock-adjustments' ? (
-                  <InventoryOperationsPanel
-                    mode={tab.route}
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'stock-transfers' ? (
-                  <StockTransfersPanel
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                  />
-                ) : tab.route === 'warehouse-management' ? (
-                  <WarehouseLocationsPanel
-                    api={api}
-                    tenantId={tenantId}
-                    warehouses={visibleWarehouses}
-                    onMessage={onMessage}
-                  />
-                ) : (
-                  <EmptyPrototype
-                    route={tab.route as Route}
-                    title={DETAIL[tab.route as StandardRoute]?.title ?? tab.title}
-                    description={
-                      DETAIL[tab.route as StandardRoute]?.description ?? 'Module workspace'
-                    }
-                    entitledSales={ctx.features.some((f) => f.startsWith('sales'))}
-                    onProbeSales={probeSalesAccess}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </main>
+                    <EmptyPrototype
+                      route={tab.route as Route}
+                      title={DETAIL[tab.route as StandardRoute]?.title ?? tab.title}
+                      description={
+                        DETAIL[tab.route as StandardRoute]?.description ?? 'Module workspace'
+                      }
+                      entitledSales={ctx.features.some((f) => f.startsWith('sales'))}
+                      onProbeSales={probeSalesAccess}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </main>
+        </div>
 
         <UniversalSearchModal
           open={searchModalOpen}
