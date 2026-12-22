@@ -59,11 +59,13 @@ export class OnboardingReadinessController {
     const organizationId = rawOrgId ? validateInput(uuidSchema, rawOrgId) : null;
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      // Readiness is a read-only tenant operation. Import endpoints retain their
+      // granular permission, module, scope, license and idempotency controls.
       const ctx = await verifyTenantContext(client, identity, tenantId, {
-        category: 'CORE_ADMIN',
-        admin: true,
+        category: 'CORE_TENANT',
+        admin: false,
         write: false,
-        requiredPermission: 'admin.organization',
+        requiredPermission: 'core.context.read',
         targetOrganizationId: organizationId,
         declaredChannel: extractDeclaredChannel(req)
       });

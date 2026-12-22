@@ -61,6 +61,13 @@ test('M10.9 unit: controller enforces verifyTenantContext and service never muta
   assert.equal(routeCount, 5);
   assert.equal(guardCount, 5);
 
+  const readinessRoute = ctrlSrc.match(/@Get\('readiness'\)[\s\S]*?@Post\('bootstrap'\)/)?.[0];
+  assert.ok(readinessRoute, 'readiness route should be present');
+  assert.match(readinessRoute, /category:\s*'CORE_TENANT'/);
+  assert.match(readinessRoute, /requiredPermission:\s*'core\.context\.read'/);
+  assert.match(readinessRoute, /admin:\s*false/);
+  assert.doesNotMatch(readinessRoute, /admin:\s*true/);
+
   assert.match(ctrlSrc, /category:\s*'CORE_ADMIN'/);
   assert.match(ctrlSrc, /category:\s*'COMMERCIAL_MODULE'/);
   assert.match(ctrlSrc, /requireModuleImplemented:\s*true/);
