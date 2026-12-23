@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { QuickOrderImport } from './QuickOrderImport.js';
 import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 import { StandardCustomFieldsEditor } from '../master-data/masterDataShared.js';
@@ -93,6 +93,13 @@ export function SalesEntry({
     [search, setSearch] = useState(''),
     [customerSearch, setCustomerSearch] = useState('');
   const productSearchRef = useRef<HTMLInputElement>(null);
+  const customerInputRef = useRef<HTMLInputElement>(null);
+  const customerResultsId = useId();
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [customerError, setCustomerError] = useState('');
+  const [productError, setProductError] = useState('');
+  const [loadedCustomerSearch, setLoadedCustomerSearch] = useState<string | null>(null);
+  const [loadedProductSearch, setLoadedProductSearch] = useState<string | null>(null);
   const [stockBalances, setStockBalances] = useState<Record<string, InventoryBalanceDto[]>>({});
   const [stock, setStock] = useState<Record<string, string>>({});
   const [stockRefresh, setStockRefresh] = useState(0);
@@ -136,47 +143,73 @@ export function SalesEntry({
     [card, setCard] = useState(''),
     [cardRef, setCardRef] = useState('');
   useEffect(() => {
+    if (kind === 'ORDER' && !search.trim()) {
+      setProducts([]);
+      setLoadedProductSearch(null);
+      setProductError('');
+      return;
+    }
     let active = true;
+    setProductError('');
+    setLoadedProductSearch(null);
     const timer = setTimeout(() => {
-      void Promise.all([
-        api.listProducts(tenantId, { search, activeOnly: true, limit: 30 }),
-        api.listCustomers(tenantId, { search: customerSearch, activeOnly: true, limit: 100 })
-      ])
-        .then(([p, c]) => {
-          if (active) {
-            setProducts(
-              p.items.filter(
-                (v) =>
-                  (!v.organization_id || v.organization_id === warehouse.organization_id) &&
-                  (!v.branch_id || v.branch_id === warehouse.branch_id)
-              )
-            );
-            const scoped = c.items.filter(
+      void api
+        .listProducts(tenantId, { search, activeOnly: true, limit: 30 })
+        .then((p) => {
+          if (!active) return;
+          setProducts(
+            p.items.filter(
               (v) =>
                 (!v.organization_id || v.organization_id === warehouse.organization_id) &&
                 (!v.branch_id || v.branch_id === warehouse.branch_id)
-            );
-            const selected = selectedCustomerRef.current;
-            setCustomers(
-              selected && !scoped.some((v) => v.id === selected.id) ? [selected, ...scoped] : scoped
-            );
-          }
+            )
+          );
+          setLoadedProductSearch(search);
         })
-        .catch((e: Error) => onError(e.message));
+        .catch((e: Error) => {
+          if (active) {
+            setProductError(e.message);
+            onError(e.message);
+          }
+        });
     }, 200);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [
-    api,
-    tenantId,
-    search,
-    customerSearch,
-    warehouse.organization_id,
-    warehouse.branch_id,
-    onError
-  ]);
+  }, [api, tenantId, kind, search, warehouse.organization_id, warehouse.branch_id, onError]);
+  useEffect(() => {
+    let active = true;
+    setCustomerError('');
+    setLoadedCustomerSearch(null);
+    const timer = setTimeout(() => {
+      void api
+        .listCustomers(tenantId, { search: customerSearch, activeOnly: true, limit: 100 })
+        .then((c) => {
+          if (!active) return;
+          const scoped = c.items.filter(
+            (v) =>
+              (!v.organization_id || v.organization_id === warehouse.organization_id) &&
+              (!v.branch_id || v.branch_id === warehouse.branch_id)
+          );
+          const selected = selectedCustomerRef.current;
+          setCustomers(
+            selected && !scoped.some((v) => v.id === selected.id) ? [selected, ...scoped] : scoped
+          );
+          setLoadedCustomerSearch(customerSearch);
+        })
+        .catch((e: Error) => {
+          if (active) {
+            setCustomerError(e.message);
+            onError(e.message);
+          }
+        });
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [api, tenantId, customerSearch, warehouse.organization_id, warehouse.branch_id, onError]);
   // Keep selected draft customer visible even outside the first search page.
   useEffect(() => {
     if (!editing?.customer_id) return;
@@ -282,6 +315,29 @@ export function SalesEntry({
   }
   function add(p: ProductDto) {
     addMany([{ product: p, quantity: '1' }]);
+    if (kind === 'ORDER') setSearch('');
+  }
+  function selectCustomer(id: string) {
+    setCustomer(id);
+    selectedCustomerRef.current = customers.find((c) => c.id === id);
+    setCustomerOpen(false);
+    if (kind === 'ORDER') {
+      setCustomerSearch('');
+      setSupply('');
+      setTerms('');
+    }
+    if (id)
+      void api
+        .getCustomer(tenantId, id)
+        .then((c) => {
+          if (selectedCustomerRef.current?.id !== id) return;
+          const state =
+            c.addresses?.find((a) => a.active && a.is_default && a.state_code)?.state_code ??
+            c.gstin?.slice(0, 2);
+          if (state) setSupply(state);
+          if (c.payment_terms) setTerms(c.payment_terms);
+        })
+        .catch(() => {});
   }
   function patch(row: string, v: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.row === row ? { ...l, ...v } : l)));
@@ -354,130 +410,239 @@ export function SalesEntry({
   }
   return (
     <section className={`sales-entry ${kind === 'ORDER' ? 'client-order-entry' : ''}`}>
-      <h3>{kind === 'ORDER' ? 'Customer & order details' : editing ? 'Edit draft ' + editing.number : pos ? 'Checkout' : 'New ' + kind.toLowerCase()}</h3>
-      {kind === 'ORDER' && <p className="sales-entry-hint">Choose the retailer or customer first. Place of supply and payment terms are filled from the customer when available.</p>}
-      <div className="sales-fields">
-        <label>
-          Find customer
-          <input
-            autoFocus={kind === 'ORDER' && !editing}
-            aria-label="Search customers"
-            value={customerSearch}
-            onChange={(e) => setCustomerSearch(e.target.value)}
-            disabled={!!editing}
-            placeholder="Name or retailer code"
-          />
-        </label>
-        <label>
-          Customer {kind === 'ORDER' ? '*' : ''}
-          <select
-            aria-label="Sales customer"
-            disabled={!!editing}
-            value={customer}
-            onChange={(e) => {
-              const id = e.target.value;
-              setCustomer(id);
-              selectedCustomerRef.current = customers.find((c) => c.id === id);
-              if (id)
-                void api
-                  .getCustomer(tenantId, id)
-                  .then((c) => {
-                    if (selectedCustomerRef.current?.id !== id) return;
-                    const state =
-                      c.addresses?.find((a) => a.active && a.is_default && a.state_code)
-                        ?.state_code ?? c.gstin?.slice(0, 2);
-                    if (state) setSupply(state);
-                    if (c.payment_terms) setTerms(c.payment_terms);
-                  })
-                  .catch(() => {});
+      {kind !== 'ORDER' && (
+        <h3>
+          {editing
+            ? 'Edit draft ' + editing.number
+            : pos
+              ? 'Checkout'
+              : 'New ' + kind.toLowerCase()}
+        </h3>
+      )}
+      <div className={`sales-fields${kind === 'ORDER' ? ' sales-order-customer-fields' : ''}`}>
+        {kind === 'ORDER' ? (
+          <div
+            className="sales-customer-picker"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setCustomerOpen(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                customerInputRef.current?.focus();
+                setCustomerOpen(false);
+              }
             }}
           >
-            <option value="">
-              {pos || kind === 'INVOICE' ? 'Walk-in customer' : 'Select retailer / customer'}
-            </option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.customer_code} · {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            <label htmlFor={`customer-${customerResultsId}`}>Customer *</label>
+            {customer ? (
+              <div className="sales-selected-customer">
+                <input
+                  id={`customer-${customerResultsId}`}
+                  readOnly
+                  value={
+                    customers.find((c) => c.id === customer)?.name ??
+                    String(editing?.party_snapshot.name ?? 'Selected customer')
+                  }
+                />
+                {!editing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      selectCustomer('');
+                      setCustomerOpen(true);
+                      requestAnimationFrame(() => customerInputRef.current?.focus());
+                    }}
+                  >
+                    Change
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <input
+                  id={`customer-${customerResultsId}`}
+                  ref={customerInputRef}
+                  autoFocus
+                  aria-label="Search customers"
+                  aria-expanded={customerOpen}
+                  aria-controls={customerResultsId}
+                  value={customerSearch}
+                  placeholder="Search customer name or code"
+                  disabled={!!editing}
+                  onFocus={() => setCustomerOpen(true)}
+                  onChange={(e) => {
+                    setCustomerSearch(e.target.value);
+                    setCustomerOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setCustomerOpen(true);
+                      requestAnimationFrame(() =>
+                        document.getElementById(customerResultsId)?.querySelector('button')?.focus()
+                      );
+                    }
+                    if (
+                      e.key === 'Enter' &&
+                      customerOpen &&
+                      loadedCustomerSearch === customerSearch &&
+                      customers.length === 1
+                    ) {
+                      e.preventDefault();
+                      selectCustomer(customers[0]!.id);
+                    }
+                  }}
+                />
+                {customerOpen && (
+                  <div
+                    id={customerResultsId}
+                    className="sales-picker-results"
+                    role="group"
+                    aria-label="Matching customers"
+                  >
+                    {customerError ? (
+                      <p role="alert">Could not load customers. Change the search to retry.</p>
+                    ) : loadedCustomerSearch !== customerSearch ? (
+                      <p role="status">Loading customers…</p>
+                    ) : customers.length ? (
+                      customers.map((c) => (
+                        <button type="button" key={c.id} onClick={() => selectCustomer(c.id)}>
+                          <strong>{c.name}</strong>
+                          <small>{c.customer_code}</small>
+                        </button>
+                      ))
+                    ) : (
+                      <p role="status">No matching customers</p>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <label>
+              Find customer
+              <input
+                aria-label="Search customers"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                disabled={!!editing}
+                placeholder="Name or retailer code"
+              />
+            </label>
+            <label>
+              Customer
+              <select
+                aria-label="Sales customer"
+                disabled={!!editing}
+                value={customer}
+                onChange={(e) => selectCustomer(e.target.value)}
+              >
+                <option value="">
+                  {pos || kind === 'INVOICE' ? 'Walk-in customer' : 'Select retailer / customer'}
+                </option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.customer_code} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <label>
-          Date
+          {kind === 'ORDER' ? 'Order date *' : 'Date'}
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         <label>
-          Place of supply (state code)
+          Place of supply (state code){kind === 'ORDER' ? ' *' : ''}
           <input value={supply} maxLength={2} onChange={(e) => setSupply(e.target.value)} />
         </label>
       </div>
-      {kind === 'ORDER' && <h3 className="sales-entry-section-title">Order items</h3>}
-      <label>
-        Search products / barcode
-        <input
-          autoFocus={kind !== 'ORDER'}
-          placeholder="Product name, code or barcode"
-          ref={productSearchRef}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void api
-                .lookupProductByBarcode(tenantId, search)
-                .then(add)
-                .catch(() => {
-                  const exact = products.filter((p) =>
-                    [p.product_code, p.sku, p.primary_barcode].some(
-                      (code) => code?.toLowerCase() === search.trim().toLowerCase()
-                    )
-                  );
-                  if (exact.length === 1) add(exact[0]!);
-                  else onError('No unique exact product match. Choose a product from the results.');
-                });
-            }
-          }}
-        />
-      </label>
-      <div className="sales-product-grid">
-        {products.map((p) => (
-          <button type="button" key={p.id} onClick={() => add(p)}>
-            {p.name}
-            <small>
-              {p.product_code} · {p.selling_price ?? 'Price on selection'}
-            </small>
-          </button>
-        ))}
-      </div>
       {kind === 'ORDER' && (
-        <QuickOrderImport
-          key={warehouse.id}
-          api={api}
-          tenantId={tenantId}
-          warehouse={warehouse}
-          remaining={100 - lines.length}
-          onAdd={(rows) => addMany(rows.map((r) => ({ ...r, base: true })))}
-        />
+        <div className="sales-order-items-heading">
+          <h3>Order items</h3>
+          {lines.length > 0 && <span>{lines.length} items</span>}
+        </div>
       )}
-      {kind === 'ORDER' && (
-        <p className="entry-hint">
-          Search or scan a product, then press Enter to add it. Quantities and prices remain
-          editable before saving.
-        </p>
+      <div className={kind === 'ORDER' ? 'sales-order-product-controls' : ''}>
+        <label>
+          Search products / barcode
+          <input
+            autoFocus={kind !== 'ORDER'}
+            placeholder="Product name, code or barcode"
+            ref={productSearchRef}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void api
+                  .lookupProductByBarcode(tenantId, search)
+                  .then(add)
+                  .catch(() => {
+                    const exact = products.filter((p) =>
+                      [p.product_code, p.sku, p.primary_barcode].some(
+                        (code) => code?.toLowerCase() === search.trim().toLowerCase()
+                      )
+                    );
+                    if (exact.length === 1) add(exact[0]!);
+                    else
+                      onError('No unique exact product match. Choose a product from the results.');
+                  });
+              }
+            }}
+          />
+        </label>
+        {kind === 'ORDER' && (
+          <QuickOrderImport
+            key={warehouse.id}
+            api={api}
+            tenantId={tenantId}
+            warehouse={warehouse}
+            remaining={100 - lines.length}
+            onAdd={(rows) => addMany(rows.map((r) => ({ ...r, base: true })))}
+          />
+        )}
+      </div>
+      {(kind !== 'ORDER' || search.trim()) && (
+        <div className="sales-product-results">
+          {kind === 'ORDER' && productError ? (
+            <p role="alert">Could not load products. Change the search to retry.</p>
+          ) : kind === 'ORDER' && loadedProductSearch !== search ? (
+            <p role="status">Searching products…</p>
+          ) : kind === 'ORDER' && !products.length ? (
+            <p role="status">No matching products</p>
+          ) : (
+            <div className="sales-product-grid">
+              {products.map((p) => (
+                <button type="button" key={p.id} onClick={() => add(p)}>
+                  {p.name}
+                  <small>
+                    {p.product_code} · {p.selling_price ?? 'Price on selection'}
+                  </small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {kind === 'ORDER' && !lines.length && (
-        <div className="order-empty">No items yet. Select a product above to start this order.</div>
+        <div className="order-empty">Search a product or import CSV to add items.</div>
       )}
-      <div className="sales-actions sales-item-summary">
-        <strong>{lines.length} line items</strong>
-        <button
-          type="button"
-          disabled={!lines.length}
-          onClick={() => setStockRefresh((v) => v + 1)}
-        >
-          Refresh stock
-        </button>
-      </div>
+      {kind !== 'ORDER' && (
+        <div className="sales-actions sales-item-summary">
+          <strong>{lines.length} line items</strong>
+          <button
+            type="button"
+            disabled={!lines.length}
+            onClick={() => setStockRefresh((v) => v + 1)}
+          >
+            Refresh stock
+          </button>
+        </div>
+      )}
       {!!lines.length && (
         <div className="sales-table sales-order-lines">
           <table>
@@ -641,13 +806,22 @@ export function SalesEntry({
           </table>
         </div>
       )}
-      <button
-        type="button"
-        disabled={lines.length >= 100}
-        onClick={() => productSearchRef.current?.focus()}
-      >
-        + Add Line
-      </button>
+      {(kind !== 'ORDER' || lines.length > 0) && (
+        <div className="sales-order-line-actions">
+          <button
+            type="button"
+            disabled={lines.length >= 100}
+            onClick={() => productSearchRef.current?.focus()}
+          >
+            + Add Line
+          </button>
+          {kind === 'ORDER' && (
+            <button type="button" onClick={() => setStockRefresh((v) => v + 1)}>
+              Refresh stock
+            </button>
+          )}
+        </div>
+      )}
       {kind === 'ORDER' && <h3 className="sales-entry-section-title">Charges & remarks</h3>}
       <div className="sales-fields">
         <label>
@@ -742,7 +916,10 @@ export function SalesEntry({
         >
           Calculate total
         </button>
-        <strong aria-live="polite">{currentPreview?.total ?? 'Calculate the current total'}</strong>
+        <div className="sales-order-total" aria-live="polite">
+          <small>Order total</small>
+          <strong>{currentPreview?.total ?? '—'}</strong>
+        </div>
         <button
           type="button"
           className="primary"
@@ -761,17 +938,19 @@ export function SalesEntry({
             Confirm checkout
           </button>
         )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setLines([]);
-            setKey(crypto.randomUUID());
-            setPreview(null);
-          }}
-        >
-          Clear cart
-        </button>
+        {(kind !== 'ORDER' || lines.length > 0) && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setLines([]);
+              setKey(crypto.randomUUID());
+              setPreview(null);
+            }}
+          >
+            {kind === 'ORDER' ? 'Clear items' : 'Clear cart'}
+          </button>
+        )}
       </div>
     </section>
   );

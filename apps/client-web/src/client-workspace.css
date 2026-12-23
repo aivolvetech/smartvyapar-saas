@@ -41,7 +41,7 @@
 .rdms-app .client-order-entry .sales-fields { gap: 10px; }
 .rdms-app .entry-hint { color: #666371; font-size: 12px; margin: 8px 0; }
 .rdms-app .order-empty { padding: 24px 12px; border: 1px dashed #c7c3cf; text-align: center; color: #666371; font-size: 13px; }
-.rdms-app .client-order-entry .sales-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--rdms-surface); border-top: 1px solid var(--rdms-border); z-index: 2; }
+.rdms-app .client-order-entry .sales-entry-footer { position: sticky; bottom: 0; padding: 12px 0; background: var(--rdms-surface); border-top: 1px solid var(--rdms-border); z-index: 2; }
 .rdms-app.rdms-dark { --rdms-surface: #20242d; --rdms-ink: #e4e6eb; --rdms-border: #3b404b; background: #171b23; }
 .rdms-dark .rdms-topbar { border-color: var(--rdms-border); }
 .rdms-dark th, .rdms-dark .rdms-tabbar { background: #292c35; color: #c9cbd4; }

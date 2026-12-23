@@ -316,3 +316,76 @@
   .sales-order-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .sales-month-table { min-width: 600px; }
 }
+
+/* Order workspace: one header, one primary action, compact operational form. */
+.rdms-app .sales-order-workspace { gap: 12px; }
+.rdms-app .sales-order-workspace .sales-heading {
+  padding: 10px 14px; min-height: 54px; flex-wrap: wrap; gap: 10px;
+}
+.sales-heading-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rdms-app .sales-order-workspace .sales-heading h2 { font-size: 20px; line-height: 1.25; margin: 0; }
+.rdms-app .sales-order-workspace .sales-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; width: auto; }
+.rdms-app .sales-order-workspace .sales-header-actions select { width: auto; min-width: 130px; max-width: 230px; margin: 0; }
+.rdms-app .sales-order-workspace .sales-header-actions button { white-space: nowrap; }
+.rdms-app .sales-order-workspace .sales-header-back { margin: 0; border: 1px solid var(--rdms-border); padding: 6px 10px; }
+.rdms-app .sales-order-workspace .sales-order-overview { gap: 10px; }
+.rdms-app .sales-order-workspace .sales-order-period { gap: 8px; }
+.rdms-app .sales-order-workspace .sales-order-period h3 { font-size: 14px; }
+.rdms-app .sales-order-workspace .sales-order-kpis { grid-template-columns: repeat(auto-fit,minmax(min(100%,140px),1fr)); gap: 8px; }
+.rdms-app .sales-order-workspace .sales-order-kpi { padding: 10px 12px; gap: 4px; }
+.rdms-app .sales-order-workspace .sales-order-kpi strong { font-size: 20px; }
+.rdms-app .sales-order-workspace .sales-month-panel { padding: 0 12px 10px; }
+.rdms-app .sales-order-workspace .sales-month-table th, .rdms-app .sales-order-workspace .sales-month-table td { padding: 7px 12px; }
+.sales-month-table .sales-month-link { display: inline-flex; align-items: center; gap: 10px; color: var(--rdms-teal); }
+.sales-month-link span { font-size: 18px; color: var(--rdms-muted); line-height: 1; }
+.rdms-app .sales-order-workspace .sales-month-table th:last-child, .rdms-app .sales-order-workspace .sales-month-table td:last-child { text-align: right; white-space: normal; }
+.rdms-app .sales-order-workspace .sales-month-note { font-size: 11px; color: var(--rdms-muted); margin: 8px 0 0; opacity: 1; }
+.rdms-app .sales-order-workspace .sales-order-list-filters { grid-template-columns: minmax(180px, 2fr) minmax(140px, 1fr) auto auto; gap: 8px; margin: 0 0 10px; }
+.rdms-app .sales-order-workspace .sales-order-extra-filters { margin: 0 0 10px; padding: 10px; border: 1px solid var(--rdms-border); border-radius: 6px; }
+.rdms-app .sales-order-workspace .client-order-entry { padding: 14px 16px 0; border-radius: 8px; display: block; }
+.rdms-app .client-order-entry .sales-order-customer-fields { grid-template-columns: minmax(210px,2fr) minmax(135px,1fr) minmax(150px,1fr); margin: 0 0 14px; gap: 12px; align-items: end; }
+.rdms-app .client-order-entry label { font-size: 12px; font-weight: 550; }
+.rdms-app .client-order-entry input, .rdms-app .client-order-entry select { min-height: 34px; padding: 7px 9px; }
+.sales-customer-picker { position: relative; min-width: 0; display: grid; gap: 6px; }
+.sales-customer-picker > input { width: 100%; }
+.sales-selected-customer { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.sales-selected-customer input { min-width: 0; flex: 1; }
+.sales-picker-results { position: absolute; z-index: 12; left: 0; right: 0; top: 100%; margin-top: 4px; max-height: 240px; overflow-y: auto; border: 1px solid var(--rdms-border); border-radius: 6px; box-shadow: 0 6px 20px #15233826; background: var(--rdms-surface); }
+.rdms-app .sales-picker-results button { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; width: 100%; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--rdms-border); border-radius: 0; text-align: left; }
+.rdms-app .sales-picker-results button:hover, .rdms-app .sales-picker-results button:focus-visible { background: color-mix(in srgb,var(--rdms-teal) 10%,var(--rdms-surface)); }
+.sales-picker-results small { color: var(--rdms-muted); }
+.sales-picker-results p, .sales-product-results > p { margin: 0; padding: 10px; font-size: 12px; color: var(--rdms-muted); }
+.rdms-app .client-order-entry .sales-order-items-heading { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 8px; border-top: 1px solid var(--rdms-border); gap: 8px; }
+.rdms-app .client-order-entry .sales-order-items-heading h3, .rdms-app .client-order-entry .sales-entry-section-title { font-size: 14px; margin: 0; line-height: 1.4; }
+.sales-order-items-heading span { color: var(--rdms-muted); font-size: 12px; }
+.sales-order-product-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 10px; }
+.sales-order-product-controls > label { display: grid; gap: 6px; }
+.rdms-app .client-order-entry .sales-csv-import { padding: 0; margin: 0; border: 0; }
+.rdms-app .client-order-entry .sales-csv-import summary { border: 1px solid var(--rdms-border); background: var(--rdms-surface); border-radius: 5px; min-height: 34px; padding: 8px 12px; white-space: nowrap; font-size: 12px; }
+.rdms-app .client-order-entry .sales-csv-import[open] { grid-column: 1/-1; padding: 10px; border: 1px solid var(--rdms-border); border-radius: 6px; }
+.rdms-app .client-order-entry .sales-csv-import[open] summary { border: 0; padding: 0; min-height: 0; }
+.rdms-app .client-order-entry .sales-csv-import .sales-actions { position: static; padding: 4px 0; border: 0; }
+.rdms-app .client-order-entry .sales-product-grid { margin: 8px 0; gap: 6px; }
+.rdms-app .client-order-entry .sales-product-grid button { min-height: 48px; }
+.rdms-app .client-order-entry .order-empty { color: var(--rdms-muted); padding: 20px 12px; margin-top: 10px; border-radius: 6px; }
+.sales-order-line-actions { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.rdms-app .client-order-entry .sales-entry-section-title { margin: 14px 0 0; padding-top: 10px; }
+.rdms-app .client-order-entry .sales-entry-section-title + .sales-fields { margin: 8px 0; grid-template-columns: minmax(100px,1fr) minmax(100px,1fr) minmax(180px,2fr); }
+.rdms-app .client-order-entry > details > summary { padding: 6px 0; font-size: 12px; cursor: pointer; }
+.rdms-app .client-order-entry .sales-entry-footer { display: flex; padding: 10px 0; margin-top: 10px; gap: 8px; align-items: center; z-index: 3; }
+.sales-order-total { display: grid; gap: 1px; margin-right: auto; }
+.sales-order-total small { font-size: 11px; color: var(--rdms-muted); }
+.rdms-app .client-order-entry .sales-order-total strong { font-size: 20px; font-variant-numeric: tabular-nums; margin: 0; }
+@media(max-width: 780px) {
+  .rdms-app .sales-order-workspace .sales-header-actions { justify-content: flex-start; }
+  .rdms-app .client-order-entry .sales-order-customer-fields { grid-template-columns: 1fr 1fr; }
+  .sales-customer-picker { grid-column: 1/-1; }
+  .rdms-app .sales-order-workspace .sales-order-list-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .rdms-app .client-order-entry .sales-entry-section-title + .sales-fields { grid-template-columns: 1fr 1fr; }
+  .rdms-app .client-order-entry .sales-entry-section-title + .sales-fields > label:last-child { grid-column: 1/-1; }
+}
+@media(max-width: 460px) {
+  .rdms-app .sales-order-workspace .sales-order-list-filters,
+  .rdms-app .client-order-entry .sales-order-customer-fields,
+  .sales-order-product-controls { grid-template-columns: 1fr; }
+}

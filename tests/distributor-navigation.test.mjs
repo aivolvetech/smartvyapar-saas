@@ -151,7 +151,10 @@ test('sales dashboard explains missing warehouse and held/session screens do not
   const order = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER',initialCreate:true});
   assert.match(order,/Import order items/);
   assert.match(order,/Search customers/);
-  assert.match(order,/Add Line/);
+  assert.match(order,/Search products \/ barcode/);
+  assert.doesNotMatch(order,/Add Line|Find customer|Calculate the current total|Clear cart/);
+  assert.equal((order.match(/aria-label="Search customers"/g)||[]).length,1);
+  assert.equal((order.match(/aria-label="Back to list"/g)||[]).length,1);
   const held = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'INVOICE',pos:true,held:true});
   assert.match(held,/Held Carts/);
   assert.doesNotMatch(held,/Confirm checkout/);
@@ -292,7 +295,8 @@ test('Sales Orders starts with monthly summary and a single primary create actio
   const wh = {id:'w1',name:'Main Warehouse',organization_id:'o1',branch_id:'b1',active:true};
   const html = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER'});
   assert.match(html,/Monthly sales order summary/);
-  assert.match(html,/New Sales Order/);
+  assert.equal((html.match(/New Sales Order/g)||[]).length,1);
+  assert.doesNotMatch(html,/Review monthly orders|Sales overview ·|aria-pressed="true">Sales orders/);
   assert.doesNotMatch(html,/Search number \/ customer/);
   assert.doesNotMatch(renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER',canCreateOrder:false}),/New Sales Order/);
 });

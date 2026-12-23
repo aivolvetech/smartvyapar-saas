@@ -73,7 +73,7 @@ export function SalesOrderOverview({
     <div className="sales-order-kpi" key={label}>
       <span>{label}</span>
       <strong>{available ? value : '—'}</strong>
-      <small>{note}</small>
+      {note && <small>{note}</small>}
     </div>
   );
   return (
@@ -85,7 +85,7 @@ export function SalesOrderOverview({
               ← All months
             </button>
           )}
-          <h3>{month ? `${monthName(month)} ${year}` : `Sales overview · ${year}`}</h3>
+          <h3>{month ? `${monthName(month)} ${year}` : 'Monthly sales order summary'}</h3>
         </div>
         <div className="sales-actions">
           <label className="sales-period-label">
@@ -123,15 +123,15 @@ export function SalesOrderOverview({
         </div>
       </div>
       <div className="sales-order-kpis" aria-label="Period totals, before list filters">
-        {card('Total orders', countOrders(period ?? []), 'Order date')}
+        {card('Total orders', countOrders(period ?? []), '')}
         {card('Order value', inr(amount(period ?? [], 'orderAmount')), 'All order statuses')}
-        {card('Draft orders', countOrders(period ?? [], ['DRAFT']), 'Awaiting submission')}
+        {card('Draft orders', countOrders(period ?? [], ['DRAFT']), '')}
         {card(
           'Confirmed / fulfilled',
           countOrders(period ?? [], ['CONFIRMED', 'PARTIALLY_FULFILLED', 'FULFILLED', 'CLOSED']),
-          'Order progress'
+          ''
         )}
-        {card('Cancelled orders', countOrders(period ?? [], ['CANCELLED']), 'Cancelled')}
+        {card('Cancelled orders', countOrders(period ?? [], ['CANCELLED']), '')}
         {card(
           'Linked posted sales',
           inr(amount(period ?? [], 'linkedPostedInvoiceAmount')),
@@ -145,10 +145,6 @@ export function SalesOrderOverview({
       )}
       {!month && (
         <section className="panel sales-month-panel">
-          <div className="sales-month-heading">
-            <h3>Monthly sales order summary</h3>
-            <span>Select a month to view orders</span>
-          </div>
           {loading && <p role="status">Loading monthly summary…</p>}
           <div className="sales-table">
             <table className="sales-month-table">
@@ -158,7 +154,6 @@ export function SalesOrderOverview({
                   <th>Orders</th>
                   <th>Order value</th>
                   <th>Linked posted invoice amount</th>
-                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,8 +168,9 @@ export function SalesOrderOverview({
                           type="button"
                           className="sales-month-link"
                           onClick={() => onMonth(monthNumber)}
+                          aria-label={`View ${monthName(monthNumber)} orders`}
                         >
-                          {monthName(monthNumber)}
+                          {monthName(monthNumber)} <span aria-hidden="true">›</span>
                         </button>
                         {current.year === year && current.month === monthNumber && (
                           <span className="sales-current-month">Current</span>
@@ -183,15 +179,6 @@ export function SalesOrderOverview({
                       <td>{m ? countOrders([m]) : '—'}</td>
                       <td>{m ? inr(m.orderAmount) : '—'}</td>
                       <td>{m ? inr(m.linkedPostedInvoiceAmount) : '—'}</td>
-                      <td>
-                        <button
-                          type="button"
-                          onClick={() => onMonth(monthNumber)}
-                          aria-label={`View ${monthName(monthNumber)} orders`}
-                        >
-                          View orders →
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
@@ -199,9 +186,8 @@ export function SalesOrderOverview({
             </table>
           </div>
           <p className="sales-month-note">
-            Order counts and values use the order date (including drafts and cancellations). Linked
-            posted invoice amount uses the invoice date, excludes standalone invoices and does not
-            deduct credit notes.
+            Orders and values use order date (all statuses). Linked posted sales use invoice date,
+            exclude standalone invoices and do not deduct credit notes.
           </p>
         </section>
       )}

@@ -116,3 +116,8 @@ Basic Settings is the default, with six categories (Company Setup, Users & Acces
 - Order value uses order date and all statuses; linked posted invoice amount uses invoice date, an actual same-warehouse order link, excludes standalone invoices and does not net credit notes. Restricted totals return null; failed requests are not presented as zero.
 - New read-only monthly API uses existing tenant entitlement, warehouse scope and standard-object field permissions with exact decimal amounts. No migration or provisioning change.
 - New/edit order uses customer-first, order-item and charges sections; existing server-validated quote, CSV, stock, draft and posting behavior preserved.
+
+### Distributor Sales Orders — compact UX refinement (implemented)
+- Unified title, warehouse, quotation navigation and one primary create action into a single wrapping header. Back navigation is inline for order forms/details. Month table uses one accessible link per month; primary summary and period KPIs remain.
+- Sales order entry combines customer search and selection in one keyboard-accessible picker and loads product/customer searches independently. Blank product searches no longer load the full first product page for orders; CSV import stays collapsed until requested. Only real line actions appear once items exist; only the final save/total footer is sticky. Existing server calculation, order write, metadata and stock checks remain.
+- Monthly list shows search/status by default; sort and bounded date filters remain in More filters. Monthly fetch handles synchronous stale-client method failures as a recoverable summary error rather than a blank screen.
