@@ -6,8 +6,10 @@ import type {
   SalesDocumentDetail,
   SalesDocumentKind,
   SalesDocumentSummary,
+  SalesOrderMonthlySummary,
   WarehouseDto
 } from '@sv/shared-types';
+import { SalesOrderOverview, businessMonth, monthBounds, monthName, inr } from './SalesOrderOverview.js';
 import { SalesEntry } from './SalesEntry.js';
 import { SalesPrint, PosSessionPrint } from './SalesPrint.js';
 import './sales.css';
@@ -61,6 +63,13 @@ export function SalesWorkspace({
     [status, setStatus] = useState(held ? 'DRAFT' : ''),
     [offset, setOffset] = useState(0),
     [sort, setSort] = useState('DATE_DESC');
+  const monthlyMode = kind === 'ORDER' && !pos && !dashboard && !held && !sessionOnly;
+  const [orderYear, setOrderYear] = useState(() => businessMonth().year);
+  const [orderMonth, setOrderMonth] = useState<number | null>(null);
+  const [monthly, setMonthly] = useState<{ scope: string; data: SalesOrderMonthlySummary } | null>(null);
+  const [monthlyLoading, setMonthlyLoading] = useState(true);
+  const [monthlyError, setMonthlyError] = useState('');
+  const bounds = monthlyMode && orderMonth ? monthBounds(orderYear, orderMonth) : null;
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [listLoading, setListLoading] = useState(false);
@@ -133,8 +142,29 @@ export function SalesWorkspace({
     []
   );
   useEffect(() => {
+    if (!monthlyMode || !scopeId || entry || selection) return;
+    let live = true;
+    setMonthly(null);
+    setMonthlyError('');
+    setMonthlyLoading(true);
+    void api.salesOrdersMonthly(tenantId, scopeId, orderYear)
+      .then((data) => { if (live) setMonthly({ scope: `${tenantId}:${scopeId}`, data }); })
+      .catch((e: Error) => { if (live) setMonthlyError(e.message); })
+      .finally(() => { if (live) setMonthlyLoading(false); });
+    return () => { live = false; };
+  }, [api, tenantId, scopeId, orderYear, refresh, monthlyMode, entry, selection]);
+  const effectiveFrom = bounds ? (fromDate && fromDate > bounds.start ? fromDate : bounds.start) : fromDate;
+  const effectiveTo = bounds ? (toDate && toDate < bounds.end ? toDate : bounds.end) : toDate;
+  const resetOrderFilters = () => {
+    setSearch(''); setStatus(''); setFromDate(''); setToDate(''); setOffset(0); setSort('DATE_DESC');
+  };
+  const changeMonth = (month: number | null) => {
+    setOrderMonth(month); resetOrderFilters();
+  };
+  const newOrder = () => { setEditing(undefined); setEntry(true); setSelection(''); };
+  useEffect(() => {
     setListError('');
-    if (sessionOnly || !scopeId || (fromDate && toDate && fromDate > toDate)) {
+    if (sessionOnly || !scopeId || (monthlyMode && !orderMonth) || (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo)) {
       setRows([]);
       setMore(false);
       setListLoading(false);
@@ -155,8 +185,8 @@ export function SalesWorkspace({
           offset,
           limit: 20,
           sort,
-          fromDate: fromDate || undefined,
-          toDate: toDate || undefined
+          fromDate: effectiveFrom || undefined,
+          toDate: effectiveTo || undefined
         })
         .then((r) => {
           if (live) {
@@ -185,8 +215,10 @@ export function SalesWorkspace({
     status,
     offset,
     sort,
-    fromDate,
-    toDate,
+    effectiveFrom,
+    effectiveTo,
+    monthlyMode,
+    orderMonth,
     refresh,
     fail,
     held,
@@ -330,7 +362,7 @@ export function SalesWorkspace({
   const title = entry
     ? pos
       ? 'POS Billing'
-      : labels[kind]
+      : kind === 'ORDER' ? (editing ? 'Edit Sales Order' : 'New Sales Order') : labels[kind]
     : dashboard
       ? 'Sales Dashboard'
       : sessionOnly
@@ -347,10 +379,10 @@ export function SalesWorkspace({
         <div>
           <h2>{title}</h2>
           <p>
-            {dashboard ? 'Warehouse sales overview' : 'Sales documents'} ·{' '}
-            {pos ? 'Cashier declarations' : 'Orders, fulfilment and customer credit'} · INR
+            {monthlyMode ? (entry ? 'Select the customer, add products and save the order.' : 'Review monthly orders and create new sales orders.') : dashboard ? 'Warehouse sales overview' : 'Sales documents · Orders, fulfilment and customer credit · INR'}
           </p>
         </div>
+        <div className="sales-actions sales-header-actions">
         <select
           aria-label="Sales warehouse"
           value={scopeId}
@@ -371,6 +403,8 @@ export function SalesWorkspace({
             </option>
           ))}
         </select>
+        {monthlyMode && warehouse && !entry && !selection && canCreate && <button type="button" className="primary" onClick={newOrder}>+ New Sales Order</button>}
+        </div>
       </header>
       {!warehouse && (
         <section className="panel sv-empty-state sales-no-warehouse" role="status">
@@ -590,13 +624,13 @@ export function SalesWorkspace({
                   setSelection('');
                   setEntry(false);
                   setOffset(0);
-                  setStatus('');
+                  resetOrderFilters();
                 }}
               >
                 {label}
               </button>
             ))}
-          {!held && ['ORDER', 'QUOTATION', 'INVOICE'].includes(kind) && (
+          {!monthlyMode && !held && ['ORDER', 'QUOTATION', 'INVOICE'].includes(kind) && (
             <button
               type="button"
               onClick={() => {
@@ -656,14 +690,21 @@ export function SalesWorkspace({
           )}
         </div>
       )}
-      {warehouse && !entry && !selection && !sessionOnly && (
+      {warehouse && !entry && !selection && monthlyMode && (
+        <SalesOrderOverview data={monthly?.scope === `${tenantId}:${scopeId}` ? monthly.data : null} year={orderYear} month={orderMonth} loading={monthlyLoading} error={monthlyError}
+          onYear={(year) => { setOrderYear(year); changeMonth(null); }}
+          onMonth={changeMonth} onRefresh={() => setRefresh(v => v + 1)} />
+      )}
+      {warehouse && !entry && !selection && !sessionOnly && (!monthlyMode || orderMonth !== null) && (
         <section className="panel sv-transaction-list">
+          {monthlyMode && <div className="sales-month-heading"><h3>{monthName(orderMonth!)} orders</h3><span>Filters apply to this list only</span></div>}
           <div className="sales-fields">
             <label>
               Search number / customer
               <input
                 value={search}
                 maxLength={80}
+                placeholder="Order number or customer"
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setOffset(0);
@@ -685,20 +726,20 @@ export function SalesWorkspace({
                   'DRAFT',
                   'PENDING_APPROVAL',
                   'APPROVED',
+                  'REJECTED',
                   'CONFIRMED',
                   'PARTIALLY_FULFILLED',
                   'FULFILLED',
-                  'POSTED',
-                  'REVERSED',
+                  ...(monthlyMode ? ['CLOSED'] : ['POSTED', 'REVERSED']),
                   'CANCELLED'
                 ].map((s) => (
-                  <option key={s}>{s}</option>
+                  <option key={s} value={s}>{s.toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())}</option>
                 ))}
               </select>
             </label>
             <label>
               Sort
-              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <select value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }}>
                 <option value="DATE_DESC">Newest first</option>
                 <option value="DATE_ASC">Oldest first</option>
                 <option value="NUMBER">Document number</option>
@@ -709,6 +750,7 @@ export function SalesWorkspace({
               <input
                 type="date"
                 value={fromDate}
+                min={bounds?.start} max={bounds?.end}
                 onChange={(e) => {
                   setFromDate(e.target.value);
                   setOffset(0);
@@ -720,6 +762,7 @@ export function SalesWorkspace({
               <input
                 type="date"
                 value={toDate}
+                min={bounds?.start} max={bounds?.end}
                 onChange={(e) => {
                   setToDate(e.target.value);
                   setOffset(0);
@@ -734,6 +777,7 @@ export function SalesWorkspace({
                 setFromDate('');
                 setToDate('');
                 setOffset(0);
+                setSort('DATE_DESC');
                 setRefresh((v) => v + 1);
               }}
             >
@@ -741,7 +785,7 @@ export function SalesWorkspace({
             </button>
           </div>
           {listError && <p role="alert" className="sales-error">Unable to load sales documents: {listError} Use Reset filters / refresh to retry.</p>}
-          {fromDate && toDate && fromDate > toDate && (
+          {effectiveFrom && effectiveTo && effectiveFrom > effectiveTo && (
             <p role="alert" className="sales-error">
               From date must precede to date.
             </p>
@@ -774,7 +818,7 @@ export function SalesWorkspace({
                     <td>{d.customer_name ?? '—'}</td>
                     <td>{d.document_date}</td>
                     <td>{d.status.replaceAll('_', ' ')}</td>
-                    <td>{d.total ?? 'Restricted'}</td>
+                    <td>{monthlyMode ? inr(d.total) : d.total ?? 'Restricted'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -782,12 +826,14 @@ export function SalesWorkspace({
             {rows.length === 0 && (
               <div className="sv-empty-state" role="status">
                 <strong>
-                  {listLoading ? 'Loading documents…' : listError ? 'Documents could not be loaded.' : 'No documents match these filters.'}
+                  {listLoading ? 'Loading documents…' : listError ? 'Documents could not be loaded.' : monthlyMode ? 'No sales orders match these filters.' : 'No documents match these filters.'}
                 </strong>
+                {monthlyMode && !listLoading && !listError && canCreate && <button type="button" className="primary" onClick={newOrder}>+ New Sales Order</button>}
               </div>
             )}
           </div>
-          <div className="sales-actions">
+          <div className="sales-actions sales-list-pagination">
+            <span>Page {Math.floor(offset / 20) + 1}</span>
             <button
               type="button"
               disabled={listLoading || offset === 0}

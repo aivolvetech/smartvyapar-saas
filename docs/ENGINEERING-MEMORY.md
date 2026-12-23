@@ -110,3 +110,9 @@ Client report showed API online with Sales Dashboard and list returning HTTP 500
 
 ## Compact client Setup Home — 2026-12-22
 Basic Settings is the default, with six categories (Company Setup, Users & Access, Business Preferences, Data Import, Security & License, Appearance). Advanced Settings has five grouped categories; all 16 existing tools are retained. Single-destination cards open actual panels, including Company Quick Setup and regional formats; multi-tool cards open a short list. Global Quick Find searches both modes; combined deduplicated Quick Access replaces separate large recent/frequent panels. The internal navigation can be minimized independently from the global sidebar, with accessible icon buttons and tenant-keyed local browser persistence. Invalid/legacy stored preferences are normalized. No API, RBAC, entitlement, database or workflow changes. Existing admin gating remains outside the component.
+
+### Distributor Sales Orders — monthly-first workspace (implemented)
+- Dedicated Sales Orders opens a calendar-year monthly count/value summary; clicking a month opens the scoped, paginated order list with status, text, date and sort filters. Period KPIs are independent of list filters. Quotations, POS and the dashboard keep their existing routes.
+- Order value uses order date and all statuses; linked posted invoice amount uses invoice date, an actual same-warehouse order link, excludes standalone invoices and does not net credit notes. Restricted totals return null; failed requests are not presented as zero.
+- New read-only monthly API uses existing tenant entitlement, warehouse scope and standard-object field permissions with exact decimal amounts. No migration or provisioning change.
+- New/edit order uses customer-first, order-item and charges sections; existing server-validated quote, CSV, stock, draft and posting behavior preserved.

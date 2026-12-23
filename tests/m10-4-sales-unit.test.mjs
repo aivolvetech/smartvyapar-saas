@@ -63,3 +63,51 @@ test('sales snapshot allocation rejects over-credit and zero quantities', () => 
   assert.throws(() => allocateSalesSnapshot(s, [], 1000000n, 1000001n), RangeError);
   assert.throws(() => allocateSalesSnapshot(s, [], 1000000n, 0n), RangeError);
 });
+
+test('monthly orders aggregate every record by calendar month, exact decimal values, and only linked posted invoices', async () => {
+  const { SalesDocumentService } = await import('../apps/api/dist/sales/sales-document.service.js');
+  const calls = [];
+  const ctx = { tenantId: 'tenant-a' };
+  const service = {
+    common: { assertScope: async (_c, x, warehouse) => { assert.equal(x, ctx); assert.equal(warehouse, 'wh-a'); } },
+    metadata: async (_c, _x, kind) => ({ flsMap: kind }),
+    adapter: { isCoreFieldReadable: () => true }
+  };
+  const c = { query: async (sql, args) => {
+    calls.push({sql,args});
+    return { rows: calls.length === 1 ? [
+      {month: 1, status: 'DRAFT', count: 2, total: '10.0001'},
+      {month: 1, status: 'CONFIRMED', count: 3, total: '20.0002'},
+      {month: 12, status: 'CANCELLED', count: 1, total: '15.0000'}
+    ] : [{month: 2, total: '50.1234'}] };
+  }};
+  const result = await SalesDocumentService.prototype.monthlyOrders.call(service,c,ctx,'wh-a',2026);
+  assert.equal(result.months.length,12);
+  assert.deepEqual(result.months[0],{month:1,states:[{status:'DRAFT',count:2},{status:'CONFIRMED',count:3}],orderAmount:'30.0003',linkedPostedInvoiceAmount:'0.0000'});
+  assert.equal(result.months[1].linkedPostedInvoiceAmount,'50.1234');
+  assert.equal(result.months[11].orderAmount,'15.0000');
+  assert.deepEqual(calls[0].args,['tenant-a','wh-a','2026-01-01','2027-01-01',true]);
+  assert.match(calls[0].sql,/tenant_id=\$1 AND warehouse_id=\$2 AND kind='ORDER'/);
+  assert.match(calls[1].sql,/inv.status='POSTED'/);
+  assert.match(calls[1].sql,/ord.id=inv.order_id/);
+  assert.match(calls[1].sql,/ord.warehouse_id=inv.warehouse_id/);
+});
+
+test('monthly orders enforce warehouse and invoice/total permissions instead of fabricating zero', async () => {
+  const { SalesDocumentService } = await import('../apps/api/dist/sales/sales-document.service.js');
+  const { ForbiddenException } = await import('@nestjs/common');
+  let queries = 0;
+  const c = { query: async (_s, args) => { queries++; assert.equal(args[4],false); return {rows: [{month:1,status:'DRAFT',count:1,total:null}]}; }};
+  const service = {
+    common: { assertScope: async () => {} },
+    metadata: async (_c, _x, kind) => { if(kind === 'INVOICE') throw new ForbiddenException(); return {flsMap:{}}; },
+    adapter: { isCoreFieldReadable: () => false }
+  };
+  const summary = await SalesDocumentService.prototype.monthlyOrders.call(service,c,{tenantId:'a'},'w',2026);
+  assert.equal(queries,1);
+  assert.equal(summary.months[0].states[0].count,1);
+  assert.ok(summary.months.every(m => m.orderAmount === null && m.linkedPostedInvoiceAmount === null));
+  service.common.assertScope = async () => { throw new ForbiddenException(); };
+  await assert.rejects(SalesDocumentService.prototype.monthlyOrders.call(service,c,{tenantId:'a'},'w',2026), ForbiddenException);
+  assert.equal(queries,1);
+});

@@ -282,3 +282,37 @@
 .sales-line-tracking select {
   width: 160px;
 }
+
+/* Sales order overview follows the same workspace/list/editor surface system. */
+.sales-order-overview { display: grid; gap: 14px; min-width: 0; }
+.sales-order-period, .sales-month-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.sales-order-period h3, .sales-month-heading h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.sales-period-label { display: inline-flex; align-items: center; gap: 7px; }
+.sales-period-label select { width: 92px; }
+.sales-order-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr)); gap: 10px; }
+.sales-order-kpi { display: grid; gap: 7px; align-content: start; min-width: 0; padding: 14px; background: var(--rdms-surface, #fff); border: 1px solid var(--rdms-border, #d4dbe4); border-radius: 8px; border-top: 3px solid #0e817b; }
+.sales-order-kpi:nth-child(3) { border-top-color: #a77726; }
+.sales-order-kpi:nth-child(5) { border-top-color: #a56868; }
+.sales-order-kpi:nth-child(6) { border-top-color: #6256d9; }
+.sales-order-kpi span, .sales-month-heading span, .sales-order-kpi small, .sales-month-note, .sales-entry-hint { font-size: 12px; opacity: .75; }
+.sales-order-kpi strong { font-size: 19px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sales-month-panel { padding: 14px; min-width: 0; }
+.sales-month-heading { margin-bottom: 12px; }
+.sales-month-table td, .sales-month-table th { font-variant-numeric: tabular-nums; }
+.sales-month-table td:nth-child(2), .sales-month-table td:nth-child(3), .sales-month-table td:nth-child(4),
+.sales-month-table th:nth-child(2), .sales-month-table th:nth-child(3), .sales-month-table th:nth-child(4) { text-align: right; }
+.sales-month-table th:last-child, .sales-month-table td:last-child { text-align: right; white-space: nowrap; }
+.sales-workspace .sales-month-link { background: transparent; border: 0; color: inherit; font-weight: 650; padding: 6px 2px; text-align: left; }
+.sales-month-table tbody tr:hover { background: var(--rdms-surface-alt, rgba(90,87,210,.06)); }
+.sales-current-month { display: inline-block; color: #0d766d; background: #e0f3ee; padding: 3px 6px; border-radius: 4px; font-size: 10px; margin-left: 8px; }
+.sales-month-note { margin: 12px 0 0; }
+.sales-list-pagination { justify-content: flex-end; margin-top: 12px; }
+.sales-list-pagination span { margin-right: auto; }
+.sales-workspace .client-order-entry .sales-entry-section-title { border-top: 1px solid var(--rdms-border, #d4dbe4); padding-top: 16px; margin-top: 22px; }
+.sales-workspace .client-order-entry .sales-entry-footer { border-top: 1px solid var(--rdms-border, #d4dbe4); padding-top: 14px; margin-top: 14px; }
+.sales-workspace .client-order-entry .sales-entry-footer strong { margin-right: auto; }
+@media (max-width: 680px) {
+  .sales-workspace .sales-heading { align-items: flex-start; flex-direction: column; }
+  .sales-order-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .sales-month-table { min-width: 600px; }
+}

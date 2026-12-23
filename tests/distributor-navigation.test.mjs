@@ -287,3 +287,31 @@ test('saved minimized setup renders icon navigation and still exposes all basic 
     else delete globalThis.localStorage;
   }
 });
+
+test('Sales Orders starts with monthly summary and a single primary create action', () => {
+  const wh = {id:'w1',name:'Main Warehouse',organization_id:'o1',branch_id:'b1',active:true};
+  const html = renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER'});
+  assert.match(html,/Monthly sales order summary/);
+  assert.match(html,/New Sales Order/);
+  assert.doesNotMatch(html,/Search number \/ customer/);
+  assert.doesNotMatch(renderModule(SalesWorkspace,{warehouses:[wh],initialKind:'ORDER',canCreateOrder:false}),/New Sales Order/);
+});
+test('monthly summary renders actual values, restricted amounts and twelve selectable months; drilldown shows month totals', async () => {
+  const { SalesOrderOverview, monthBounds, inr } = await import('../apps/client-web/src/sales/SalesOrderOverview.tsx');
+  assert.deepEqual(monthBounds(2024,2),{start:'2024-02-01',end:'2024-02-29'});
+  assert.deepEqual(monthBounds(2026,12),{start:'2026-12-01',end:'2026-12-31'});
+  assert.equal(inr('1234567.1234'),'₹12,34,567.12');
+  const months = Array.from({length:12},(_,i)=>({month:i+1,states:i===11?[{status:'DRAFT',count:5}]:[],orderAmount:i===11?'10000.0000':'0.0000',linkedPostedInvoiceAmount:null}));
+  const props = {data:{year:2026,months},year:2026,month:null,loading:false,error:'',onYear:noop,onMonth:noop,onRefresh:noop};
+  const all = renderModule(SalesOrderOverview,props);
+  assert.equal((all.match(/aria-label="View \w+ orders"/g)||[]).length,12);
+  assert.match(all,/₹10,000.00/);
+  assert.match(all,/Restricted/);
+  const selected = renderModule(SalesOrderOverview,{...props,month:12});
+  assert.match(selected,/December 2026/);
+  assert.match(selected,/All months/);
+  assert.doesNotMatch(selected,/Monthly sales order summary/);
+  const error=renderModule(SalesOrderOverview,{...props,error:'offline'});
+  assert.match(error,/Unable to load monthly summary/);
+  assert.doesNotMatch(error,/₹10,000.00/);
+});

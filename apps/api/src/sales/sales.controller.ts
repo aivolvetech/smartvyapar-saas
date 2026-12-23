@@ -131,6 +131,15 @@ export class SalesController {
       return { items };
     });
   }
+  @Get('orders/monthly') monthlyOrders(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Query() raw: unknown
+  ) {
+    const q = validateInput(z.object({ warehouseId: uuid, year: z.coerce.number().int().min(1900).max(9998) }), raw);
+    return this.run(r, t, 'ORDER', 'sales.read', false, false,
+      (c, x) => this.docs.monthlyOrders(c, x, q.warehouseId, q.year));
+  }
   @Get('customers/:id/exposure') exposure(
     @Req() r: Request,
     @Param('tenantId') t: string,

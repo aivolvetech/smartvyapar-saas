@@ -12,6 +12,7 @@ import {
   divideBigIntWithRounding,
   formatScaledDecimal,
   parseDecimalScaled,
+  type SalesOrderMonthlySummary,
   type TaxRateDto
 } from '@sv/shared-types';
 import { createHash } from 'node:crypto';
@@ -252,6 +253,55 @@ export class SalesDocumentService {
         customer_id: read('customer_id') ? d.customer_id : null
       })),
       hasMore: rows.length > q.limit
+    };
+  }
+  async monthlyOrders(
+    c: PoolClient,
+    x: VerifiedTenantContext,
+    warehouseId: string,
+    year: number
+  ): Promise<SalesOrderMonthlySummary> {
+    await this.common.assertScope(c, x, warehouseId);
+    const meta = await this.metadata(c, x, 'ORDER', 'read');
+    const orderAmountReadable = this.adapter.isCoreFieldReadable(x, meta.flsMap, 'total');
+    let invoiceAmountReadable = false;
+    try {
+      const invoiceMeta = await this.metadata(c, x, 'INVOICE', 'read');
+      invoiceAmountReadable = this.adapter.isCoreFieldReadable(x, invoiceMeta.flsMap, 'total');
+    } catch (e) {
+      if (!(e instanceof ForbiddenException)) throw e;
+    }
+    const args = [x.tenantId, warehouseId, `${year}-01-01`, `${year + 1}-01-01`];
+    const orders = (await c.query<{ month: number; status: string; count: number; total: string | null }>(
+      `SELECT extract(month from document_date)::int month, status, count(*)::int count,
+        CASE WHEN $5::boolean THEN sum(total)::text ELSE NULL END total
+        FROM sv_data.sales_document
+        WHERE tenant_id=$1 AND warehouse_id=$2 AND kind='ORDER'
+          AND document_date >= $3::date AND document_date < $4::date
+        GROUP BY 1,2`, [...args, orderAmountReadable]
+    )).rows;
+    const invoices = invoiceAmountReadable ? (await c.query<{ month: number; total: string }>(
+      `SELECT extract(month from inv.document_date)::int month, sum(inv.total)::text total
+        FROM sv_data.sales_document inv
+        WHERE inv.tenant_id=$1 AND inv.warehouse_id=$2 AND inv.kind='INVOICE' AND inv.status='POSTED'
+          AND inv.document_date >= $3::date AND inv.document_date < $4::date
+          AND EXISTS (SELECT 1 FROM sv_data.sales_document ord
+            WHERE ord.tenant_id=inv.tenant_id AND ord.id=inv.order_id AND ord.kind='ORDER'
+              AND ord.warehouse_id=inv.warehouse_id)
+        GROUP BY 1`, args
+    )).rows : [];
+    return {
+      year,
+      months: Array.from({ length: 12 }, (_, index) => {
+        const month = index + 1;
+        const states = orders.filter((row) => row.month === month);
+        return {
+          month,
+          states: states.map(({ status, count }) => ({ status, count })),
+          orderAmount: orderAmountReadable ? moneyText(states.reduce((sum, row) => sum + dec(row.total), 0n)) : null,
+          linkedPostedInvoiceAmount: invoiceAmountReadable ? moneyText(dec(invoices.find((row) => row.month === month)?.total)) : null
+        };
+      })
     };
   }
   async idempotent(

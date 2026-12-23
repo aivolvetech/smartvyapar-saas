@@ -354,13 +354,13 @@ export function SalesEntry({
   }
   return (
     <section className={`sales-entry ${kind === 'ORDER' ? 'client-order-entry' : ''}`}>
-      <h3>
-        {editing ? 'Edit draft ' + editing.number : pos ? 'Checkout' : 'New ' + kind.toLowerCase()}
-      </h3>
+      <h3>{kind === 'ORDER' ? 'Customer & order details' : editing ? 'Edit draft ' + editing.number : pos ? 'Checkout' : 'New ' + kind.toLowerCase()}</h3>
+      {kind === 'ORDER' && <p className="sales-entry-hint">Choose the retailer or customer first. Place of supply and payment terms are filled from the customer when available.</p>}
       <div className="sales-fields">
         <label>
           Find customer
           <input
+            autoFocus={kind === 'ORDER' && !editing}
             aria-label="Search customers"
             value={customerSearch}
             onChange={(e) => setCustomerSearch(e.target.value)}
@@ -369,7 +369,7 @@ export function SalesEntry({
           />
         </label>
         <label>
-          Customer
+          Customer {kind === 'ORDER' ? '*' : ''}
           <select
             aria-label="Sales customer"
             disabled={!!editing}
@@ -411,10 +411,12 @@ export function SalesEntry({
           <input value={supply} maxLength={2} onChange={(e) => setSupply(e.target.value)} />
         </label>
       </div>
+      {kind === 'ORDER' && <h3 className="sales-entry-section-title">Order items</h3>}
       <label>
         Search products / barcode
         <input
-          autoFocus
+          autoFocus={kind !== 'ORDER'}
+          placeholder="Product name, code or barcode"
           ref={productSearchRef}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -646,6 +648,7 @@ export function SalesEntry({
       >
         + Add Line
       </button>
+      {kind === 'ORDER' && <h3 className="sales-entry-section-title">Charges & remarks</h3>}
       <div className="sales-fields">
         <label>
           Document discount
@@ -720,7 +723,7 @@ export function SalesEntry({
           </div>
         </fieldset>
       )}
-      <div className="sales-actions">
+      <div className="sales-actions sales-entry-footer">
         <button
           type="button"
           disabled={busy || !lines.length || !validHeader}

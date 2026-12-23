@@ -2823,6 +2823,10 @@ export function createApiClient(config: ApiClientConfig) {
           states: Array<{ status: string; count: number; total?: string | null }>;
         }>;
       }>(`/tenants/${tenantId}/sales/dashboard?warehouseId=${warehouseId}`),
+    salesOrdersMonthly: (tenantId: string, warehouseId: string, year: number) =>
+      request<import('@sv/shared-types').SalesOrderMonthlySummary>(
+        `/tenants/${tenantId}/sales/orders/monthly?${new URLSearchParams({ warehouseId, year: String(year) })}`
+      ),
     salesExposure: (tenantId: string, customerId: string, warehouseId: string) =>
       request<{ amount: string; basis: string; scope: string }>(
         `/tenants/${tenantId}/sales/customers/${customerId}/exposure?warehouseId=${warehouseId}`

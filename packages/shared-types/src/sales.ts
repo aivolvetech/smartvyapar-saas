@@ -66,3 +66,15 @@ export interface PosSession {
   variance: string | null;
   totals?: Array<{ method: string; amount: string; change: string }>;
 }
+
+/** Calendar month in the requested year, scoped to one authorized warehouse. */
+export interface SalesOrderMonth {
+  month: number;
+  states: Array<{ status: string; count: number }>;
+  orderAmount: string | null;
+  linkedPostedInvoiceAmount: string | null;
+}
+export interface SalesOrderMonthlySummary {
+  year: number;
+  months: SalesOrderMonth[];
+}
