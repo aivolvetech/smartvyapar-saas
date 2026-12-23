@@ -27,17 +27,16 @@ import {
   formGridStyle,
   isAccessDeniedMessage,
   type MasterDataApiClient,
-  ScopeSelectors,
   StandardCustomFieldsEditor
 } from './masterDataShared.js';
+import { ProductSupplierLookup } from './ProductSupplierLookup.js';
+import './product-master.css';
 
 export function ProductMasterPanel({
   api,
   tenantId,
   orgs,
-  branches,
   selectedOrgId,
-  selectedBranchId,
   initialSelectedId,
   initialCreate = false,
   onImport,
@@ -63,7 +62,9 @@ export function ProductMasterPanel({
   const [loading, setLoading] = useState(true);
   const onDirtyRef = useRef(onDirtyChange);
   onDirtyRef.current = onDirtyChange;
-  useEffect(() => { if (initialCreate) onDirtyRef.current?.(true); }, [initialCreate]);
+  useEffect(() => {
+    if (initialCreate) onDirtyRef.current?.(true);
+  }, [initialCreate]);
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
   const [blockedError, setBlockedError] = useState<string | null>(null);
@@ -102,7 +103,9 @@ export function ProductMasterPanel({
     by_warehouse: InventoryBalanceDto[];
   } | null>(null);
   const [showDetail, setShowDetail] = useState(Boolean(initialSelectedId));
-  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>(initialCreate ? 'create' : 'none');
+  const [formMode, setFormMode] = useState<'none' | 'create' | 'edit' | 'clone'>(
+    initialCreate ? 'create' : 'none'
+  );
 
   // Product form fields
   const [productCode, setProductCode] = useState('');
@@ -133,8 +136,28 @@ export function ProductMasterPanel({
   const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
   const [activeFlag, setActiveFlag] = useState(true);
-  const [scopeOrgId, setScopeOrgId] = useState(selectedOrgId);
-  const [scopeBranchId, setScopeBranchId] = useState(selectedBranchId);
+  const [scopeOrgId, setScopeOrgId] = useState(
+    selectedOrgId || orgs.find((o) => o.active)?.id || ''
+  );
+  const [supplierId, setSupplierId] = useState('');
+  const [supplierTouched, setSupplierTouched] = useState(false);
+  const [schemeValue, setSchemeValue] = useState('');
+  const [schemeTouched, setSchemeTouched] = useState(false);
+  const [detailSupplierName, setDetailSupplierName] = useState('');
+  useEffect(() => {
+    setDetailSupplierName('');
+    if (!selectedDetail?.primary_supplier_id) return;
+    let live = true;
+    void api
+      .getSupplier(tenantId, selectedDetail.primary_supplier_id)
+      .then((s) => {
+        if (live) setDetailSupplierName(s.name);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api, tenantId, selectedDetail?.primary_supplier_id]);
   const [recordTypeId, setRecordTypeId] = useState('');
   const [customData, setCustomData] = useState<Record<string, unknown>>({});
 
@@ -225,7 +248,7 @@ export function ProductMasterPanel({
 
   useEffect(() => {
     void loadReferenceData();
-  }, [loadReferenceData]);
+  }, [loadReferenceData, importRevision]);
 
   useEffect(() => {
     void loadProducts();
@@ -287,8 +310,11 @@ export function ProductMasterPanel({
     setImageUrl('');
     setDescription('');
     setActiveFlag(true);
-    setScopeOrgId(selectedOrgId);
-    setScopeBranchId(selectedBranchId);
+    setScopeOrgId(selectedOrgId || orgs.find((o) => o.active)?.id || '');
+    setSupplierId('');
+    setSupplierTouched(false);
+    setSchemeValue('');
+    setSchemeTouched(false);
     setRecordTypeId('');
     setCustomData({});
     onDirtyChange?.(true);
@@ -305,6 +331,11 @@ export function ProductMasterPanel({
     setSubcategoryId(selectedDetail.subcategory_id ?? '');
     setBrandId(selectedDetail.brand_id ?? '');
     setManufacturer(selectedDetail.manufacturer);
+    setScopeOrgId(selectedDetail.organization_id ?? '');
+    setSupplierId(selectedDetail.primary_supplier_id ?? '');
+    setSupplierTouched(false);
+    setSchemeValue(selectedDetail.product_scheme_value ?? '');
+    setSchemeTouched(false);
     setHsnSacCode(selectedDetail.hsn_sac_code ?? '');
     setProductType(selectedDetail.product_type);
     setBaseUomId(selectedDetail.base_uom_id);
@@ -360,6 +391,8 @@ export function ProductMasterPanel({
           subcategoryId: subcategoryId || null,
           brandId: brandId || null,
           manufacturer: manufacturer.trim(),
+          ...(supplierTouched ? { primarySupplierId: supplierId || null } : {}),
+          ...(schemeTouched ? { productSchemeValue: schemeValue.trim() } : {}),
           hsnSacCode: hsnSacCode.trim() || null,
           productType,
           baseUomId,
@@ -380,7 +413,7 @@ export function ProductMasterPanel({
           imageUrl: imageUrl.trim() || null,
           description: description.trim(),
           organizationId: scopeOrgId || null,
-          branchId: scopeBranchId || null,
+          branchId: null,
           recordTypeId: recordTypeId || null,
           customData
         });
@@ -397,6 +430,8 @@ export function ProductMasterPanel({
           subcategoryId: subcategoryId || null,
           brandId: brandId || null,
           manufacturer: manufacturer.trim(),
+          ...(supplierTouched ? { primarySupplierId: supplierId || null } : {}),
+          ...(schemeTouched ? { productSchemeValue: schemeValue.trim() } : {}),
           hsnSacCode: hsnSacCode.trim() || null,
           productType,
           defaultSalesUomId: defaultSalesUomId || null,
@@ -550,6 +585,9 @@ export function ProductMasterPanel({
     detailFields['Brand & Manufacturer'] = `${selectedDetail.brand_name || '—'}${
       selectedDetail.manufacturer ? ` (${selectedDetail.manufacturer})` : ''
     }`;
+    detailFields['Primary Supplier'] =
+      detailSupplierName || (selectedDetail.primary_supplier_id ? 'Unavailable' : '—');
+    detailFields['Product Scheme Value'] = selectedDetail.product_scheme_value || '—';
     detailFields['HSN / SAC Code'] = selectedDetail.hsn_sac_code || '—';
     detailFields['Base UOM'] = selectedDetail.base_uom_code || selectedDetail.base_uom_id;
     detailFields['Tax Rate'] = selectedDetail.tax_rate_name || '—';
@@ -582,9 +620,16 @@ export function ProductMasterPanel({
             title="Products"
             description="Manage catalog, prices and inventory."
             actions={
-              <><button type="button" className="primary" onClick={openCreateForm}>
-                + New Product
-              </button>{onImport && <button type="button" onClick={onImport}>Import CSV</button>}</>
+              <>
+                <button type="button" className="primary" onClick={openCreateForm}>
+                  + New Product
+                </button>
+                {onImport && (
+                  <button type="button" onClick={onImport}>
+                    Import CSV
+                  </button>
+                )}
+              </>
             }
           />
 
@@ -725,9 +770,9 @@ export function ProductMasterPanel({
                 ? `Clone Product: ${selectedDetail?.product_code}`
                 : `Edit Product: ${selectedDetail?.product_code}`
           }
-          description="Complete the required fields before saving."
+          description={undefined}
         >
-          <form onSubmit={handleSaveProduct} style={{ display: 'grid', gap: 12 }}>
+          <form onSubmit={handleSaveProduct} className="product-master-form">
             {formMode === 'clone' ? (
               <div style={formGridStyle}>
                 <label>
@@ -753,7 +798,7 @@ export function ProductMasterPanel({
               </div>
             ) : (
               <>
-                <div style={formGridStyle}>
+                <div className="product-form-grid">
                   <label>
                     Product Code *
                     <input
@@ -831,6 +876,9 @@ export function ProductMasterPanel({
                       ))}
                     </select>
                   </label>
+                </div>
+                <h3>Classification & supplier</h3>
+                <div className="product-form-grid">
                   <label>
                     Category
                     <select
@@ -877,6 +925,40 @@ export function ProductMasterPanel({
                     Manufacturer
                     <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} />
                   </label>
+                  <ProductSupplierLookup
+                    api={api}
+                    tenantId={tenantId}
+                    organizationId={scopeOrgId}
+                    branchId={formMode === 'edit' ? selectedDetail?.branch_id : null}
+                    value={supplierId}
+                    onChange={(id) => {
+                      setSupplierId(id);
+                      setSupplierTouched(true);
+                    }}
+                  />
+                  {formMode === 'create' && (
+                    <label>
+                      Organization
+                      <select
+                        required
+                        value={scopeOrgId}
+                        onChange={(e) => {
+                          setScopeOrgId(e.target.value);
+                          setSupplierId('');
+                          setSupplierTouched(true);
+                        }}
+                      >
+                        <option value="">Select organization</option>
+                        {orgs
+                          .filter((o) => o.active)
+                          .map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
                   <label>
                     HSN / SAC Code
                     <input
@@ -896,6 +978,9 @@ export function ProductMasterPanel({
                       ))}
                     </select>
                   </label>
+                </div>
+                <h3>Pricing</h3>
+                <div className="product-form-grid">
                   <label>
                     Purchase Price
                     <input
@@ -919,99 +1004,108 @@ export function ProductMasterPanel({
                     />
                   </label>
                   <label>
-                    Min Stock Level
+                    Product Scheme Value
                     <input
-                      value={minStockLevel}
-                      onChange={(e) => setMinStockLevel(e.target.value)}
+                      maxLength={120}
+                      value={schemeValue}
+                      placeholder="e.g. 10+1 or 5%"
+                      onChange={(e) => {
+                        setSchemeValue(e.target.value);
+                        setSchemeTouched(true);
+                      }}
                     />
                   </label>
-                  <label>
-                    Reorder Level
-                    <input value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} />
-                  </label>
-                  <label>
-                    Max Stock Level
-                    <input
-                      value={maxStockLevel}
-                      onChange={(e) => setMaxStockLevel(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Safe HTTPS Image URL
-                    <input
-                      type="url"
-                      placeholder="https://…"
-                      value={imageUrl}
-                      onChange={(e) => setImageUrl(e.target.value)}
-                    />
-                  </label>
-                  {formMode === 'create' && (
-                    <ScopeSelectors
-                      orgs={orgs}
-                      branches={branches}
-                      organizationId={scopeOrgId}
-                      branchId={scopeBranchId}
-                      onOrganizationChange={setScopeOrgId}
-                      onBranchChange={setScopeBranchId}
-                    />
-                  )}
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto' }}
+                    checked={taxInclusive}
+                    onChange={(e) => setTaxInclusive(e.target.checked)}
+                  />
+                  Tax Inclusive Pricing
+                </label>
+                <details className="product-form-options">
+                  <summary>Stock levels & other options</summary>
+                  <div className="product-form-grid">
+                    <label>
+                      Min Stock Level
+                      <input
+                        value={minStockLevel}
+                        onChange={(e) => setMinStockLevel(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Reorder Level
+                      <input
+                        value={reorderLevel}
+                        onChange={(e) => setReorderLevel(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Max Stock Level
+                      <input
+                        value={maxStockLevel}
+                        onChange={(e) => setMaxStockLevel(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Safe HTTPS Image URL
+                      <input
+                        type="url"
+                        placeholder="https://…"
+                        value={imageUrl}
+                        onChange={(e) => setImageUrl(e.target.value)}
+                      />
+                    </label>
+                  </div>
 
-                <div className="actions" style={{ flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto' }}
-                      checked={taxInclusive}
-                      onChange={(e) => setTaxInclusive(e.target.checked)}
-                    />
-                    Tax Inclusive Pricing
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto' }}
-                      checked={batchTracking}
-                      onChange={(e) => setBatchTracking(e.target.checked)}
-                    />
-                    Batch Tracking
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto' }}
-                      checked={expiryTracking}
-                      onChange={(e) => setExpiryTracking(e.target.checked)}
-                    />
-                    Expiry Tracking
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto' }}
-                      checked={serialTracking}
-                      onChange={(e) => setSerialTracking(e.target.checked)}
-                    />
-                    Serial Tracking
-                  </label>
-                  {formMode === 'edit' && (
+                  <div className="actions" style={{ flexWrap: 'wrap' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <input
                         type="checkbox"
                         style={{ width: 'auto' }}
-                        checked={activeFlag}
-                        onChange={(e) => setActiveFlag(e.target.checked)}
+                        checked={batchTracking}
+                        onChange={(e) => setBatchTracking(e.target.checked)}
                       />
-                      Active
+                      Batch Tracking
                     </label>
-                  )}
-                </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        style={{ width: 'auto' }}
+                        checked={expiryTracking}
+                        onChange={(e) => setExpiryTracking(e.target.checked)}
+                      />
+                      Expiry Tracking
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        style={{ width: 'auto' }}
+                        checked={serialTracking}
+                        onChange={(e) => setSerialTracking(e.target.checked)}
+                      />
+                      Serial Tracking
+                    </label>
+                    {formMode === 'edit' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: 'auto' }}
+                          checked={activeFlag}
+                          onChange={(e) => setActiveFlag(e.target.checked)}
+                        />
+                        Active
+                      </label>
+                    )}
+                  </div>
 
-                <label>
-                  Description
-                  <input value={description} onChange={(e) => setDescription(e.target.value)} />
-                </label>
-
+                  <label>
+                    Description
+                    <input value={description} onChange={(e) => setDescription(e.target.value)} />
+                  </label>
+                </details>
                 <StandardCustomFieldsEditor
                   bundle={metaBundle}
                   recordTypeId={recordTypeId}

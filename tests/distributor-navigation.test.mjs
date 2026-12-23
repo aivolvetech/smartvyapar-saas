@@ -319,3 +319,12 @@ test('monthly summary renders actual values, restricted amounts and twelve selec
   assert.match(error,/Unable to load monthly summary/);
   assert.doesNotMatch(error,/₹10,000.00/);
 });
+
+test('product form uses org-wide catalog and has primary supplier lookup and scheme reference', () => {
+  const html=renderModule(ProductMasterPanel,{initialCreate:true});
+  assert.match(html,/Primary supplier/);
+  assert.match(html,/Product Scheme Value/);
+  assert.match(html,/Classification &amp; supplier/);
+  assert.match(html,/Stock levels &amp; other options/);
+  assert.doesNotMatch(html,/Branch Scope/);
+});

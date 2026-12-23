@@ -565,6 +565,15 @@ export class StandardObjectAdapterService {
     });
   }
 
+  /** Organization-wide catalog items are readable across assigned branches, not writable by branch-only users. */
+  assertProductReadScope(ctx: VerifiedTenantContext, record: { organization_id: string | null; branch_id: string | null }): void {
+    if (record.branch_id === null && record.organization_id && ctx.allowedOrganizations.includes(record.organization_id)) {
+      this.assertRecordScope({ ...ctx, allowedBranches: [], allowedWarehouses: [] }, record);
+      return;
+    }
+    this.assertRecordScope(ctx, record);
+  }
+
   buildScopeSqlPredicates(ctx: VerifiedTenantContext, params: unknown[], alias = 'r'): string[] {
     if (ctx.role === 'OWNER' || ctx.role === 'ADMIN') {
       return [];

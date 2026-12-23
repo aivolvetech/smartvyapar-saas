@@ -1079,6 +1079,8 @@ export class MasterDataCatalogService {
       mrp: read('mrp') ? row.mrp : null,
       min_selling_price: read('min_selling_price') ? row.min_selling_price : null,
       hsn_sac_code: read('hsn_sac_code') ? row.hsn_sac_code : null,
+      primary_supplier_id: read('primary_supplier_id') && (ctx.role === 'OWNER' || ctx.role === 'ADMIN' || (ctx.allowedModules.includes('supplier_management') && ctx.effectivePermissions.includes('suppliers.read'))) ? row.primary_supplier_id : null,
+      product_scheme_value: read('product_scheme_value') ? row.product_scheme_value : null,
       custom_data_json: this.adapter.sanitizeCustomData(ctx, meta, row.custom_data_json)
     };
   }
@@ -1102,7 +1104,11 @@ export class MasterDataCatalogService {
     this.adapter.assertStandardObjectAction(meta, 'read', 'Product');
 
     const params: unknown[] = [tenantId];
-    const clauses = ['r.tenant_id = $1', ...this.adapter.buildScopeSqlPredicates(ctx, params)];
+    const clauses = ['r.tenant_id = $1', ...this.adapter.buildScopeSqlPredicates({ ...ctx, allowedBranches: [] }, params)];
+    if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN' && ctx.allowedBranches.length) {
+      params.push(ctx.allowedBranches);
+      clauses.push(`(r.branch_id = ANY($${params.length}::uuid[]) OR (r.branch_id IS NULL AND r.organization_id IS NOT NULL))`);
+    }
     if (!opts?.includeArchived) clauses.push('r.archived = false');
     if (opts?.activeOnly) clauses.push('r.active = true');
     if (opts?.categoryId) {
@@ -1138,7 +1144,7 @@ export class MasterDataCatalogService {
       await client.query<ProductDto>(
         `SELECT r.id, r.tenant_id, r.product_code, r.name, r.sku, r.primary_barcode,
                 r.category_id, c.name AS category_name, r.subcategory_id, sc.name AS subcategory_name,
-                r.brand_id, b.name AS brand_name, r.manufacturer, r.hsn_sac_code, r.product_type,
+                r.brand_id, b.name AS brand_name, r.manufacturer, r.primary_supplier_id, r.product_scheme_value, r.hsn_sac_code, r.product_type,
                 r.base_uom_id, u.code AS base_uom_code, r.default_sales_uom_id, r.default_purchase_uom_id,
                 r.tax_rate_id, tr.name AS tax_rate_name, r.tax_inclusive,
                 r.purchase_price::text, r.selling_price::text, r.mrp::text, r.min_selling_price::text,
@@ -1177,7 +1183,7 @@ export class MasterDataCatalogService {
       await client.query<ProductDto>(
         `SELECT r.id, r.tenant_id, r.product_code, r.name, r.sku, r.primary_barcode,
                 r.category_id, c.name AS category_name, r.subcategory_id, sc.name AS subcategory_name,
-                r.brand_id, b.name AS brand_name, r.manufacturer, r.hsn_sac_code, r.product_type,
+                r.brand_id, b.name AS brand_name, r.manufacturer, r.primary_supplier_id, r.product_scheme_value, r.hsn_sac_code, r.product_type,
                 r.base_uom_id, u.code AS base_uom_code, r.default_sales_uom_id, r.default_purchase_uom_id,
                 r.tax_rate_id, tr.name AS tax_rate_name, r.tax_inclusive,
                 r.purchase_price::text, r.selling_price::text, r.mrp::text, r.min_selling_price::text,
@@ -1196,7 +1202,7 @@ export class MasterDataCatalogService {
       )
     ).rows[0];
     if (!row) throw new NotFoundException('Product not found');
-    this.adapter.assertRecordScope(ctx, row);
+    this.adapter.assertProductReadScope(ctx, row);
 
     const [barcodes, productUoms] = await Promise.all([
       client.query<ProductBarcodeDto>(
@@ -1362,6 +1368,18 @@ export class MasterDataCatalogService {
     return imgRes.sanitized;
   }
 
+  private async assertPrimarySupplier(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, id: string, organizationId: string | null, branchId: string | null) {
+    if (!ctx.allowedModules.includes('supplier_management') || !ctx.effectivePermissions.includes('suppliers.read')) throw new ForbiddenException('Supplier lookup requires supplier read access');
+    if (!(await client.query(`SELECT 1 FROM sv_control.entitlement e JOIN sv_control.feature_catalog f ON f.code=e.feature_code WHERE e.tenant_id=$1 AND e.feature_code='supplier_management' AND e.enabled AND f.implementation_available AND (e.expires_at IS NULL OR e.expires_at>now())`, [tenantId])).rowCount) throw new ForbiddenException('Supplier entitlement unavailable');
+    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'supplier', ctx);
+    this.adapter.assertStandardObjectAction(meta, 'read', 'Supplier');
+    const supplier = (await client.query<{ organization_id: string | null; branch_id: string | null }>(
+      `SELECT organization_id, branch_id FROM sv_data.supplier WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived`, [tenantId,id]
+    )).rows[0];
+    if (!supplier || (supplier.organization_id && supplier.organization_id !== organizationId) || (supplier.branch_id && supplier.branch_id !== branchId)) throw new BadRequestException('Supplier must be active and within product scope');
+    this.adapter.assertRecordScope(ctx, supplier);
+  }
+
   async createProduct(
     client: PoolClient,
     tenantId: string,
@@ -1375,6 +1393,8 @@ export class MasterDataCatalogService {
       subcategoryId?: string | null;
       brandId?: string | null;
       manufacturer?: string;
+      primarySupplierId?: string | null;
+      productSchemeValue?: string;
       hsnSacCode?: string | null;
       productType?: ProductType;
       baseUomId: string;
@@ -1410,7 +1430,9 @@ export class MasterDataCatalogService {
       .concat(data.purchasePrice !== undefined ? ['purchase_price'] : [])
       .concat(data.sellingPrice !== undefined ? ['selling_price'] : [])
       .concat(data.mrp !== undefined ? ['mrp'] : [])
-      .concat(data.minSellingPrice !== undefined ? ['min_selling_price'] : []);
+      .concat(data.minSellingPrice !== undefined ? ['min_selling_price'] : [])
+      .concat(data.primarySupplierId !== undefined ? ['primary_supplier_id'] : [])
+      .concat(data.productSchemeValue !== undefined ? ['product_scheme_value'] : []);
     this.adapter.assertCoreFieldEditsPermitted(ctx, meta, suppliedCoreFields);
 
     const scope = await this.adapter.resolveScopeAndAssert(client, tenantId, ctx, {
@@ -1418,6 +1440,7 @@ export class MasterDataCatalogService {
       branchId: data.branchId
     });
 
+    if (data.primarySupplierId) await this.assertPrimarySupplier(client, tenantId, ctx, data.primarySupplierId, scope.organizationId, scope.branchId);
     const pType: ProductType = data.productType ?? 'GOODS';
     const purchasePrice = data.purchasePrice ?? '0.0000';
     const sellingPrice = data.sellingPrice ?? '0.0000';
@@ -1515,13 +1538,13 @@ export class MasterDataCatalogService {
            purchase_price, selling_price, mrp, min_selling_price,
            batch_tracking, expiry_tracking, serial_tracking,
            min_stock_level, max_stock_level, reorder_level, image_url, description,
-           organization_id, branch_id, record_type_id, owner_user_id, custom_data_json, created_by, updated_by
+           organization_id, branch_id, record_type_id, owner_user_id, custom_data_json, created_by, updated_by, primary_supplier_id, product_scheme_value
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-           $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::jsonb,$34,$34
+           $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::jsonb,$34,$34,$36,$37
          )
          RETURNING id, tenant_id, product_code, name, sku, primary_barcode, category_id, subcategory_id,
-                   brand_id, manufacturer, hsn_sac_code, product_type, base_uom_id, default_sales_uom_id,
+                   brand_id, manufacturer, primary_supplier_id, product_scheme_value, hsn_sac_code, product_type, base_uom_id, default_sales_uom_id,
                    default_purchase_uom_id, tax_rate_id, tax_inclusive,
                    purchase_price::text, selling_price::text, mrp::text, min_selling_price::text,
                    batch_tracking, expiry_tracking, serial_tracking,
@@ -1563,7 +1586,9 @@ export class MasterDataCatalogService {
           scope.branchId,
           customPrepared.resolvedRecordTypeId,
           ctx.userId,
-          JSON.stringify(customPrepared.normalizedCustomData)
+          JSON.stringify(customPrepared.normalizedCustomData),
+          data.primarySupplierId ?? null,
+          data.productSchemeValue?.trim() ?? ''
         ]
       )
     ).rows[0]!;
@@ -1626,6 +1651,8 @@ export class MasterDataCatalogService {
       subcategoryId?: string | null;
       brandId?: string | null;
       manufacturer?: string;
+      primarySupplierId?: string | null;
+      productSchemeValue?: string;
       hsnSacCode?: string | null;
       productType?: ProductType;
       defaultSalesUomId?: string | null;
@@ -1670,7 +1697,10 @@ export class MasterDataCatalogService {
     if (data.mrp !== undefined) touchedCore.push('mrp');
     if (data.minSellingPrice !== undefined) touchedCore.push('min_selling_price');
     if (data.hsnSacCode !== undefined) touchedCore.push('hsn_sac_code');
+    if (data.primarySupplierId !== undefined) touchedCore.push('primary_supplier_id');
+    if (data.productSchemeValue !== undefined) touchedCore.push('product_scheme_value');
     this.adapter.assertCoreFieldEditsPermitted(ctx, meta, touchedCore);
+    if (data.primarySupplierId) await this.assertPrimarySupplier(client, tenantId, ctx, data.primarySupplierId, existing.organization_id, existing.branch_id);
 
     const nextCode = data.productCode !== undefined ? data.productCode.trim() : existing.product_code;
     const nCode = normCode(nextCode);
@@ -1778,7 +1808,7 @@ export class MasterDataCatalogService {
              batch_tracking = $23, expiry_tracking = $24, serial_tracking = $25,
              min_stock_level = $26, max_stock_level = $27, reorder_level = $28,
              image_url = $29, description = $30, active = $31, record_type_id = $32,
-             custom_data_json = $33::jsonb, version = version + 1, updated_by = $34, updated_at = now()
+             custom_data_json = $33::jsonb, primary_supplier_id = $35, product_scheme_value = $36, version = version + 1, updated_by = $34, updated_at = now()
          WHERE tenant_id = $1 AND id = $2
          RETURNING *`,
         [
@@ -1815,7 +1845,9 @@ export class MasterDataCatalogService {
           data.active ?? existing.active,
           customPrepared.resolvedRecordTypeId,
           JSON.stringify(customPrepared.normalizedCustomData),
-          ctx.userId
+          ctx.userId,
+          data.primarySupplierId !== undefined ? data.primarySupplierId : existing.primary_supplier_id ?? null,
+          data.productSchemeValue !== undefined ? data.productSchemeValue.trim() : existing.product_scheme_value ?? ''
         ]
       )
     ).rows[0]!;
@@ -1867,6 +1899,8 @@ export class MasterDataCatalogService {
       subcategoryId: src.subcategory_id,
       brandId: src.brand_id,
       manufacturer: src.manufacturer,
+      primarySupplierId: src.primary_supplier_id ?? undefined,
+      productSchemeValue: src.product_scheme_value ?? undefined,
       hsnSacCode: src.hsn_sac_code,
       productType: src.product_type,
       baseUomId: src.base_uom_id,

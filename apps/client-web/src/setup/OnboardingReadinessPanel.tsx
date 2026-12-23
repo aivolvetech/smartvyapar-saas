@@ -209,7 +209,7 @@ export function OnboardingReadinessPanel({
         mode,
         csvText,
         defaultOrganizationId: organizationId || null,
-        defaultBranchId: visibleBranches[0]?.id ?? null,
+        defaultBranchId: importEntity === 'PRODUCT' ? null : visibleBranches[0]?.id ?? null,
         ...(mode === 'COMMIT' ? { idempotencyKey: newIdempotencyKey(`import_${importEntity.toLowerCase()}`) } : {})
       });
       const normalized = result as ImportResult;

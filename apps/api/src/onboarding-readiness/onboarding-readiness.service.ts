@@ -9,10 +9,12 @@ import { InventoryTransactionService, type CreateInventoryTxLineInput } from '..
 import { MasterDataCatalogService } from '../master-data/master-data-catalog.service.js';
 import { MasterDataPartyService } from '../master-data/master-data-party.service.js';
 import { StandardObjectAdapterService } from '../master-data/standard-object-adapter.service.js';
+import { importMasterCode, matchImportedMaster, parseImportedGst } from './product-import.helper.js';
 import { parseCsvBoolean, parseCsvText, sanitizeCsvCell } from './csv-import.helper.js';
 
 export type ImportEntityType = 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER' | 'OPENING_STOCK';
 export type ImportMode = 'VALIDATE' | 'COMMIT';
+type LookupAuthorization = (feature: 'tax_configuration' | 'supplier_management', permission: 'tax.read' | 'tax.create' | 'suppliers.read' | 'suppliers.create', write: boolean) => Promise<VerifiedTenantContext>;
 
 export interface ReadinessCheckItem {
   key: string;
@@ -76,9 +78,19 @@ const IMPORT_TEMPLATES: Record<ImportEntityType, { headers: string[]; sampleRow:
       'primary_barcode',
       'category_code',
       'brand_code',
+      'category_name',
+      'brand_name',
+      'manufacturer',
+      'supplier_code',
+      'supplier_name',
+      'product_scheme_value',
       'hsn_sac_code',
       'base_uom_code',
+      'base_uom_name',
+      'uom_category',
+      'uom_decimal_allowed',
       'tax_rate_code',
+      'gst_rate',
       'tax_inclusive',
       'purchase_price',
       'selling_price',
@@ -97,9 +109,19 @@ const IMPORT_TEMPLATES: Record<ImportEntityType, { headers: string[]; sampleRow:
       '8901234567890',
       '',
       '',
+      'Rice',
+      'Sample Brand',
+      'Sample Manufacturer',
+      '',
+      '',
+      '10+1',
       '10063020',
       'PCS',
+      'Piece',
+      'COUNT',
+      'false',
       'GST_5',
+      '5',
       'false',
       '420.00',
       '495.00',
@@ -666,7 +688,8 @@ export class OnboardingReadinessService {
       idempotencyKey?: string;
       defaultOrganizationId?: string | null;
       defaultBranchId?: string | null;
-    }
+    },
+    authorizeLookup?: LookupAuthorization
   ): Promise<MasterDataCsvImportResult> {
     if (input.defaultOrganizationId && !ctx.allowedOrganizations.includes(input.defaultOrganizationId)) {
       throw new ConflictException('Default organization is outside your authorized scope');
@@ -695,13 +718,96 @@ export class OnboardingReadinessService {
         },
         async () => ({
           statusCode: 200,
-          body: await this.executeMasterDataImport(client, ctx, parsed.rows, input, false)
+          body: await this.executeMasterDataImport(client, ctx, parsed.rows, input, false, authorizeLookup)
         })
       );
       return { ...idem.body, replayed: idem.replayed };
     }
 
-    return this.executeMasterDataImport(client, ctx, parsed.rows, input, true);
+    return this.executeMasterDataImport(client, ctx, parsed.rows, input, true, authorizeLookup);
+  }
+
+  private async resolveProductImportMasters(client: PoolClient, ctx: VerifiedTenantContext, v: Record<string,string>, org: string | null, authorize?: LookupAuthorization) {
+    const tenantId = ctx.tenantId;
+    const scope = { organizationId: org, branchId: null };
+    await this.adapter.resolveScopeAndAssert(client,tenantId,ctx,scope);
+    const checkScope = (row: { organization_id?: string | null; branch_id?: string | null }) => {
+      if ((row.organization_id && row.organization_id !== org) || row.branch_id) throw new BadRequestException('Master is outside the organization-wide product scope');
+    };
+    for (const [field, max] of [['manufacturer',120], ['product_scheme_value',120], ['category_name',200], ['brand_name',120], ['base_uom_name',80], ['supplier_name',200]] as const) {
+      if ((v[field]?.length ?? 0) > max) throw new BadRequestException(field + ' exceeds maximum length ' + max);
+    }
+    const base = v.base_uom_code || v.base_uom_name || v.uom || v.base_uom || '';
+    const units = (await client.query<{id:string; code:string; name:string; active:boolean; archived:boolean}>(`SELECT id,code,name,active,archived FROM sv_data.unit_of_measure WHERE tenant_id=$1 AND NOT archived`, [tenantId])).rows;
+    const unit = matchImportedMaster(units,base) ?? matchImportedMaster(units,v.base_uom_name || v.uom || base);
+    if (unit && !unit.active) throw new BadRequestException('UOM is inactive: '+base);
+    const unitCategory = (v.uom_category || 'OTHER').toUpperCase();
+    if (!['COUNT','WEIGHT','VOLUME','LENGTH','OTHER'].includes(unitCategory)) throw new BadRequestException('Invalid uom_category');
+    const baseUomId = unit?.id ?? (await this.catalog.createUnit(client,tenantId,ctx.userId,{
+      code: importMasterCode(v.base_uom_code || base,24), name: v.base_uom_name || base,
+      unitCategory: unitCategory as 'COUNT'|'WEIGHT'|'VOLUME'|'LENGTH'|'OTHER',
+      decimalAllowed: parseCsvBoolean(v.uom_decimal_allowed,unitCategory !== 'COUNT'),
+      decimalPlaces: 3
+    })).id;
+    type Lookup = {id:string; code:string; name:string; organization_id:string|null; branch_id:string|null; active:boolean; archived:boolean};
+    let categoryId: string | null = null;
+    const category = v.category_code || v.category_name || v.category;
+    if (category) {
+      const rows = (await client.query<Lookup>(`SELECT id,code,name,organization_id,branch_id,active,archived FROM sv_data.product_category WHERE tenant_id=$1 AND parent_category_id IS NULL AND NOT archived`,[tenantId])).rows;
+      const hit = matchImportedMaster(rows,category) ?? matchImportedMaster(rows,v.category_name || v.category || category);
+      if (hit) { checkScope(hit); if (!hit.active) throw new BadRequestException('Category is inactive'); categoryId=hit.id; }
+      else categoryId=(await this.catalog.createCategory(client,tenantId,ctx,{...scope, code:importMasterCode(v.category_code || category,32),name:v.category_name || v.category || category})).id;
+    }
+    let brandId: string | null = null;
+    const brand=v.brand_code || v.brand_name || v.brand;
+    if (brand) {
+      const rows=(await client.query<Lookup>(`SELECT id,code,name,organization_id,branch_id,active,archived FROM sv_data.brand WHERE tenant_id=$1 AND NOT archived`,[tenantId])).rows;
+      const hit=matchImportedMaster(rows,brand) ?? matchImportedMaster(rows,v.brand_name || v.brand || brand);
+      if(hit) {checkScope(hit); if(!hit.active) throw new BadRequestException('Brand is inactive'); brandId=hit.id;}
+      else brandId=(await this.catalog.createBrand(client,tenantId,ctx,{...scope,code:importMasterCode(v.brand_code || brand,32),name:v.brand_name || v.brand || brand,manufacturer:v.manufacturer || ''})).id;
+    }
+    let taxRateId: string | null = null;
+    const gst = v.gst_rate || v.gst || v.gst_percent || v.gst_percentage;
+    const taxCode = v.tax_rate_code;
+    if (gst || taxCode) {
+      if (!authorize) throw new BadRequestException('Tax lookup authorization unavailable');
+      const taxCtx = await authorize('tax_configuration','tax.read',false);
+      const rate = parseImportedGst(gst || taxCode || '');
+      if (gst && rate === null) throw new BadRequestException('GST rate must be numeric');
+      const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0,10);
+      const canonical = rate === null ? '' : 'GST_' + rate.replace(/\.?0+$/,'');
+      const taxes = await this.catalog.listTaxRates(client,tenantId,taxCtx,{activeOnly:true});
+      const applicable = taxes.filter(t => t.effective_from <= today && (!t.effective_to || t.effective_to >= today) && !t.branch_id && (!t.organization_id || t.organization_id === org));
+      const wantedCode=taxCode || canonical;
+      const exact = applicable.filter(t => t.tax_code.toUpperCase() === wantedCode.toUpperCase());
+      if (exact.length > 1) throw new BadRequestException('Ambiguous active GST configuration');
+      const equivalent = !taxCode && rate !== null ? applicable.filter(t => t.tax_type === 'GST' && parseImportedGst(t.rate_percent) === rate && parseImportedGst(t.cess_percent) === '0.0000') : [];
+      if (!exact.length && equivalent.length > 1) throw new BadRequestException('Multiple matching GST rates; specify tax_rate_code');
+      const existing = exact[0] ?? equivalent[0];
+      if (existing) {
+        if (rate !== null && (existing.tax_type !== 'GST' || parseImportedGst(existing.rate_percent) !== rate)) throw new BadRequestException('GST rate conflicts with existing tax rule');
+        taxRateId=existing.id;
+      } else {
+        if (rate === null) throw new BadRequestException('Unknown tax rate code; supply explicit gst_rate');
+        const createCtx=await authorize('tax_configuration','tax.create',true);
+        taxRateId=(await this.catalog.createTaxRate(client,tenantId,createCtx,{...scope,taxCode:importMasterCode(wantedCode,32),name:'GST '+rate+'%',taxType:'GST',ratePercent:rate,effectiveFrom:today})).id;
+      }
+    }
+    let primarySupplierId: string | undefined;
+    const supplier = v.supplier_code || v.supplier_name || v.supplier;
+    if (supplier) {
+      if (!authorize) throw new BadRequestException('Supplier lookup authorization unavailable');
+      const supplierCtx=await authorize('supplier_management','suppliers.read',false);
+      const rows=(await client.query<Lookup>(`SELECT id,supplier_code AS code,name,organization_id,branch_id,active,archived FROM sv_data.supplier WHERE tenant_id=$1 AND NOT archived`,[tenantId])).rows;
+      const hit=matchImportedMaster(rows,supplier) ?? matchImportedMaster(rows,v.supplier_name || v.supplier || supplier);
+      if(hit) { checkScope(hit); this.adapter.assertRecordScope(supplierCtx,hit); if(!hit.active) throw new BadRequestException('Supplier is inactive'); primarySupplierId=hit.id; }
+      else {
+        if (!v.supplier_name && !v.supplier) throw new BadRequestException('Supply supplier_name to create a missing supplier');
+        const createCtx=await authorize('supplier_management','suppliers.create',true);
+        primarySupplierId=(await this.party.createSupplier(client,tenantId,createCtx,{...scope,supplierCode:importMasterCode(v.supplier_code || supplier,32),name:v.supplier_name || v.supplier || supplier})).id;
+      }
+    }
+    return {baseUomId,categoryId,brandId,taxRateId,primarySupplierId};
   }
 
   private async executeMasterDataImport(
@@ -714,7 +820,8 @@ export class OnboardingReadinessService {
       defaultOrganizationId?: string | null;
       defaultBranchId?: string | null;
     },
-    rollbackAfterValidation: boolean
+    rollbackAfterValidation: boolean,
+    authorizeLookup?: LookupAuthorization
   ): Promise<MasterDataCsvImportResult> {
     const errors: CsvImportRowError[] = [];
     const createdIds: string[] = [];
@@ -722,30 +829,10 @@ export class OnboardingReadinessService {
     await client.query('SAVEPOINT m10_9_csv_batch');
 
     try {
-      // Preload lookup maps for tenant
-      const [uomRows, catRows, brandRows, taxRows] = await Promise.all([
-        client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND active = true`,
-          [ctx.tenantId]
-        ),
-        client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.product_category WHERE tenant_id = $1 AND active = true`,
-          [ctx.tenantId]
-        ),
-        client.query<{ id: string; code: string }>(
-          `SELECT id, upper(code) AS code FROM sv_data.brand WHERE tenant_id = $1 AND active = true`,
-          [ctx.tenantId]
-        ),
-        client.query<{ id: string; code: string }>(
-          `SELECT id, upper(tax_code) AS code FROM sv_data.tax_rate WHERE tenant_id = $1 AND active = true`,
-          [ctx.tenantId]
-        )
-      ]);
-      const uomByCode = new Map(uomRows.rows.map((r) => [r.code, r.id]));
-      const catByCode = new Map(catRows.rows.map((r) => [r.code, r.id]));
-      const brandByCode = new Map(brandRows.rows.map((r) => [r.code, r.id]));
-      const taxByCode = new Map(taxRows.rows.map((r) => [r.code, r.id]));
-
+      if (input.entity === 'PRODUCT') {
+        // Serialize catalog import attempts within the tenant. No cached IDs survive a failed row savepoint.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`product-import:${ctx.tenantId}`]);
+      }
       for (const row of rows) {
         const v = row.values;
         const rowSavepoint = `m10_9_row_${row.rowNumber}`;
@@ -753,38 +840,19 @@ export class OnboardingReadinessService {
         try {
           if (input.entity === 'PRODUCT') {
             const productCode = v.product_code || '';
-            const name = v.name || '';
-            const uomCode = (v.base_uom_code || '').toUpperCase();
-            if (!productCode || !name || !uomCode) {
-              throw new BadRequestException('product_code, name, and base_uom_code are required');
-            }
-            const baseUomId = uomByCode.get(uomCode);
-            if (!baseUomId) {
-              throw new BadRequestException(`Unknown base_uom_code: ${v.base_uom_code}`);
-            }
-            const categoryId = v.category_code ? catByCode.get(v.category_code.toUpperCase()) ?? null : null;
-            if (v.category_code && !categoryId) {
-              throw new BadRequestException(`Unknown category_code: ${v.category_code}`);
-            }
-            const brandId = v.brand_code ? brandByCode.get(v.brand_code.toUpperCase()) ?? null : null;
-            if (v.brand_code && !brandId) {
-              throw new BadRequestException(`Unknown brand_code: ${v.brand_code}`);
-            }
-            const taxRateId = v.tax_rate_code ? taxByCode.get(v.tax_rate_code.toUpperCase()) ?? null : null;
-            if (v.tax_rate_code && !taxRateId) {
-              throw new BadRequestException(`Unknown tax_rate_code: ${v.tax_rate_code}`);
-            }
-
+            const name = v.name || v.product_name || '';
+            const uomValue = v.base_uom_code || v.base_uom_name || v.uom || v.base_uom || '';
+            if (!productCode || !name || !uomValue) throw new BadRequestException('product_code, name, and base_uom_code (or uom) are required');
+            const refs = await this.resolveProductImportMasters(client, ctx, v, input.defaultOrganizationId ?? null, authorizeLookup);
             const created = await this.catalog.createProduct(client, ctx.tenantId, ctx, {
               productCode,
               name,
               sku: v.sku || null,
               primaryBarcode: v.primary_barcode || null,
-              categoryId,
-              brandId,
-              hsnSacCode: v.hsn_sac_code || null,
-              baseUomId,
-              taxRateId,
+              ...refs,
+              manufacturer: v.manufacturer || '',
+              ...(v.product_scheme_value || v.product_scheme ? { productSchemeValue: v.product_scheme_value || v.product_scheme } : {}),
+              hsnSacCode: v.hsn_sac_code || v.hsn || null,
               taxInclusive: parseCsvBoolean(v.tax_inclusive, false),
               purchasePrice: v.purchase_price || '0',
               sellingPrice: v.selling_price || '0',
@@ -796,7 +864,7 @@ export class OnboardingReadinessService {
               reorderLevel: v.reorder_level || '0',
               description: v.description || '',
               organizationId: input.defaultOrganizationId ?? null,
-              branchId: input.defaultBranchId ?? null
+              branchId: null
             });
             createdIds.push(created.id);
           } else if (input.entity === 'CUSTOMER') {

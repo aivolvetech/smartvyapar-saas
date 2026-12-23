@@ -182,6 +182,8 @@ export interface ProductDto {
   brand_id: string | null;
   brand_name?: string | null;
   manufacturer: string;
+  primary_supplier_id?: string | null;
+  product_scheme_value?: string | null;
   hsn_sac_code: string | null;
   product_type: ProductType;
   base_uom_id: string;

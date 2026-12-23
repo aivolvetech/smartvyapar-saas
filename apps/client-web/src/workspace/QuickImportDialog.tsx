@@ -41,7 +41,9 @@ export function QuickImportDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opening = entity === 'OPENING_STOCK';
-  const [org, setOrg] = useState(selectedOrgId);
+  const [org, setOrg] = useState(
+    selectedOrgId || (entity === 'PRODUCT' ? orgs.find((o) => o.active)?.id || '' : '')
+  );
   const [branch, setBranch] = useState(selectedBranchId);
   const [warehouseId, setWarehouseId] = useState(selectedWarehouseId);
   const [date, setDate] = useState(() => {
@@ -67,12 +69,16 @@ export function QuickImportDialog({
         branchId: warehouse?.branch_id ?? null,
         reason
       }
-    : { defaultOrganizationId: org || null, defaultBranchId: branch || null };
+    : {
+        defaultOrganizationId: org || null,
+        defaultBranchId: entity === 'PRODUCT' ? null : branch || null
+      };
   const fingerprint = JSON.stringify({ entity, csv, scope });
   const ready =
     Boolean(csv.trim()) &&
     new TextEncoder().encode(csv).length <= MAX_BYTES &&
-    (!opening || Boolean(warehouse && date && reason.trim()));
+    (!opening || Boolean(warehouse && date && reason.trim())) &&
+    (entity !== 'PRODUCT' || Boolean(org));
   const canCommit =
     ready &&
     validatedKey === fingerprint &&
@@ -179,7 +185,7 @@ export function QuickImportDialog({
               mode,
               csvText: csv,
               defaultOrganizationId: org || null,
-              defaultBranchId: branch || null,
+              defaultBranchId: entity === 'PRODUCT' ? null : branch || null,
               idempotencyKey
             });
       setResult(response);
@@ -277,7 +283,9 @@ export function QuickImportDialog({
                     setBranch('');
                   }}
                 >
-                  <option value="">No default</option>
+                  <option value="">
+                    {entity === 'PRODUCT' ? 'Select organization' : 'No default'}
+                  </option>
                   {orgs
                     .filter((item) => item.active)
                     .map((item) => (
@@ -287,28 +295,37 @@ export function QuickImportDialog({
                     ))}
                 </select>
               </label>
-              <label>
-                Default branch
-                <select
-                  value={branch}
-                  onChange={(event) => {
-                    invalidate();
-                    setBranch(event.target.value);
-                  }}
-                >
-                  <option value="">No default</option>
-                  {branches
-                    .filter((item) => item.active && (!org || item.organization_id === org))
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              {entity !== 'PRODUCT' && (
+                <label>
+                  Default branch
+                  <select
+                    value={branch}
+                    onChange={(event) => {
+                      invalidate();
+                      setBranch(event.target.value);
+                    }}
+                  >
+                    <option value="">No default</option>
+                    {branches
+                      .filter((item) => item.active && (!org || item.organization_id === org))
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
             </>
           )}
         </div>
+        {entity === 'PRODUCT' && (
+          <p className="rdms-muted">
+            Missing brand, category and UOM masters are created from CSV; explicit GST rates and
+            supplier names can also create authorized masters. Products apply to all branches in the
+            selected organization.
+          </p>
+        )}
         <div className="actions">
           <button type="button" onClick={() => void download()}>
             Download CSV Template

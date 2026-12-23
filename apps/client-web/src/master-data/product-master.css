@@ -1,0 +1,15 @@
+.rdms-app .product-master-form { display: grid; gap: 12px; }
+.rdms-app .product-form-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 10px 14px; align-items: end; }
+.rdms-app .product-master-form h3 { font-size: 14px; margin: 4px 0 0; padding-top: 10px; border-top: 1px solid var(--rdms-border); }
+.rdms-app .product-master-form label { font-size: 12px; font-weight: 550; }
+.rdms-app .product-master-form input,.rdms-app .product-master-form select { min-height: 34px; }
+.rdms-app .product-form-options { border: 1px solid var(--rdms-border); border-radius: 6px; padding: 10px; }
+.rdms-app .product-form-options summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.rdms-app .product-form-options[open] summary { margin-bottom: 12px; }
+.product-supplier-lookup { position: relative; display: grid; gap: 5px; min-width: 0; }
+.product-supplier-selected { display: flex; gap: 5px; align-items: center; min-width: 0; }
+.product-supplier-selected input { flex: 1; min-width: 0; }
+.product-supplier-results { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; max-height: 220px; overflow: auto; background: var(--rdms-surface); border: 1px solid var(--rdms-border); border-radius: 6px; box-shadow: 0 6px 20px #15233826; }
+.rdms-app .product-supplier-results button { display: grid; gap: 3px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rdms-border); border-radius: 0; margin: 0; padding: 8px 10px; }
+.product-supplier-results p { padding: 8px; font-size: 12px; margin: 0; }
+.product-supplier-results small { color: var(--rdms-muted); }

@@ -909,7 +909,7 @@ export class PricingService {
     if (!product || product.archived || !product.active) {
       throw new NotFoundException('Active product not found for price resolution');
     }
-    this.adapter.assertRecordScope(ctx, product);
+    this.adapter.assertProductReadScope(ctx, product);
 
     const targetUomId = params.uomId ?? product.base_uom_id;
     let targetUomCode = product.base_uom_code;

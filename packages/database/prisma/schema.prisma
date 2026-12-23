@@ -1814,6 +1814,8 @@ model Product {
   subcategoryId        String?                @map("subcategory_id") @db.Uuid
   brandId              String?                @map("brand_id") @db.Uuid
   manufacturer         String                 @default("")
+  primarySupplierId    String?                @map("primary_supplier_id") @db.Uuid
+  productSchemeValue   String                 @default("") @map("product_scheme_value")
   hsnSacCode           String?                @map("hsn_sac_code")
   productType          String                 @default("GOODS") @map("product_type")
   baseUomId            String                 @map("base_uom_id") @db.Uuid
@@ -1855,6 +1857,7 @@ model Product {
   taxRate              TaxRate?               @relation(fields: [tenantId, taxRateId], references: [tenantId, id])
   barcodes             ProductBarcode[]
   productUoms          ProductUom[]
+  primarySupplier      Supplier?              @relation("ProductPrimarySupplier", fields: [tenantId, primarySupplierId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   supplierProducts     SupplierProduct[]
   priceBookEntries          PriceBookEntry[]
   priceRevisions            PriceRevisionHistory[]
@@ -2015,6 +2018,7 @@ model Supplier {
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
   tenant              Tenant            @relation(fields: [tenantId], references: [id])
+  primaryProducts     Product[] @relation("ProductPrimarySupplier")
   suppliedProducts    SupplierProduct[]
   purchaseDocuments PurchaseDocument[]
 

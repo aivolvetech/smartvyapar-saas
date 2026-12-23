@@ -2143,6 +2143,8 @@ export function createApiClient(config: ApiClientConfig) {
         subcategoryId?: string | null;
         brandId?: string | null;
         manufacturer?: string;
+        primarySupplierId?: string | null;
+        productSchemeValue?: string;
         hsnSacCode?: string | null;
         productType?: ProductType;
         baseUomId: string;
@@ -2197,6 +2199,8 @@ export function createApiClient(config: ApiClientConfig) {
         subcategoryId?: string | null;
         brandId?: string | null;
         manufacturer?: string;
+        primarySupplierId?: string | null;
+        productSchemeValue?: string;
         hsnSacCode?: string | null;
         productType?: ProductType;
         defaultSalesUomId?: string | null;

@@ -183,10 +183,16 @@ export class OnboardingReadinessController {
         write: data.mode === 'COMMIT',
         admin: false,
         targetOrganizationId: data.defaultOrganizationId ?? null,
-        targetBranchId: data.defaultBranchId ?? null,
+        targetBranchId: data.entity === 'PRODUCT' ? null : data.defaultBranchId ?? null,
         declaredChannel: extractDeclaredChannel(req)
       });
-      return this.readiness.importMasterDataCsv(client, ctx, data);
+      return this.readiness.importMasterDataCsv(client, ctx, { ...data, defaultBranchId: data.entity === 'PRODUCT' ? null : data.defaultBranchId }, (featureCode, requiredPermission, write) =>
+        verifyTenantContext(client, identity, tenantId, {
+          category: 'COMMERCIAL_MODULE', featureCode, moduleCode: featureCode,
+          requireModuleImplemented: true, requiredPermission, write, admin: false,
+          targetOrganizationId: data.defaultOrganizationId ?? null,
+          declaredChannel: extractDeclaredChannel(req)
+        }));
     });
   }
 
