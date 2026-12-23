@@ -1,5 +1,17 @@
 # Engineering Memory
 
+## Client workspace setup shortcut and visible feedback (2026-12-22)
+
+- **Implemented**: Added an admin-only Salesforce-style `⚙ Setup` shortcut to the Client Portal top bar. It opens the existing tenant Setup workspace and does not change backend authorization, role checks, or MFA requirements.
+- **Implemented**: Moved global success/error feedback into a fixed, accessible top notification region with explicit dismiss controls, preventing messages from rendering below long workspace pages and outside the visible viewport.
+- **Verified locally**: Client typecheck/build and repository lint passed; 121/121 unit tests passed; secret scan reported 0 findings; production dependency audit reported 0 vulnerabilities. Full authenticated staging browser acceptance remains pending deployment.
+
+## Client import access correction (2026-12-21)
+
+- **Implemented**: The read-only M10.9 Go-live Readiness endpoint now uses `CORE_TENANT` + `core.context.read` with `admin: false`, so licensed Client Portal users can open the guided Products/Customers/Suppliers and Opening Stock import workspace without an unnecessary tenant-admin MFA (`aal2`) gate. Import validation/commit continues to enforce the existing per-entity create/post permissions, commercial module entitlements, organization/branch/warehouse scope, active non-read-only licensing, idempotency and RLS. Operational bootstrap and all privileged client administration actions continue to require tenant-admin MFA; Platform Control Center MFA is unchanged.
+- **Staging configuration checked**: `Pal Sons LLP` already has `mfa_required_for_all = false`; no database policy mutation was required. The observed block was the readiness endpoint's administrative read policy, not the tenant-wide MFA setting.
+- **Pending verification**: Deploy the API change to staging, then run an authenticated AAL1 Client Portal acceptance for template load, validate and commit using a disposable CSV row. Do not claim live import success before that deployment and acceptance complete.
+
 ## P0 invitation frontend verification (PR #16 follow-up)
 
 Frontend branch `fix/ui-invitation-first-login` is based on invitation PR #16 at `36af0c7`. It fixes invitation recovery across reload/sign-in/TOTP, existing-account MFA and tenant routing, preview retry errors, and the active User Management resend/delivery controls. The invitation-link page no longer asks for Display Name; it reuses the invitation recipient details. Real Chromium tests use disposable PostgreSQL 18, normal role grants, Better Auth + TOTP and a controlled SMTP sink. See [P0-INVITATION-FRONTEND-QA.md](P0-INVITATION-FRONTEND-QA.md) and its sanitized evidence for actual verification. No backend, migration, production or staging configuration is changed. Local Prisma engine downloads and hosted staging connectivity remain blocked by proxy 403; external inbox delivery is not certified.
