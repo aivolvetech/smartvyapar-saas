@@ -689,15 +689,25 @@ function ClientApp() {
         </main>
       )}
 
-      {notice && (
-        <div role="status" className="message success">
-          {notice}
-        </div>
-      )}
+      {(notice || error) && (
+        <div className="app-notification-region" aria-live="polite" aria-atomic="true">
+          {notice && (
+            <div role="status" className="message success app-notification">
+              <span>{notice}</span>
+              <button type="button" aria-label="Dismiss notification" onClick={() => setNotice('')}>
+                ×
+              </button>
+            </div>
+          )}
 
-      {error && (
-        <div role="alert" className="message error">
-          {error}
+          {error && (
+            <div role="alert" className="message error app-notification">
+              <span>{error}</span>
+              <button type="button" aria-label="Dismiss error" onClick={() => setError('')}>
+                ×
+              </button>
+            </div>
+          )}
         </div>
       )}
 

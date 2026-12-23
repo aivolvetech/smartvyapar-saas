@@ -14,6 +14,8 @@
 .rdms-app .rdms-sidebar-brand span { background: #65508c; }
 .rdms-app .rdms-nav-group { margin-bottom: 12px; }
 .rdms-app .rdms-topbar { background: var(--rdms-surface); box-shadow: none; border-bottom: 1px solid var(--rdms-border); }
+.rdms-app .rdms-setup-button { flex: 0 0 auto; border-radius: 4px; color: #5f6470; }
+.rdms-app .rdms-setup-button:hover, .rdms-app .rdms-setup-button.active { background: #eeeaf4; color: #55406f; }
 .rdms-app .rdms-tabbar { background: #ededf0; border-bottom: 1px solid var(--rdms-border); gap: 4px; }
 .rdms-app .rdms-tabbar-list { min-width: 0; overflow-x: auto; }
 .rdms-app .rdms-wtab { border-radius: 4px 4px 0 0; box-shadow: none; border: 1px solid transparent; }
@@ -46,6 +48,37 @@
 .rdms-dark .rdms-topbar { border-color: var(--rdms-border); }
 .rdms-dark th, .rdms-dark .rdms-tabbar { background: #292c35; color: #c9cbd4; }
 .rdms-dark tbody tr:hover { background: #2b2b38; }
+.app-notification-region {
+  position: fixed;
+  z-index: 1000;
+  top: 88px;
+  left: 50%;
+  width: min(680px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.app-notification-region .app-notification {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  box-shadow: 0 12px 30px rgba(31, 36, 48, .18);
+  pointer-events: auto;
+}
+.app-notification-region .app-notification + .app-notification { margin-top: 8px; }
+.app-notification-region .app-notification span { min-width: 0; overflow-wrap: anywhere; }
+.app-notification-region .app-notification button {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: currentColor;
+  font-size: 20px;
+  line-height: 1;
+}
 @media(max-width:700px) {
   .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar { max-height: 220px; }
   .rdms-app .rdms-tabbar { flex-wrap: wrap; }
@@ -53,4 +86,5 @@
   .rdms-app .client-order-entry { padding: 10px; }
   .rdms-app .client-order-entry .sales-product-grid { grid-template-columns: 1fr 1fr; }
   .rdms-app .rdms-welcome h1 { font-size: 19px; }
+  .app-notification-region { top: 72px; width: calc(100vw - 20px); }
 }
