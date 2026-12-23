@@ -148,7 +148,6 @@ interface NavGroup {
   label: string;
   items: Array<{ route: StandardRoute; label: string }>;
 }
-
 const NAVIGATION: NavGroup[] = [
   {
     label: 'Workspace',
@@ -1300,6 +1299,18 @@ export function RdmsWorkspace({
               ))}
             </select>
           </div>
+          {canAdmin && (
+            <button
+              type="button"
+              className={`rdms-icon-button rdms-setup-button ${route === 'administration' ? 'active' : ''}`}
+              aria-label="Open Setup"
+              aria-current={route === 'administration' ? 'page' : undefined}
+              title="Setup"
+              onClick={() => visit('administration')}
+            >
+              ⚙
+            </button>
+          )}
           <button
             type="button"
             className="rdms-icon-button"
