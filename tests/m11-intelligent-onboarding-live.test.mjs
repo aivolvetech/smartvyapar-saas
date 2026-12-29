@@ -26,7 +26,7 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     );
     await admin.query(
       `UPDATE sv_control.membership
-       SET grants = grants || ARRAY['admin.organization','products.create','customers.create','suppliers.create','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post','distribution.read']::text[]
+       SET grants = grants || ARRAY['admin.organization','master_data.create','master_data.update','products.create','products.edit','customers.create','customers.edit','suppliers.create','suppliers.edit','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post','distribution.read']::text[]
        WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
@@ -326,6 +326,27 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     assert.equal(partialFail.status, 400);
     const c2Check = await admin.query(`SELECT count(*)::int c FROM sv_data.customer WHERE tenant_id = $1 AND lower(normalized_code) = 'm11-c2'`, [f.tenant]);
     assert.equal(c2Check.rows[0].c, 0, 'Partial failure in COMMIT mode must roll back atomically');
+
+    // Verify failed commit records FAILED import_job history despite business rollback
+    const histAfterFail = await req(f.owner, '/m11/smart-import/history');
+    assert.ok(histAfterFail.some((h) => h.status === 'FAILED'), 'Failed commit must survive rollback in import_job history');
+
+    // Verify UPDATE_EXISTING rejects user who only has customers.create (without customers.edit)
+    await admin.query(
+      `UPDATE sv_control.membership SET grants = array_remove(grants, 'customers.edit') WHERE tenant_id = $1 AND user_id = $2`,
+      [f.tenant, f.owner.id]
+    );
+    const deniedUpdate = await call(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name,customer_type\nM11-C1,Should Fail,RETAILER',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-denied-upd-${f.tenant}`
+    });
+    assert.equal(deniedUpdate.status, 403, 'customers.create must not authorize UPDATE_EXISTING');
 
     const concKey = `m11-conc-${f.tenant}`;
     const [cA, cB] = await Promise.all([
