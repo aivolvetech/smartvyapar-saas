@@ -290,7 +290,7 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I create a category?' })
     ]);
     const statuses = [r1.status, r2.status].sort((a, b) => a - b);
-    assert.deepEqual(statuses, [200, 403], 'Atomic quota must allow exactly 1 of 2 concurrent requests when quota=1');
+    assert.deepEqual(statuses, [201, 403], 'Atomic quota must allow exactly 1 of 2 concurrent requests when quota=1');
 
     await admin.query(`UPDATE sv_control.ai_tenant_config SET provider_mode = 'DISABLED' WHERE tenant_id = $1`, [f.tenant]);
     const disabledAi = await call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I start?' });
