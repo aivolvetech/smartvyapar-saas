@@ -29,6 +29,7 @@ import { StockTransfersPanel } from './inventory/StockTransfersPanel.js';
 import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
+import { VyaparAiDrawer } from './components/VyaparAiDrawer.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
 import {
   UniversalSearchModal,
@@ -598,6 +599,7 @@ export function RdmsWorkspace({
   const [notifications, setNotifications] = useState(false);
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
   const [showProfileCard, setShowProfileCard] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
 
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
@@ -1313,6 +1315,15 @@ export function RdmsWorkspace({
           )}
           <button
             type="button"
+            className={`rdms-icon-button ${aiDrawerOpen ? 'active' : ''}`}
+            aria-label="Open Vyapar AI Assistant"
+            title="Vyapar AI Assistant"
+            onClick={() => setAiDrawerOpen((v) => !v)}
+          >
+            AI
+          </button>
+          <button
+            type="button"
             className="rdms-icon-button"
             aria-label="Notifications"
             aria-expanded={notifications}
@@ -1966,6 +1977,21 @@ export function RdmsWorkspace({
           </div>
         </footer>
       </div>
+      <VyaparAiDrawer
+        open={aiDrawerOpen}
+        onClose={() => setAiDrawerOpen(false)}
+        tenantId={tenantId}
+        api={api}
+        currentRoute={route}
+        organizationId={selectedOrgId || undefined}
+        onNavigate={(nextRoute) => {
+          if (nextRoute.startsWith('setup-')) {
+            visit('administration');
+          } else {
+            visit(nextRoute as Route);
+          }
+        }}
+      />
     </div>
   );
 }

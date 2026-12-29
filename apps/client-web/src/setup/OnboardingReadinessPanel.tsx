@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
+import { SmartImportCenter } from '../components/SmartImportCenter.js';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 type ImportEntity = 'PRODUCT' | 'CUSTOMER' | 'SUPPLIER';
@@ -392,6 +393,16 @@ export function OnboardingReadinessPanel({
         <div className="actions"><button type="button" disabled={busy || !openingCsv.trim() || !warehouseId} onClick={() => void validateOpeningStock('VALIDATE')}>Validate & preview</button><button type="button" className="primary" disabled={busy || !openingCsv.trim() || !warehouseId || validatedOpeningCsv !== openingCsv || Boolean(openingErrors.length)} onClick={() => void validateOpeningStock('COMMIT')}>Post opening stock</button></div>
         {openingResult && <ImportSummary result={openingResult} opening />}
       </section>
+
+      <SmartImportCenter
+        tenantId={tenantId}
+        api={api}
+        organizationId={organizationId}
+        branchId={visibleBranches[0]?.id}
+        warehouseId={warehouseId || undefined}
+        onMessage={onMessage}
+        onComplete={loadReadiness}
+      />
     </div>
   );
 }
