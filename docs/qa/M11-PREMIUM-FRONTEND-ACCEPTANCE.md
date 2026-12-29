@@ -48,6 +48,10 @@ Viewports: 1920×1080, 1366×768, 768×1024, 390×844. Before/after PNGs are in 
 | Authenticated browser / live financial acceptance | Blocked by unavailable disposable PostgreSQL; no shared staging data used. |
 | Integration GitHub Actions | Draft PR / run details recorded in delivery. Base CI is not substituted for branch CI. |
 
+First pushed checkpoint `e5dd8b1`: existing CI run `52494370133`; dedicated component run `52494370363` exposed a test-navigation race on Linux (a wizard fetch was cancelled by the test's next navigation). The test now waits for pending requests before its own navigation/reload; the assertion against failed requests is retained. Final checkpoint/run outcomes are recorded in delivery.
+
+In that first repository CI run, Container image builds, authenticated Client Portal prototype acceptance and Distribution Chromium passed. Accounting Chromium timed out waiting for its initial Accounting Dashboard heading; cause is not established and it is not reported as passing. The connector lacks permission to rerun individual jobs; the next pushed checkpoint triggers a fresh full run. Draft PR creation is also blocked by the connector's collaborator restriction; no collaborator rights are implied by its read access.
+
 ## Remaining release gates
 
 Not production-merge-ready. Complete [backend handoff](M11-BACKEND-HANDOFF.md), authenticated API/browser acceptance, real permission/MFA/scope denials, all enabled entity persistence, and CI. Review visual contrast, screen-reader behavior and per-control tour design in the authenticated application; component screenshots do not certify WCAG or ASVS compliance.

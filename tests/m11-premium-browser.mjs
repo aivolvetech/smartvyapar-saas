@@ -218,6 +218,7 @@ try {
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await page.goto(`${url}${before ? '?before' : ''}`);
+      await page.waitForLoadState('networkidle');
       await page
         .getByRole('heading', {
           name: before
@@ -343,7 +344,9 @@ try {
   await page.waitForFunction(() => document.querySelector('select')?.value === 'WHOLESALER');
   await page.getByLabel('Setup steps').selectOption('categories');
   await page.getByRole('button', { name: 'Skip optional step' }).click();
+  await page.waitForLoadState('networkidle');
   await page.reload();
+  await page.waitForLoadState('networkidle');
   await page.getByLabel('Business type').waitFor();
   assert.equal(await page.getByLabel('Business type').inputValue(), 'WHOLESALER');
   report.checks.push(
