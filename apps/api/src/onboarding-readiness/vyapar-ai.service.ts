@@ -308,6 +308,18 @@ export class VyaparAiService {
       if ((dailyRes.rows[0]?.cnt ?? 0) >= aiCfg.daily_rate_limit) {
         throw new ForbiddenException('Daily Vyapar AI Assistant rate limit reached.');
       }
+      const quotaInc = await client.query<{ requests_this_month: number }>(
+        `UPDATE sv_control.ai_tenant_config
+         SET requests_this_month = requests_this_month + 1
+         WHERE tenant_id = $1
+           AND provider_mode <> 'DISABLED'
+           AND requests_this_month < monthly_request_quota
+         RETURNING requests_this_month`,
+        [ctx.tenantId]
+      );
+      if (!quotaInc.rows[0]) {
+        throw new ForbiddenException('Monthly Vyapar AI Assistant request quota reached.');
+      }
     }
 
     const [wizard, readiness] = await Promise.all([
@@ -340,14 +352,6 @@ export class VyaparAiService {
        VALUES ($1, 'vyapar_ai_assistant', 'DETERMINISTIC', 0, 0, 0)`,
       [ctx.tenantId]
     );
-    if (aiCfg) {
-      await client.query(
-        `UPDATE sv_control.ai_tenant_config
-         SET requests_this_month = requests_this_month + 1
-         WHERE tenant_id = $1`,
-        [ctx.tenantId]
-      );
-    }
 
     return {
       assistantName: 'Vyapar AI Assistant',

@@ -283,14 +283,70 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     });
     assert.equal(crossTenant.status, 403);
 
-    // AI usage log append-only check & disabled quota check
-    await admin.query(`INSERT INTO sv_control.ai_tenant_config (tenant_id, ai_enabled, provider_mode) VALUES ($1, false, 'DISABLED') ON CONFLICT (tenant_id) DO UPDATE SET provider_mode = 'DISABLED'`, [f.tenant]);
+    // AI usage log append-only check & disabled/concurrent quota checks
+    await admin.query(`INSERT INTO sv_control.ai_tenant_config (tenant_id, ai_enabled, provider_mode, monthly_request_quota, requests_this_month) VALUES ($1, true, 'DETERMINISTIC', 1, 0) ON CONFLICT (tenant_id) DO UPDATE SET provider_mode = 'DETERMINISTIC', monthly_request_quota = 1, requests_this_month = 0`, [f.tenant]);
+    const [r1, r2] = await Promise.all([
+      call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I start?' }),
+      call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I create a category?' })
+    ]);
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 403], 'Atomic quota must allow exactly 1 of 2 concurrent requests when quota=1');
+
+    await admin.query(`UPDATE sv_control.ai_tenant_config SET provider_mode = 'DISABLED' WHERE tenant_id = $1`, [f.tenant]);
     const disabledAi = await call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I start?' });
     assert.equal(disabledAi.status, 403);
     await assert.rejects(
       () => admin.query(`DELETE FROM sv_control.ai_usage_log WHERE tenant_id = $1`, [f.tenant]),
       /immutable|cannot/i
     );
+
+    // 9. UPDATE_EXISTING, Partial Failure Rollback & Concurrent Import Retry
+    const updRes = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name,customer_type,mobile\nM11-C1,Shree Balaji Updated,RETAILER,9876543210',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-cust-upd-${f.tenant}`
+    });
+    assert.equal(updRes.updatedCount, 1);
+
+    const partialFail = await call(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name,customer_type\nM11-C2,Valid Customer,RETAILER\n,Missing Code,RETAILER',
+      duplicatePolicy: 'CREATE_ONLY',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-cust-partial-${f.tenant}`
+    });
+    assert.equal(partialFail.status, 400);
+    const c2Check = await admin.query(`SELECT count(*)::int c FROM sv_data.customer WHERE tenant_id = $1 AND lower(normalized_code) = 'm11-c2'`, [f.tenant]);
+    assert.equal(c2Check.rows[0].c, 0, 'Partial failure in COMMIT mode must roll back atomically');
+
+    const concKey = `m11-conc-${f.tenant}`;
+    const [cA, cB] = await Promise.all([
+      call(f.owner, '/m11/smart-import/execute', {
+        entity: 'BRAND',
+        mode: 'COMMIT',
+        sourceFormat: 'CSV',
+        csvText: 'code,name\nCONC-B,Concurrent Brand',
+        duplicatePolicy: 'CREATE_ONLY',
+        idempotencyKey: concKey
+      }),
+      call(f.owner, '/m11/smart-import/execute', {
+        entity: 'BRAND',
+        mode: 'COMMIT',
+        sourceFormat: 'CSV',
+        csvText: 'code,name\nCONC-B,Concurrent Brand',
+        duplicatePolicy: 'CREATE_ONLY',
+        idempotencyKey: concKey
+      })
+    ]);
+    assert.ok(cA.status === 200 || cB.status === 200);
   } finally {
     await stopApi(api);
     await admin.end();

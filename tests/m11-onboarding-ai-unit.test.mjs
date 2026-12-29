@@ -102,7 +102,22 @@ test('M11 unit: XLSX parser rejects path traversal, XXE, and malformed ZIP archi
   assert.throws(() => parseXlsxBase64(Buffer.from('not-a-zip').toString('base64')), /Invalid XLSX file/);
   const traversalZip = buildSingleEntryZip('../evil.xml', '<evil/>');
   assert.throws(() => parseXlsxBase64(traversalZip.toString('base64')), /Unsafe ZIP entry path/);
+  const absZip = buildSingleEntryZip('/etc/passwd', 'root:x:0:0');
+  assert.throws(() => parseXlsxBase64(absZip.toString('base64')), /Unsafe ZIP entry path/);
 
   const xxeZip = buildSingleEntryZip('xl/workbook.xml', '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><workbook/>');
   assert.throws(() => parseXlsxBase64(xxeZip.toString('base64')), /Unsafe XML construct/);
+});
+
+test('M11 unit: all 56 generated CSV and XLSX sample templates exist and parse cleanly', () => {
+  const fs = globalThis.process.getBuiltinModule('node:fs');
+  const path = globalThis.process.getBuiltinModule('node:path');
+  const dir = path.resolve('docs/user-manual/sample-imports/m11');
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 56, `Expected 56 templates, found ${files.length}`);
+  for (const f of files.filter((x) => x.endsWith('_sample.xlsx'))) {
+    const b64 = fs.readFileSync(path.join(dir, f)).toString('base64');
+    const parsed = parseXlsxBase64(b64);
+    assert.equal(parsed.rows.length, 1, `Expected 1 sample row in ${f}`);
+  }
 });
