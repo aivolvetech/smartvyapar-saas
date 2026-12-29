@@ -6,7 +6,6 @@ import test from 'node:test';
 import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
-import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
 import { localQa, baseUrl, origin, startApi, stopApi, fixture } from './helpers/sales-fixture.mjs';
 
 function percentile(sorted, p) {
@@ -123,11 +122,34 @@ test('QA Full E2E Demo Business: AIVOLVE Demo Distributors Pvt. Ltd. lifecycle, 
     assert.equal(boot2.replayed, true);
 
     // 3. Verify Risk-Based MFA (aal1 vs aal2): create an aal1 user without MFA and verify administrative bootstrap requires aal2
-    const aal1User = await createBaUserWithSession(admin, auth, {
-      email: `qa-aal1-${f.tenant.slice(0, 8)}@aivolvetech.in`,
+    const aal1Email = `qa-aal1-${f.tenant.slice(0, 8)}@aivolvetech.in`;
+    const aal1Password = `QaAal1!${randomUUID().slice(0, 8)}`;
+    const baCtx = await auth.auth.$context;
+    const baUser = await baCtx.internalAdapter.createUser({
+      email: aal1Email,
       name: 'QA AAL1 Operator',
-      mfaVerified: false
+      emailVerified: true
     });
+    await baCtx.internalAdapter.linkAccount({
+      userId: baUser.id,
+      providerId: 'credential',
+      accountId: baUser.id,
+      password: await baCtx.password.hash(aal1Password)
+    });
+    await admin.query(
+      `INSERT INTO sv_auth.user (id, email, display_name, status, mfa_enabled)
+       VALUES ($1, $2, 'QA AAL1 Operator', 'ACTIVE', false)
+       ON CONFLICT (id) DO UPDATE SET display_name = 'QA AAL1 Operator', status = 'ACTIVE', mfa_enabled = false`,
+      [baUser.id, aal1Email]
+    );
+    const signInRes = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ email: aal1Email, password: aal1Password })
+    });
+    assert.equal(signInRes.status, 200);
+    const aal1Cookie = signInRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const aal1User = { id: baUser.id, cookie: aal1Cookie };
     await admin.query(
       `INSERT INTO sv_control.membership(tenant_id, user_id, active, role, grants)
        VALUES ($1, $2, true, 'ADMIN', ARRAY['core.context.read','admin.organization','products.read']::text[])`,
@@ -235,9 +257,11 @@ test('QA Full E2E Demo Business: AIVOLVE Demo Distributors Pvt. Ltd. lifecycle, 
     assert.ok(Array.isArray(objectsRes) || Array.isArray(objectsRes?.items));
 
     // 8. Verify Stock Balance & Accounting Trial Balance consistency after opening stock + bootstrap
-    const books = await req(f.owner, `/accounting/books?organizationId=${f.organization}`);
-    assert.ok(Array.isArray(books) && books.length >= 1, 'Bootstrap must initialize accounting book');
-    const bookId = books[0].id;
+    const bookRows = (await admin.query(`SELECT id FROM sv_data.accounting_book WHERE tenant_id = $1 LIMIT 1`, [f.tenant])).rows;
+    assert.ok(bookRows.length >= 1, 'Bootstrap must initialize accounting book');
+    const bookId = bookRows[0].id;
+    const accounts = await req(f.owner, `/accounting/accounts?bookId=${bookId}`);
+    assert.ok(Array.isArray(accounts) && accounts.length >= 5, 'Bootstrap must seed chart of accounts');
     const tb = await req(f.owner, `/accounting/reports/trial-balance?bookId=${bookId}`);
     assert.ok(Array.isArray(tb));
 
