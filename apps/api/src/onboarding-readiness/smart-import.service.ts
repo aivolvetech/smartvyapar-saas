@@ -228,42 +228,46 @@ export class SmartImportService {
       const code = u.code.trim().toUpperCase();
       const name = u.name.trim();
       if (!code || !name) continue;
-      const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, normalized_name, decimal_allowed, decimal_places, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, false, 0, true, $6, $6)
-         ON CONFLICT (tenant_id, normalized_code) DO NOTHING
-         RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
+      const existing = await client.query<{ id: string }>(
+        `SELECT id FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND normalized_code = $2 AND archived = false`,
+        [ctx.tenantId, code.toLowerCase()]
       );
-      if (res.rows[0]) created.units.push(res.rows[0].id);
+      if (!existing.rows[0]) {
+        const res = await this.catalog.createUnit(client, ctx.tenantId, ctx.userId, {
+          code,
+          name,
+          unitCategory: 'COUNT'
+        });
+        created.units.push(res.id);
+      }
     }
 
     for (const c of input.categories ?? []) {
       const code = c.code.trim().toUpperCase();
       const name = c.name.trim();
       if (!code || !name) continue;
-      const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.product_category (tenant_id, code, normalized_code, name, normalized_name, owner_user_id, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, true, $6, $6)
-         ON CONFLICT (tenant_id, normalized_code) DO NOTHING
-         RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
+      const existing = await client.query<{ id: string }>(
+        `SELECT id FROM sv_data.product_category WHERE tenant_id = $1 AND normalized_code = $2 AND archived = false`,
+        [ctx.tenantId, code.toLowerCase()]
       );
-      if (res.rows[0]) created.categories.push(res.rows[0].id);
+      if (!existing.rows[0]) {
+        const res = await this.catalog.createCategory(client, ctx.tenantId, ctx, { code, name });
+        created.categories.push(res.id);
+      }
     }
 
     for (const b of input.brands ?? []) {
       const code = b.code.trim().toUpperCase();
       const name = b.name.trim();
       if (!code || !name) continue;
-      const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.brand (tenant_id, code, normalized_code, name, normalized_name, owner_user_id, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, true, $6, $6)
-         ON CONFLICT (tenant_id, normalized_code) DO NOTHING
-         RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
+      const existing = await client.query<{ id: string }>(
+        `SELECT id FROM sv_data.brand WHERE tenant_id = $1 AND normalized_code = $2 AND archived = false`,
+        [ctx.tenantId, code.toLowerCase()]
       );
-      if (res.rows[0]) created.brands.push(res.rows[0].id);
+      if (!existing.rows[0]) {
+        const res = await this.catalog.createBrand(client, ctx.tenantId, ctx, { code, name });
+        created.brands.push(res.id);
+      }
     }
 
     return created;
