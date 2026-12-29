@@ -346,7 +346,9 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
         idempotencyKey: concKey
       })
     ]);
-    assert.ok(cA.status === 200 || cB.status === 200);
+    assert.ok(cA.status === 201 || cB.status === 201, `Expected at least one 201 Created, got ${cA.status} and ${cB.status}`);
+    const concBrandCount = (await admin.query(`SELECT count(*)::int c FROM sv_data.brand WHERE tenant_id = $1 AND lower(normalized_code) = 'conc-b'`, [f.tenant])).rows[0].c;
+    assert.equal(concBrandCount, 1, 'Concurrent import retry must create exactly 1 brand record');
   } finally {
     await stopApi(api);
     await admin.end();
