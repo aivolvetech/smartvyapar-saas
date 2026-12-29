@@ -48,6 +48,7 @@ test('QA Full E2E Demo Business: AIVOLVE Demo Distributors Pvt. Ltd. lifecycle, 
          'distribution.collection.create','distribution.collection.post',
          'products.create','products.edit','customers.create','customers.edit',
          'suppliers.create','suppliers.edit','pricing.manage','tax.manage',
+         'inventory.opening.post',
          'admin.organization','admin.branch','admin.warehouse','admin.users','admin.roles'
        ]::text[]
        WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])`,
