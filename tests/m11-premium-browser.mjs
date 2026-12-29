@@ -46,13 +46,26 @@ try {
     ...(installed ? { executablePath: installed } : {})
   });
   const page = await browser.newPage();
+  let navigating = false;
   page.on('pageerror', (error) => report.consoleErrors.push(error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') report.consoleErrors.push(message.text());
   });
-  page.on('requestfailed', (request) =>
-    report.failedRequests.push({ url: request.url(), error: request.failure()?.errorText })
-  );
+  page.on('requestfailed', (request) => {
+    const error = request.failure()?.errorText;
+    report.failedRequests.push({
+      url: request.url(),
+      method: request.method(),
+      error,
+      // A browser may cancel a read when the test deliberately replaces the
+      // document. Record it; still fail writes and every unexpected failure.
+      expectedNavigationCancellation:
+        navigating &&
+        request.method() === 'GET' &&
+        new URL(request.url()).pathname.endsWith('/m11/wizard') &&
+        error === 'net::ERR_ABORTED'
+    });
+  });
   page.on('dialog', (dialog) => dialog.accept());
   const calls = [];
   let dependencyFixed = false;
@@ -106,12 +119,17 @@ try {
       };
     else if (path.endsWith('/preview'))
       value = {
-        headers: ['product_code', 'name', 'base_uom_code'],
+        headers: [
+          body.sourceFormat === 'XLSX' ? 'Product Code' : 'product_code',
+          'name',
+          'base_uom_code'
+        ],
         sheetNames: body.sourceFormat === 'XLSX' ? ['Catalog', 'Other'] : [],
         selectedSheet: body.sourceFormat === 'XLSX' ? (body.sheetName ?? 'Catalog') : null,
         totalRows: 1,
         mappingSuggestions: ['product_code', 'name', 'base_uom_code'].map((header) => ({
-          sourceHeader: header,
+          sourceHeader:
+            body.sourceFormat === 'XLSX' && header === 'product_code' ? 'Product Code' : header,
           targetField: header,
           confidence: 1,
           requiresConfirmation: body.sourceFormat === 'XLSX' && header === 'name'
@@ -217,7 +235,12 @@ try {
   for (const before of [true, false])
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
-      await page.goto(`${url}${before ? '?before' : ''}`);
+      navigating = true;
+      try {
+        await page.goto(`${url}${before ? '?before' : ''}`);
+      } finally {
+        navigating = false;
+      }
       await page.waitForLoadState('networkidle');
       await page
         .getByRole('heading', {
@@ -247,11 +270,15 @@ try {
     name: 'customer.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: buildXlsxBuffer('Catalog', [
-      ['product_code', 'name', 'base_uom_code'],
+      ['Product Code', 'name', 'base_uom_code'],
       ['00123', 'Synthetic Rice', 'BOX']
     ])
   });
   await page.getByLabel('Worksheet').waitFor();
+  assert.equal(
+    await page.getByRole('cell', { name: '00123', exact: true }).first().isVisible(),
+    true
+  );
   assert.equal(
     await page.getByRole('button', { name: 'Validate current data' }).isDisabled(),
     true
@@ -270,13 +297,11 @@ try {
   report.checks.push(
     'XLSX upload uses safe base64 path, worksheet preview reloads, ambiguous mapping blocks validation and duplicate destination is disabled'
   );
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'customer.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from('product_code,name,base_uom_code\n00123,Synthetic Rice,BOX')
-    });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'customer.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('product_code,name,base_uom_code\n00123,Synthetic Rice,BOX')
+  });
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await page.getByLabel('Destination for product_code').waitFor();
@@ -345,7 +370,12 @@ try {
   await page.getByLabel('Setup steps').selectOption('categories');
   await page.getByRole('button', { name: 'Skip optional step' }).click();
   await page.waitForLoadState('networkidle');
-  await page.reload();
+  navigating = true;
+  try {
+    await page.reload();
+  } finally {
+    navigating = false;
+  }
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Business type').waitFor();
   assert.equal(await page.getByLabel('Business type').inputValue(), 'WHOLESALER');
@@ -395,7 +425,10 @@ try {
     (text) => !text.includes('503 (Service Unavailable)') && !text.includes('403 (Forbidden)')
   );
   assert.deepEqual(unexpectedErrors, []);
-  assert.deepEqual(report.failedRequests, []);
+  assert.deepEqual(
+    report.failedRequests.filter((request) => !request.expectedNavigationCancellation),
+    []
+  );
   report.status = 'passed';
   console.info(JSON.stringify(report, null, 2));
 } catch (error) {

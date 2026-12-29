@@ -4,6 +4,7 @@ import {
   downloadImportFile,
   encodeWorkbook,
   importEntities,
+  previewValue,
   validReview,
   type ImportPreview,
   type ImportResult
@@ -474,7 +475,7 @@ export function SmartImportCenter({
                     {preview.headers.map((header) => (
                       <tr key={header}>
                         <th scope="row">{header}</th>
-                        <td>{preview.sampleRows[0]?.values[header] ?? '—'}</td>
+                        <td>{previewValue(preview.sampleRows[0]?.values, header) || '—'}</td>
                         <td>
                           <select
                             aria-label={`Destination for ${header}`}
@@ -552,7 +553,7 @@ export function SmartImportCenter({
                         <tr key={row.rowNumber}>
                           <td>{row.rowNumber}</td>
                           {preview.headers.map((header) => (
-                            <td key={header}>{row.values[header]}</td>
+                            <td key={header}>{previewValue(row.values, header)}</td>
                           ))}
                         </tr>
                       ))}

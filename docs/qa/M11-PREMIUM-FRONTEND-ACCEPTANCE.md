@@ -52,6 +52,10 @@ First pushed checkpoint `e5dd8b1`: existing CI run `52494370133`; dedicated comp
 
 In that first repository CI run, Container image builds, authenticated Client Portal prototype acceptance and Distribution Chromium passed. Accounting Chromium timed out waiting for its initial Accounting Dashboard heading; cause is not established and it is not reported as passing. The connector lacks permission to rerun individual jobs; the next pushed checkpoint triggers a fresh full run. Draft PR creation is also blocked by the connector's collaborator restriction; no collaborator rights are implied by its read access.
 
+Draft [PR #27](https://github.com/aivolvetech/smartvyapar-saas/pull/27) was subsequently created using repository Git authentication after explicit user approval. The Linux runner also cancels a wizard GET during deliberate test document navigation. Such cancellations are now recorded with an explicit navigation flag and exact GET/path/error checks; failed writes and all unexpected failures remain test failures. They must not be described as zero failed requests if present in the CI artifact.
+
+Checkpoint `7fe929b` / repository run `52495257100`: Accounting Chromium, Client Portal and Container jobs passed; Distribution Chromium failed selecting an option that became unavailable/hidden. No production regression cause is established. The subsequent local fixture test also verifies raw XLSX display headers against normalized server sample keys, preserving the displayed `00123` value. Final CI remains a separate gate.
+
 ## Remaining release gates
 
 Not production-merge-ready. Complete [backend handoff](M11-BACKEND-HANDOFF.md), authenticated API/browser acceptance, real permission/MFA/scope denials, all enabled entity persistence, and CI. Review visual contrast, screen-reader behavior and per-control tour design in the authenticated application; component screenshots do not certify WCAG or ASVS compliance.

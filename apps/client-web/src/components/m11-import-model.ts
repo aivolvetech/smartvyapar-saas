@@ -208,6 +208,15 @@ export function encodeWorkbook(buffer: ArrayBuffer) {
   return btoa(parts.join(''));
 }
 
+export function previewValue(values: Record<string, string> | undefined, header: string) {
+  const normalized = header
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return values?.[header] ?? values?.[normalized] ?? '';
+}
+
 export function downloadImportFile(
   content: BlobPart,
   name: string,
