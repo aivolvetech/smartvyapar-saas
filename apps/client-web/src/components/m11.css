@@ -1,0 +1,123 @@
+.m11-import {
+  min-width: 0;
+}
+.m11-import fieldset {
+  border: 1px solid var(--rdms-border, #d9d5e2);
+  border-radius: 6px;
+  margin: 16px 0;
+  padding: 16px;
+  min-width: 0;
+}
+.m11-import legend {
+  font-weight: 650;
+  padding: 0 6px;
+}
+.m11-import label,
+.m11-drawer label {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+.m11-import label:has(input[type='checkbox']),
+.m11-drawer label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.m11-import label input[type='checkbox'],
+.m11-drawer label input[type='checkbox'] {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+.m11-import .data-panel,
+.m11-drawer .data-panel {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.m11-import select,
+.m11-import input {
+  max-width: 100%;
+}
+.m11-import td,
+.m11-import th {
+  overflow-wrap: anywhere;
+}
+.m11-drop {
+  border: 1px dashed #79668f;
+  border-radius: 6px;
+  padding: 16px;
+  margin-top: 12px;
+}
+.m11-drawer {
+  position: fixed;
+  inset: 56px 0 0 auto;
+  width: min(390px, 100vw);
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--rdms-surface, #fff);
+  color: var(--rdms-text, #282331);
+  border-left: 1px solid #d9d5e2;
+  z-index: 60;
+}
+.m11-drawer h4 {
+  margin: 12px 0 6px;
+}
+.m11-drawer .actions {
+  flex-wrap: wrap;
+}
+.m11-drawer button,
+.m11-import button {
+  white-space: normal;
+}
+.m11-drawer textarea,
+.m11-drawer input,
+.m11-drawer select {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.m11-tour-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid #ddd6e7;
+}
+.m11-tour-target {
+  outline: 3px solid #8062aa !important;
+  outline-offset: -3px;
+  scroll-margin: 80px;
+}
+.rdms-dark .m11-drawer {
+  background: #24202d;
+  color: #f3eff8;
+}
+.rdms-dark .m11-import fieldset {
+  border-color: #62576e;
+}
+@media (min-width: 1100px) {
+  .m11-assistant-open {
+    padding-right: 390px;
+  }
+}
+@media (max-width: 1099px) {
+  .m11-assistant-open .rdms-main {
+    padding-bottom: 48vh;
+  }
+  .m11-drawer {
+    inset: auto 0 0;
+    width: 100%;
+    height: 46vh;
+    border-top: 1px solid #d9d5e2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .m11-tour-target {
+    scroll-behavior: auto;
+  }
+}

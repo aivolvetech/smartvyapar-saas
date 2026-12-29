@@ -1,3 +1,4 @@
+import './components/m11.css';
 import { SalesWorkspace } from './sales/SalesWorkspace.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
@@ -600,6 +601,8 @@ export function RdmsWorkspace({
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
   const [showProfileCard, setShowProfileCard] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [setupNavigationRevision, setSetupNavigationRevision] = useState(0);
+  const [aiRequestedView, setAiRequestedView] = useState<{ tab: 'ai' | 'tours' | 'help' | 'practice'; tourKey?: string; nonce: number }>();
 
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
@@ -1009,11 +1012,28 @@ export function RdmsWorkspace({
     ? warehouses.filter((w) => w.branch_id === selectedBranchId)
     : warehouses;
 
+  function navigateGuidance(target: string) {
+    if (target.startsWith('guide:') || target === 'practice:open') {
+      setAiRequestedView({ tab: target === 'practice:open' ? 'practice' : 'tours', tourKey: target.startsWith('guide:') ? target.slice(6) : undefined, nonce: Date.now() });
+      setAiDrawerOpen(true); return;
+    }
+    const setupRoutes: Record<string, SetupSectionId> = { 'setup-onboarding': 'onboarding', 'setup-company': 'company', 'setup-organization': 'company', 'setup-users': 'users' };
+    if (setupRoutes[target]) {
+      if (!canAdmin) { onMessage('This setup section requires tenant administration access.', 'error'); return; }
+      setSetupNavigationRevision(value => value + 1);
+      setSetupSectionOverride(setupRoutes[target]); visit('administration'); return;
+    }
+    const aliases: Record<string, string> = { 'price-books': 'price-lists', inventory: 'stock-overview', 'inventory-locations': 'warehouse-management', 'accounting-vouchers': 'receipt-vouchers', 'accounting-reports': 'trial-balance', 'accounting-banking': 'bank-reconciliation' };
+    const resolved = aliases[target] ?? target;
+    if (NAVIGATION.some(group => group.items.some(item => item.route === resolved))) visit(resolved as Route);
+    else onMessage('This guidance destination is unavailable in your workspace.', 'error');
+  }
+
   const activeApp = workspaceApps.find((a) => a.id === activeAppId) ?? null;
 
   return (
     <div
-      className={`rdms-app ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
+      className={`rdms-app ${aiDrawerOpen ? 'm11-assistant-open' : ''} ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
       data-density={density}
       data-ui-mode={ctx.uiMode}
       style={{ '--rdms-teal': tenantBranding?.primary_color || '#65508c' } as React.CSSProperties}
@@ -1315,6 +1335,7 @@ export function RdmsWorkspace({
           )}
           <button
             type="button"
+            aria-expanded={aiDrawerOpen}
             className={`rdms-icon-button ${aiDrawerOpen ? 'active' : ''}`}
             aria-label="Open Vyapar AI Assistant"
             title="Vyapar AI Assistant"
@@ -1662,6 +1683,8 @@ export function RdmsWorkspace({
                       tenantId={tenantId}
                       api={api}
                       initialSection={setupSectionOverride}
+                      navigationRevision={setupNavigationRevision}
+                      onDirtyChange={(dirty) => setDirtyTabs(previous => Boolean(previous[tab.id]) === dirty ? previous : { ...previous, [tab.id]: dirty })}
                       onMessage={onMessage}
                       onTabsUpdated={refreshCustomTabs}
                       onAppsUpdated={refreshAppsAndBranding}
@@ -1673,7 +1696,7 @@ export function RdmsWorkspace({
                         setOpenTabs([DEFAULT_DASHBOARD_TAB]);
                         setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
                       }}
-                      onOpenRoute={(targetRoute) => visit(targetRoute as Route)}
+                      onOpenRoute={navigateGuidance}
                     />
                   ) : (
                     <section className="panel rdms-denied">
@@ -1984,13 +2007,8 @@ export function RdmsWorkspace({
         api={api}
         currentRoute={route}
         organizationId={selectedOrgId || undefined}
-        onNavigate={(nextRoute) => {
-          if (nextRoute.startsWith('setup-')) {
-            visit('administration');
-          } else {
-            visit(nextRoute as Route);
-          }
-        }}
+        requestedView={aiRequestedView}
+        onNavigate={navigateGuidance}
       />
     </div>
   );

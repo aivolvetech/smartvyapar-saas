@@ -1,5 +1,12 @@
 # Engineering Memory
 
+## M11 premium frontend integration (2026-12-29)
+
+- **Implemented**: Isolated `feature/ui-m11-premium-integration` from verified M11 `fc25c12bc270d1a2a8bafe9322328afca928d780`. Guided Smart Import adds editable unique mappings, explicit ambiguity/dependency confirmation, payload-sensitive validation, stable in-session uncertain retries, real job details/counts, and download/upload separation. Four non-persisting auxiliary types, unsafe Smart stock/balance paths and unverified Update Existing are marked unavailable. Preserved legacy CSV functionality gains scope-sensitive validation and sample-download separation.
+- **Implemented**: Server-defined saved 17-step wizard; scoped organization/branch/warehouse choices; dirty import guards; accessible responsive assistant with Setup subsection routing; reviewed tour highlighting/missing-target recovery; isolated conceptual practice completion; Platform AI stored configuration UI with explicit enforcement limitations. Classic/Modern preferences remain supported. Backend and migrations are unchanged.
+- **Verified / evidence boundary**: Production build, lint/typecheck, Prisma schema validation and production audit initially pass; 126 unit tests pass with loopback access. All 43 credentialed live tests skip because no disposable database is configured and Docker is absent. Before/after component screenshots use synthetic API fixtures, not authenticated business sessions. See [acceptance report](qa/M11-PREMIUM-FRONTEND-ACCEPTANCE.md) for final checkpoint evidence.
+- **Planned / blocking**: Backend persistence for four auxiliary imports; stock UOM/location/tracking and AR/AP balance-direction corrections; update authorization/FLS verification; durable failure history; scoped wizard completion; AI config enforcement/metering; authenticated PostgreSQL/Chromium acceptance and PR #25 generated-manual refresh. See [Antigravity / Gemini handoff](qa/M11-BACKEND-HANDOFF.md). This milestone is not production-merge-ready.
+
 ## Client workspace setup shortcut and visible feedback (2026-12-22)
 
 - **Implemented**: Added an admin-only Salesforce-style `⚙ Setup` shortcut to the Client Portal top bar. It opens the existing tenant Setup workspace and does not change backend authorization, role checks, or MFA requirements.

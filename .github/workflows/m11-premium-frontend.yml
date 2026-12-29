@@ -1,0 +1,35 @@
+name: M11 frontend component acceptance
+on:
+  push:
+    branches: [feature/ui-m11-premium-integration]
+  pull_request:
+    paths:
+      - 'apps/client-web/**'
+      - 'apps/platform-admin/**'
+      - 'packages/api-client/**'
+      - 'tests/m11-premium-browser.mjs'
+      - 'tests/fixtures/m11-*'
+      - '.github/workflows/m11-premium-frontend.yml'
+permissions:
+  contents: read
+jobs:
+  chromium-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/m11-premium-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m11-synthetic-component-evidence
+          path: docs/qa/evidence/m11-premium/
