@@ -109,10 +109,16 @@ export function applyColumnMapping(
   mapping?: Record<string, string>
 ): Array<{ rowNumber: number; values: Record<string, string> }> {
   if (!mapping || Object.keys(mapping).length === 0) return rows;
+  const normalizedMap: Record<string, string> = {};
+  for (const [rawKey, target] of Object.entries(mapping)) {
+    const norm = rawKey.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (target) normalizedMap[norm] = target;
+    if (target) normalizedMap[rawKey] = target;
+  }
   return rows.map((row) => {
     const mapped: Record<string, string> = {};
     for (const [k, v] of Object.entries(row.values)) {
-      const target = mapping[k] ?? k;
+      const target = normalizedMap[k] ?? normalizedMap[k.trim().toLowerCase().replace(/[\s-]+/g, '_')] ?? k;
       if (target) mapped[target] = v;
     }
     return { rowNumber: row.rowNumber, values: mapped };
