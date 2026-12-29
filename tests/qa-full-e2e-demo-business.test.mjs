@@ -6,7 +6,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
-import { createBaUserWithSession } from './better-auth-qa.mjs';
+import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
 import { localQa, baseUrl, origin, startApi, stopApi, fixture } from './helpers/sales-fixture.mjs';
 
 function percentile(sorted, p) {
