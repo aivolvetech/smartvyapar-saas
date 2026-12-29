@@ -1055,7 +1055,7 @@ export class DistributionService {
       WHERE v.tenant_id=$1 AND v.plan_id=$2 ORDER BY v.visit_sequence`, [ctx.tenantId, planId])).rows;
   }
 
-  async transitionOutletVisit(client: PoolClient, ctx: VerifiedTenantContext, visitId: string, input: { action: 'CHECK_IN' | 'COMPLETE' | 'MISS' | 'RESCHEDULE'; productive?: boolean; orderId?: string | null; collectionId?: string | null; remarks: string; rescheduledDate?: string }) {
+  async transitionOutletVisit(client: PoolClient, ctx: VerifiedTenantContext, visitId: string, input: { action: 'CHECK_IN' | 'COMPLETE' | 'MISS' | 'RESCHEDULE'; productive?: boolean; orderId?: string | null; collectionId?: string | null; remarks: string; rescheduledDate?: string; latitude?: number; longitude?: number; accuracyM?: number }) {
     const visit = (await client.query<{ plan_id: string; status: string; stop_id: string; customer_id: string; checked_in_at: Date | null }>(`SELECT v.plan_id,v.status,v.stop_id,s.customer_id,v.checked_in_at FROM sv_data.distribution_outlet_visit v
       JOIN sv_data.distribution_route_stop s ON s.tenant_id=v.tenant_id AND s.id=v.stop_id WHERE v.tenant_id=$1 AND v.id=$2 FOR UPDATE OF v`, [ctx.tenantId, visitId])).rows[0];
     if (!visit) throw new NotFoundException('Outlet visit not found');
@@ -1079,9 +1079,15 @@ export class DistributionService {
     const status = input.action === 'CHECK_IN' ? 'CHECKED_IN' : input.action === 'COMPLETE' ? (input.productive ? 'PRODUCTIVE' : 'NONPRODUCTIVE') : input.action === 'MISS' ? 'MISSED' : 'RESCHEDULED';
     const updated = (await client.query(`UPDATE sv_data.distribution_outlet_visit SET status=$3,
       checked_in_at=CASE WHEN $3='CHECKED_IN' THEN now() ELSE checked_in_at END,
+      check_in_latitude=CASE WHEN $3='CHECKED_IN' AND $8::numeric IS NOT NULL THEN $8 ELSE check_in_latitude END,
+      check_in_longitude=CASE WHEN $3='CHECKED_IN' AND $9::numeric IS NOT NULL THEN $9 ELSE check_in_longitude END,
+      check_in_accuracy_m=CASE WHEN $3='CHECKED_IN' AND $10::numeric IS NOT NULL THEN $10 ELSE check_in_accuracy_m END,
       checked_out_at=CASE WHEN $3 IN ('PRODUCTIVE','NONPRODUCTIVE') THEN now() ELSE checked_out_at END,
+      check_out_latitude=CASE WHEN $3 IN ('PRODUCTIVE','NONPRODUCTIVE') AND $8::numeric IS NOT NULL THEN $8 ELSE check_out_latitude END,
+      check_out_longitude=CASE WHEN $3 IN ('PRODUCTIVE','NONPRODUCTIVE') AND $9::numeric IS NOT NULL THEN $9 ELSE check_out_longitude END,
+      check_out_accuracy_m=CASE WHEN $3 IN ('PRODUCTIVE','NONPRODUCTIVE') AND $10::numeric IS NOT NULL THEN $10 ELSE check_out_accuracy_m END,
       order_id=$4,collection_id=$5,remarks=$6,rescheduled_date=$7,updated_at=now()
-      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, visitId, status, input.orderId ?? null, input.collectionId ?? null, input.remarks.trim(), input.rescheduledDate ?? null])).rows[0];
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`, [ctx.tenantId, visitId, status, input.orderId ?? null, input.collectionId ?? null, input.remarks.trim(), input.rescheduledDate ?? null, input.latitude ?? null, input.longitude ?? null, input.accuracyM ?? null])).rows[0];
     await client.query('INSERT INTO sv_data.distribution_visit_history(tenant_id,visit_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$4,$5,$6)', [ctx.tenantId, visitId, visit.status, status, input.remarks.trim(), ctx.userId]);
     return updated;
   }
@@ -1095,6 +1101,127 @@ export class DistributionService {
     const updated = (await client.query('UPDATE sv_data.distribution_outlet_visit SET reviewed_by=$3,reviewed_at=now(),review_notes=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *', [ctx.tenantId, visitId, ctx.userId, notes.trim()])).rows[0];
     await client.query('INSERT INTO sv_data.distribution_visit_history(tenant_id,visit_id,old_status,new_status,reason,actor_user_id) VALUES($1,$2,$3,$3,$4,$5)', [ctx.tenantId, visitId, visit.status, `Supervisor review: ${notes.trim()}`, ctx.userId]);
     return updated;
+  }
+
+  async listAttendance(client: PoolClient, ctx: VerifiedTenantContext, from: string, to: string, userId?: string) {
+    const isAdmin = ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+    const targetUserId = isAdmin ? (userId ?? null) : ctx.userId;
+    if (!isAdmin && userId && userId !== ctx.userId) {
+      throw new ForbiddenException('Representatives may only view their own attendance');
+    }
+    return (
+      await client.query(
+        `SELECT a.*, u.email, u.display_name
+         FROM sv_data.sales_rep_attendance a
+         LEFT JOIN sv_auth."user" u ON u.id = a.user_id
+         WHERE a.tenant_id = $1
+           AND a.attendance_date BETWEEN $2::date AND $3::date
+           AND ($4::uuid IS NULL OR a.user_id = $4::uuid)
+           AND (a.organization_id = ANY($5::uuid[]))
+           AND (a.branch_id IS NULL OR a.branch_id = ANY($6::uuid[]))
+         ORDER BY a.attendance_date DESC, a.check_in_at DESC
+         LIMIT 200`,
+        [ctx.tenantId, from, to, targetUserId, ctx.allowedOrganizations, ctx.allowedBranches]
+      )
+    ).rows;
+  }
+
+  async checkInAttendance(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: { organizationId: string; branchId?: string | null; attendanceDate?: string; latitude: number; longitude: number; accuracyM?: number; notes?: string; idempotencyKey: string }
+  ) {
+    const attendanceDate = input.attendanceDate ?? new Date().toISOString().slice(0, 10);
+    const replay = (
+      await client.query(
+        `SELECT * FROM sv_data.sales_rep_attendance WHERE tenant_id = $1 AND check_in_idempotency_key = $2`,
+        [ctx.tenantId, input.idempotencyKey]
+      )
+    ).rows[0];
+    if (replay) return { ...replay, replayed: true };
+
+    const existing = (
+      await client.query(
+        `SELECT id FROM sv_data.sales_rep_attendance WHERE tenant_id = $1 AND user_id = $2 AND attendance_date = $3::date`,
+        [ctx.tenantId, ctx.userId, attendanceDate]
+      )
+    ).rows[0];
+    if (existing) throw new ConflictException('Attendance already checked in for this date');
+
+    const inserted = (
+      await client.query(
+        `INSERT INTO sv_data.sales_rep_attendance
+           (tenant_id, organization_id, branch_id, user_id, attendance_date, status,
+            check_in_latitude, check_in_longitude, check_in_accuracy_m, check_in_notes, check_in_idempotency_key)
+         VALUES ($1, $2, $3, $4, $5::date, 'CHECKED_IN', $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [
+          ctx.tenantId,
+          input.organizationId,
+          input.branchId ?? null,
+          ctx.userId,
+          attendanceDate,
+          input.latitude,
+          input.longitude,
+          input.accuracyM ?? null,
+          input.notes?.trim() ?? '',
+          input.idempotencyKey
+        ]
+      )
+    ).rows[0];
+    return { ...inserted, replayed: false };
+  }
+
+  async checkOutAttendance(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: { attendanceDate?: string; latitude: number; longitude: number; accuracyM?: number; notes?: string; idempotencyKey: string }
+  ) {
+    const attendanceDate = input.attendanceDate ?? new Date().toISOString().slice(0, 10);
+    const replay = (
+      await client.query(
+        `SELECT * FROM sv_data.sales_rep_attendance WHERE tenant_id = $1 AND check_out_idempotency_key = $2`,
+        [ctx.tenantId, input.idempotencyKey]
+      )
+    ).rows[0];
+    if (replay) return { ...replay, replayed: true };
+
+    const current = (
+      await client.query<{ id: string; status: string }>(
+        `SELECT id, status FROM sv_data.sales_rep_attendance
+         WHERE tenant_id = $1 AND user_id = $2 AND attendance_date = $3::date
+         FOR UPDATE`,
+        [ctx.tenantId, ctx.userId, attendanceDate]
+      )
+    ).rows[0];
+    if (!current) throw new NotFoundException('No attendance check-in found for this date');
+    if (current.status !== 'CHECKED_IN') throw new ConflictException('Attendance is already checked out');
+
+    const updated = (
+      await client.query(
+        `UPDATE sv_data.sales_rep_attendance
+         SET status = 'CHECKED_OUT',
+             check_out_at = now(),
+             check_out_latitude = $3,
+             check_out_longitude = $4,
+             check_out_accuracy_m = $5,
+             check_out_notes = $6,
+             check_out_idempotency_key = $7,
+             updated_at = now()
+         WHERE tenant_id = $1 AND id = $2
+         RETURNING *`,
+        [
+          ctx.tenantId,
+          current.id,
+          input.latitude,
+          input.longitude,
+          input.accuracyM ?? null,
+          input.notes?.trim() ?? '',
+          input.idempotencyKey
+        ]
+      )
+    ).rows[0];
+    return { ...updated, replayed: false };
   }
 
   async listTerritories(client: PoolClient, ctx: VerifiedTenantContext) {
