@@ -194,7 +194,7 @@ export class SmartImportAiController {
         featureCode: 'product_catalog',
         moduleCode: 'product_catalog',
         requireModuleImplemented: true,
-        requiredPermission: 'products.create',
+        requiredPermission: 'master_data.create',
         write: true,
         admin: false,
         declaredChannel: extractDeclaredChannel(req)
@@ -213,16 +213,17 @@ export class SmartImportAiController {
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(executeImportSchema, body);
 
+    const isUpdate = data.duplicatePolicy === 'UPDATE_EXISTING';
     const permissionMap: Record<string, { featureCode: string; perm: string }> = {
-      UNIT_OF_MEASURE: { featureCode: 'product_catalog', perm: 'products.create' },
-      CATEGORY: { featureCode: 'product_catalog', perm: 'products.create' },
-      BRAND: { featureCode: 'product_catalog', perm: 'products.create' },
+      UNIT_OF_MEASURE: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
+      CATEGORY: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
+      BRAND: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
       TAX_RATE: { featureCode: 'tax_configuration', perm: 'tax.manage' },
-      PRODUCT: { featureCode: 'product_catalog', perm: 'products.create' },
-      CUSTOMER: { featureCode: 'customer_management', perm: 'customers.create' },
-      CUSTOMER_ADDRESS: { featureCode: 'customer_management', perm: 'customers.create' },
-      SUPPLIER: { featureCode: 'supplier_management', perm: 'suppliers.create' },
-      SUPPLIER_PRODUCT: { featureCode: 'supplier_management', perm: 'suppliers.create' },
+      PRODUCT: { featureCode: 'product_catalog', perm: isUpdate ? 'products.edit' : 'products.create' },
+      CUSTOMER: { featureCode: 'customer_management', perm: isUpdate ? 'customers.edit' : 'customers.create' },
+      CUSTOMER_ADDRESS: { featureCode: 'customer_management', perm: isUpdate ? 'customers.edit' : 'customers.create' },
+      SUPPLIER: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.edit' : 'suppliers.create' },
+      SUPPLIER_PRODUCT: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.edit' : 'suppliers.create' },
       PRICE_BOOK: { featureCode: 'pricing_management', perm: 'pricing.manage' },
       OPENING_STOCK: { featureCode: 'inventory', perm: data.mode === 'COMMIT' ? 'inventory.opening.post' : 'inventory.transaction.create' },
       OPENING_CUSTOMER_BALANCE: { featureCode: 'accounting', perm: 'accounting.journal.post' },
@@ -231,22 +232,57 @@ export class SmartImportAiController {
     };
     const policy = permissionMap[data.entity]!;
 
-    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
-      const ctx = await verifyTenantContext(client, identity, tenantId, {
-        category: 'COMMERCIAL_MODULE',
-        featureCode: policy.featureCode,
-        moduleCode: policy.featureCode,
-        requireModuleImplemented: true,
-        requiredPermission: policy.perm,
-        write: data.mode === 'COMMIT',
-        admin: false,
-        targetOrganizationId: data.defaultOrganizationId ?? null,
-        targetBranchId: data.defaultBranchId ?? null,
-        targetWarehouseId: data.warehouseId ?? null,
-        declaredChannel: extractDeclaredChannel(req)
+    try {
+      return await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+        const ctx = await verifyTenantContext(client, identity, tenantId, {
+          category: 'COMMERCIAL_MODULE',
+          featureCode: policy.featureCode,
+          moduleCode: policy.featureCode,
+          requireModuleImplemented: true,
+          requiredPermission: policy.perm,
+          write: data.mode === 'COMMIT',
+          admin: false,
+          targetOrganizationId: data.defaultOrganizationId ?? null,
+          targetBranchId: data.defaultBranchId ?? null,
+          targetWarehouseId: data.warehouseId ?? null,
+          declaredChannel: extractDeclaredChannel(req)
+        });
+        return this.smartImport.executeImport(client, ctx, data);
       });
-      return this.smartImport.executeImport(client, ctx, data);
-    });
+    } catch (err: unknown) {
+      const resp = (err as { getResponse?: () => unknown })?.getResponse?.() as
+        | { jobId?: string; errors?: unknown[]; rejectedRowsCsv?: string | null }
+        | undefined;
+      if (data.mode === 'COMMIT' && resp && Array.isArray(resp.errors)) {
+        await this.databaseService
+          .withTenant(identity.id, tenantId, async (auditClient) => {
+            await auditClient.query(
+              `INSERT INTO sv_data.import_job (
+                 tenant_id, entity_type, source_format, file_name, sheet_name, mode, duplicate_policy,
+                 total_rows, valid_count, error_count, created_count, updated_count, skipped_count,
+                 status, idempotency_key, column_mapping_json, errors_json, rejected_rows_csv, created_by
+               ) VALUES ($1,$2,$3,$4,$5,'COMMIT',$6,$7,0,$8,0,0,0,'FAILED',$9,$10::jsonb,$11::jsonb,$12,$13)`,
+              [
+                tenantId,
+                data.entity,
+                data.sourceFormat,
+                data.fileName || `import.${data.sourceFormat.toLowerCase()}`,
+                data.sheetName ?? null,
+                data.duplicatePolicy ?? 'CREATE_ONLY',
+                resp.errors!.length,
+                resp.errors!.length,
+                data.idempotencyKey ?? null,
+                JSON.stringify(data.columnMapping ?? {}),
+                JSON.stringify(resp.errors),
+                resp.rejectedRowsCsv ?? null,
+                identity.id
+              ]
+            );
+          })
+          .catch(() => undefined);
+      }
+      throw err;
+    }
   }
 
   @Get('v1/tenants/:id/m11/smart-import/history')

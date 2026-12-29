@@ -42,19 +42,20 @@ export class VyaparAiService {
         [ctx.tenantId, ctx.userId]
       ),
       this.readiness.evaluateReadiness(client, ctx, organizationId ?? null),
-      client.query<{ categories: number; brands: number; branches: number; warehouses: number; price_books: number }>(
+      client.query<{ categories: number; brands: number; branches: number; warehouses: number; price_books: number; opening_balances: number }>(
         `SELECT
            (SELECT count(*)::int FROM sv_data.product_category WHERE tenant_id = $1 AND active = true) AS categories,
            (SELECT count(*)::int FROM sv_data.brand WHERE tenant_id = $1 AND active = true) AS brands,
-           (SELECT count(*)::int FROM sv_data.branch WHERE tenant_id = $1 AND active = true) AS branches,
-           (SELECT count(*)::int FROM sv_data.warehouse WHERE tenant_id = $1 AND active = true) AS warehouses,
-           (SELECT count(*)::int FROM sv_data.price_book WHERE tenant_id = $1 AND active = true) AS price_books`,
-        [ctx.tenantId]
+           (SELECT count(*)::int FROM sv_data.branch WHERE tenant_id = $1 AND active = true AND ($2::uuid IS NULL OR organization_id = $2)) AS branches,
+           (SELECT count(*)::int FROM sv_data.warehouse WHERE tenant_id = $1 AND active = true AND ($2::uuid IS NULL OR organization_id = $2)) AS warehouses,
+           (SELECT count(*)::int FROM sv_data.price_book WHERE tenant_id = $1 AND active = true AND ($2::uuid IS NULL OR organization_id IS NULL OR organization_id = $2)) AS price_books,
+           (SELECT count(*)::int FROM sv_data.journal_entry WHERE tenant_id = $1 AND source_type = 'OPENING_BALANCE_IMPORT' AND status = 'POSTED' AND ($2::uuid IS NULL OR organization_id = $2)) AS opening_balances`,
+        [ctx.tenantId, organizationId ?? null]
       )
     ]);
 
     const checkMap = new Map(report.checks.map((c) => [c.key, c]));
-    const extra = countsRes.rows[0] ?? { categories: 0, brands: 0, branches: 0, warehouses: 0, price_books: 0 };
+    const extra = countsRes.rows[0] ?? { categories: 0, brands: 0, branches: 0, warehouses: 0, price_books: 0, opening_balances: 0 };
     const saved = stateRes.rows[0];
     const skipped = new Set<string>(saved?.skipped_steps_json ?? []);
 
@@ -86,6 +87,8 @@ export class VyaparAiService {
           return checkMap.get('suppliers')?.status === 'COMPLETE';
         case 'price_books':
           return extra.price_books > 0;
+        case 'opening_balances':
+          return extra.opening_balances > 0;
         case 'opening_stock':
           return checkMap.get('opening_stock')?.status === 'COMPLETE';
         case 'users_permissions':

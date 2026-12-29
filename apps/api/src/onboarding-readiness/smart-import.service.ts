@@ -745,16 +745,19 @@ export class SmartImportService {
               [ctx.tenantId, bookRow.rows[0].id, entryDate]
             );
             if (!periodRow.rows[0]) throw new BadRequestException(`No OPEN accounting period covers ${entryDate}`);
+            const balanceType = (v.balance_type || (isCust ? 'DEBIT' : 'CREDIT')).trim().toUpperCase();
+            if (balanceType !== 'DEBIT' && balanceType !== 'CREDIT') {
+              throw new BadRequestException(`Invalid balance_type "${v.balance_type}"; expected DEBIT or CREDIT`);
+            }
             const accts = await client.query<{ id: string; code: string }>(
-              `SELECT id, code FROM sv_data.account WHERE tenant_id = $1 AND book_id = $2 AND code IN ('1100','2000','3000','1000')`,
+              `SELECT id, code FROM sv_data.account WHERE tenant_id = $1 AND book_id = $2 AND code IN ('1100','2000','3000')`,
               [ctx.tenantId, bookRow.rows[0].id]
             );
             const acctByCode = new Map(accts.rows.map((a) => [a.code, a.id]));
             const arApCode = isCust ? '1100' : '2000';
-            const offsetCode = acctByCode.get('3000') ? '3000' : '1000';
             const arApAcct = acctByCode.get(arApCode);
-            const offsetAcct = acctByCode.get(offsetCode);
-            if (!arApAcct || !offsetAcct) throw new BadRequestException('Required control accounts (1100/2000/3000) not initialized');
+            const offsetAcct = acctByCode.get('3000');
+            if (!arApAcct || !offsetAcct) throw new BadRequestException('Required control accounts (1100/2000 and 3000) not initialized');
 
             const journal = await this.accounting.createJournal(client, ctx, {
               bookId: bookRow.rows[0].id,
@@ -764,15 +767,16 @@ export class SmartImportService {
               entryDate,
               narration: v.narration || `Opening balance ${partyCode}`,
               sourceType: 'OPENING_BALANCE_IMPORT',
-              lines: isCust
-                ? [
-                    { accountId: arApAcct, debit: amount, credit: '0', partyType: 'CUSTOMER', partyId: pRow.rows[0].id },
-                    { accountId: offsetAcct, debit: '0', credit: amount }
-                  ]
-                : [
-                    { accountId: offsetAcct, debit: amount, credit: '0' },
-                    { accountId: arApAcct, debit: '0', credit: amount, partyType: 'SUPPLIER', partyId: pRow.rows[0].id }
-                  ]
+              lines:
+                balanceType === 'DEBIT'
+                  ? [
+                      { accountId: arApAcct, debit: amount, credit: '0', partyType: isCust ? 'CUSTOMER' : 'SUPPLIER', partyId: pRow.rows[0].id },
+                      { accountId: offsetAcct, debit: '0', credit: amount }
+                    ]
+                  : [
+                      { accountId: offsetAcct, debit: amount, credit: '0' },
+                      { accountId: arApAcct, debit: '0', credit: amount, partyType: isCust ? 'CUSTOMER' : 'SUPPLIER', partyId: pRow.rows[0].id }
+                    ]
             });
             await this.accounting.postJournal(client, ctx, journal.id);
             createdIds.push(journal.id);
@@ -887,6 +891,22 @@ export class SmartImportService {
               [ctx.tenantId, pCode.toLowerCase()]
             );
             if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${pCode}`);
+            let inputUomId = prod.rows[0].base_uom_id;
+            if (v.uom_code) {
+              const uomResolved = resolveUom(v.uom_code);
+              if (uomResolved === 'AMBIGUOUS') throw new BadRequestException(`Ambiguous uom_code "${v.uom_code}"`);
+              if (!uomResolved) throw new BadRequestException(`Unknown uom_code: ${v.uom_code}`);
+              inputUomId = uomResolved;
+            }
+            let locationId: string | null = null;
+            if (v.location_code) {
+              const locRes = await client.query<{ id: string }>(
+                `SELECT id FROM sv_data.warehouse_location WHERE tenant_id = $1 AND warehouse_id = $2 AND upper(code) = $3 AND active = true`,
+                [ctx.tenantId, input.warehouseId, v.location_code.trim().toUpperCase()]
+              );
+              if (!locRes.rows[0]) throw new BadRequestException(`Unknown warehouse location_code: ${v.location_code}`);
+              locationId = locRes.rows[0].id;
+            }
             const tx = await this.inventoryTx.createTransaction(client, ctx.tenantId, ctx, {
               transactionType: 'OPENING_STOCK',
               organizationId: input.defaultOrganizationId ?? ctx.allowedOrganizations[0]!,
@@ -899,7 +919,10 @@ export class SmartImportService {
               lines: [
                 {
                   productId: prod.rows[0].id,
-                  inputUomId: prod.rows[0].base_uom_id,
+                  locationId,
+                  batchNumber: v.batch_number ? v.batch_number.trim() : null,
+                  expiryDate: v.expiry_date ? v.expiry_date.trim() : null,
+                  inputUomId,
                   inputQuantity: formatExactDecimal(parseExactDecimalStrict(v.quantity || '', 6), 6),
                   unitCost: formatExactDecimal(parseExactDecimalStrict(v.unit_cost || '', 4), 4)
                 }
