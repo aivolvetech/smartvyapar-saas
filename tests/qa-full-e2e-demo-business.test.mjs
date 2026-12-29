@@ -155,6 +155,12 @@ test('QA Full E2E Demo Business: AIVOLVE Demo Distributors Pvt. Ltd. lifecycle, 
        VALUES ($1, $2, true, 'ADMIN', ARRAY['core.context.read','admin.organization','products.read']::text[])`,
       [f.tenant, aal1User.id]
     );
+    await admin.query(
+      `INSERT INTO sv_control.license_assignment(tenant_id, user_id, status, license_type_id, expires_at, assigned_by)
+       SELECT $1, $2, 'ACTIVE', id, now() + interval '30 days', $2
+       FROM sv_control.license_type WHERE code = 'full_business_user'`,
+      [f.tenant, aal1User.id]
+    );
     const aal1Readiness = await call(aal1User, `/onboarding/readiness?organizationId=${f.organization}`);
     assert.equal(aal1Readiness.status, 200, 'aal1 user should access non-admin read endpoints when permitted');
     const aal1Bootstrap = await call(aal1User, '/onboarding/bootstrap', {
