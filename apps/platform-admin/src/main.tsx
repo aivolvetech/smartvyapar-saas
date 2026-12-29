@@ -1,3 +1,4 @@
+import { TenantAiSettings } from './TenantAiSettings.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
@@ -823,10 +824,11 @@ function PlatformAdminApp() {
                       <div><button type="button" className="back-link" onClick={() => setSelectedTenant(null)}>← Back to tenants</button><h2>{selectedTenant.name}</h2><p>{selectedTenant.company_name ?? 'Company details unavailable'} · {selectedTenant.contact_email ?? 'No contact email'}</p></div>
                       <span className={`status-pill status-${selectedTenant.status.toLowerCase()}`}>{selectedTenant.status}</span>
                     </div>
+                    <TenantAiSettings key={selectedTenant.id} api={api} tenantId={selectedTenant.id} />
                     <div className="detail-grid">
                     <div className="panel">
                       <div className="panel-heading"><div><p className="eyebrow">Lifecycle</p><h3>Tenant status</h3></div></div>
-                      <div className="detail-facts"><div><span>License</span><strong>{selectedTenant.license_status ?? 'Unlicensed'}</strong></div><div><span>Seats</span><strong>{selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</strong></div><div><span>Expires</span><strong>{formatDate(selectedTenant.expires_at)}</strong></div></div>
+                    <div className="detail-facts"><div><span>License</span><strong>{selectedTenant.license_status ?? 'Unlicensed'}</strong></div><div><span>Seats</span><strong>{selectedTenant.assigned_seats} / {selectedTenant.seats ?? 0}</strong></div><div><span>Expires</span><strong>{formatDate(selectedTenant.expires_at)}</strong></div></div>
                       <div className="actions">
                         {(['ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'] as TenantLifecycleStatus[]).map((nextStatus) => (
                           <button

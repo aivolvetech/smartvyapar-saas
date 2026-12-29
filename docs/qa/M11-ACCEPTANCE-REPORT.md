@@ -1,5 +1,7 @@
 # M11 Acceptance Report — Intelligent Onboarding, AI Guide & Smart Data Import
 
+> Correction after frontend integration review: the broad capability claims below describe the original implementation intent, not independently verified production acceptance. Four auxiliary entities have no row persistence, Smart stock/balance semantics need correction, and AI provider/quota enforcement is not implemented. Use [M11 premium frontend acceptance](M11-PREMIUM-FRONTEND-ACCEPTANCE.md) and the [backend handoff](M11-BACKEND-HANDOFF.md) for current verified scope and blocked gates.
+
 - **Branch:** `feature/m11-intelligent-onboarding-ai-guide`
 - **Base Foundation:** `feature/enterprise-saas-foundation` (`c7af70143e65daec12c75c37f53224be31b1a76d`)
 - **Migration:** `052_m11_intelligent_onboarding_ai_guide.sql` (additive; `000`–`051` preserved)

@@ -1,11 +1,13 @@
 # Smart Import Guide (CSV & Excel `.xlsx`)
 
-1. Open **Setup -> Go-Live Readiness -> Smart Import Center**.
-2. Select one of the 14 supported import types (`UNIT_OF_MEASURE`, `CATEGORY`, `BRAND`, `TAX_RATE`, `PRODUCT`, `CUSTOMER`, `SUPPLIER`, `CUSTOMER_ADDRESS`, `SUPPLIER_PRODUCT`, `PRICE_BOOK`, `OPENING_STOCK`, `OPENING_CUSTOMER_BALANCE`, `OPENING_SUPPLIER_BALANCE`, `DISTRIBUTION_MASTER`).
-3. Download a **Blank CSV**, **Sample CSV**, or **Sample XLSX** template.
-4. Upload your `.csv` or `.xlsx` file (select worksheet if multiple sheets exist) and confirm **Column Mapping Suggestions** (e.g., `Item Name` -> `name`, `Sale Rate` -> `selling_price`).
-5. Choose a **Duplicate Policy** (`Create Only`, `Update Existing`, or `Skip Existing`).
-6. Click **Validate & Detect Dependencies**:
-   - Review missing Units, Categories, or Brands and resolve them inline (if authorized).
-   - Fix any actionable row errors or **Download Rejected Rows** CSV.
-7. Click **Commit Smart Import** (protected by idempotency and recorded in **Import History**).
+1. Open **Setup → Go-live Readiness**. Select your organization, import branch and warehouse. Branch and warehouse choices follow the selected business hierarchy.
+2. Under **Smart Import**, select a human-readable data type. All 14 registered types are listed. Customer addresses, supplier products, price books and distribution masters remain unavailable until persistence is implemented. Smart opening stock and opening customer/supplier balances remain unavailable pending backend corrections. Use the preserved legacy stock workflow or accountant-reviewed accounting screens as appropriate.
+3. Download a blank or filled CSV/XLSX template. Downloads never become the active upload. Replace every example row with your own business data. CSV supports 2 MB / 500 rows; XLSX supports 4 MB / 2,000 rows. Keep product codes/barcodes in text-formatted spreadsheet cells; already-lost zeros cannot be recovered.
+4. Choose or drop your file. For a workbook, choose the worksheet. Review the actual server sample rows. Map every source column to a unique supported destination and confirm uncertain choices. Required destinations have an asterisk. Remove unsupported source columns before re-uploading; the backend cannot safely ignore them yet.
+5. Choose **Create only** to reject existing codes or **Skip existing** to preserve existing records. **Update existing** would change supported fields on matching codes and create missing codes; it is disabled pending backend permission verification.
+6. Select **Validate current data**. Review row numbers, fields and corrective instructions. Missing units/categories/brands can be created individually after entering a name and approving that record. Unit creation uses COUNT/default precision: use Units setup for other unit settings. Tax rates are never created automatically. Correct tax dependencies in Tax Rates. Validate again after any correction, scope, mapping, policy or file change.
+7. Review the file, row count, duplicate policy and selected scope. Check the explicit business-data confirmation, then select **Confirm and import**. Tax-rate imports require explicit approval of rates and dates in that confirmation. Validation alone imports nothing. Every commit is atomic: an invalid row aborts the batch.
+8. Wait for server-confirmed saved counts. If persistence is unconfirmed, keep the page open and use **Retry same confirmed import**. It reuses the exact request and key. Do not start a different batch while the outcome is uncertain. Keys are retained only while this workspace remains mounted; after a reload, inspect history before proceeding.
+9. Use **Import history** and **View job** for status/details and rejected-row download when available. VALIDATED means preview; COMPLETED confirms persistence. Correct the source file and revalidate. Some aborted jobs may be absent because the current backend rolls back failure history with the batch.
+
+The expandable **Legacy CSV imports** section preserves existing paste-based integrations. Template buttons download examples without replacing pasted business data. Classic and Modern workspace preferences remain supported. Frontend controls never grant permissions: server authorization still decides every operation.
