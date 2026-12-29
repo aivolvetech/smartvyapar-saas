@@ -601,7 +601,7 @@ export class SmartImportService {
             }
 
             const existing = await client.query<{ id: string }>(
-              `SELECT id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id FROM sv_data.product WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, productCode.toLowerCase()]
             );
             if (existing.rows[0]) {
@@ -657,7 +657,7 @@ export class SmartImportService {
             const name = (v.name || '').trim();
             if (!customerCode || !name) throw new BadRequestException('customer_code and name are required');
             const existing = await client.query<{ id: string }>(
-              `SELECT id FROM sv_data.customer WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id FROM sv_data.customer WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, customerCode.toLowerCase()]
             );
             if (existing.rows[0]) {
@@ -690,7 +690,7 @@ export class SmartImportService {
             const name = (v.name || '').trim();
             if (!supplierCode || !name) throw new BadRequestException('supplier_code and name are required');
             const existing = await client.query<{ id: string }>(
-              `SELECT id FROM sv_data.supplier WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id FROM sv_data.supplier WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, supplierCode.toLowerCase()]
             );
             if (existing.rows[0]) {
@@ -727,7 +727,7 @@ export class SmartImportService {
             const amount = formatExactDecimal(amountBig, 4);
             const partyTable = isCust ? 'sv_data.customer' : 'sv_data.supplier';
             const pRow = await client.query<{ id: string }>(
-              `SELECT id FROM ${partyTable} WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id FROM ${partyTable} WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, partyCode.trim().toLowerCase()]
             );
             if (!pRow.rows[0]) throw new BadRequestException(`Unknown ${isCust ? 'customer_code' : 'supplier_code'}: ${partyCode}`);
@@ -782,7 +782,7 @@ export class SmartImportService {
             const line1 = (v.line1 || '').trim();
             if (!custCode || !line1) throw new BadRequestException('customer_code and line1 are required');
             const cust = await client.query<{ id: string }>(
-              `SELECT id FROM sv_data.customer WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id FROM sv_data.customer WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, custCode.toLowerCase()]
             );
             if (!cust.rows[0]) throw new BadRequestException(`Unknown customer_code: ${custCode}`);
@@ -798,9 +798,9 @@ export class SmartImportService {
             const supCode = (v.supplier_code || '').trim();
             const prodCode = (v.product_code || '').trim();
             if (!supCode || !prodCode) throw new BadRequestException('supplier_code and product_code are required');
-            const sup = await client.query<{ id: string }>(`SELECT id FROM sv_data.supplier WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, supCode.toLowerCase()]);
+            const sup = await client.query<{ id: string }>(`SELECT id FROM sv_data.supplier WHERE tenant_id = $1 AND lower(normalized_code) = $2`, [ctx.tenantId, supCode.toLowerCase()]);
             if (!sup.rows[0]) throw new BadRequestException(`Unknown supplier_code: ${supCode}`);
-            const prod = await client.query<{ id: string }>(`SELECT id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
+            const prod = await client.query<{ id: string }>(`SELECT id FROM sv_data.product WHERE tenant_id = $1 AND lower(normalized_code) = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
             if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${prodCode}`);
             const price = v.last_purchase_price ? formatExactDecimal(parseExactDecimalStrict(v.last_purchase_price, 4), 4) : '0.0000';
             const exists = await client.query<{ id: string }>(
@@ -827,10 +827,10 @@ export class SmartImportService {
             const pbName = (v.price_book_name || pbCode).trim();
             const prodCode = (v.product_code || '').trim();
             if (!pbCode || !prodCode) throw new BadRequestException('price_book_code and product_code are required');
-            const prod = await client.query<{ id: string; base_uom_id: string }>(`SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
+            const prod = await client.query<{ id: string; base_uom_id: string }>(`SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND lower(normalized_code) = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
             if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${prodCode}`);
             const unitPrice = formatExactDecimal(parseExactDecimalStrict(v.unit_price || '', 4), 4);
-            let pb = await client.query<{ id: string }>(`SELECT id FROM sv_data.price_book WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, pbCode.toLowerCase()]);
+            let pb = await client.query<{ id: string }>(`SELECT id FROM sv_data.price_book WHERE tenant_id = $1 AND lower(normalized_code) = $2`, [ctx.tenantId, pbCode.toLowerCase()]);
             if (!pb.rows[0]) {
               pb = await client.query<{ id: string }>(
                 `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, branch_id, owner_user_id, active, created_by, updated_by)
@@ -883,7 +883,7 @@ export class SmartImportService {
             if (!input.warehouseId) throw new BadRequestException('warehouseId is required for OPENING_STOCK');
             const pCode = (v.product_code || '').trim();
             const prod = await client.query<{ id: string; base_uom_id: string }>(
-              `SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`,
+              `SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND lower(normalized_code) = $2`,
               [ctx.tenantId, pCode.toLowerCase()]
             );
             if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${pCode}`);
