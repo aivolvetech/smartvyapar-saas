@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,8 +56,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const cookie=(value)=>{const [name,...rest]=value.split('=');return {name,value:rest.join('='),url:clientUrl};};
 const waitDb=async(query,params,predicate,label)=>{for(let i=0;i<40;i++){const rows=(await admin.query(query,params)).rows;if(predicate(rows))return rows;await sleep(250);}throw new Error(`Timed out: ${label}`);};
 const panel=(page)=>page.locator('[data-testid="advanced-distribution-workspace"]:visible').last();
-const open=async(page,label)=>{await page.getByRole('button',{name:label,exact:true}).click();await panel(page).waitFor();await page.waitForLoadState('networkidle');};
-const ready=async(page)=>{await page.goto(clientUrl,{waitUntil:'networkidle'});const picker=page.locator('.workspace-picker-list button').first();if(await picker.count())await picker.click();await page.getByRole('button',{name:'Distribution Dashboard',exact:true}).waitFor();await page.waitForLoadState('networkidle');};
+const open=async(page,label)=>{await navigateWorkspace(page,label);await panel(page).waitFor();await page.waitForLoadState('networkidle');};
+const ready=async(page)=>{await page.goto(clientUrl,{waitUntil:'networkidle'});const picker=page.locator('.workspace-picker-list button').first();if(await picker.count())await picker.click();await page.locator('.rdms-app').waitFor();await page.waitForLoadState('networkidle');};
 try {
   const owner=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light',acceptDownloads:true});
   await owner.addCookies([cookie(f.owner.cookie)]);

@@ -10,7 +10,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./enterprise": {
+      "types": "./dist/EnterpriseControls.d.ts",
+      "import": "./dist/EnterpriseControls.js"
+    },
+    "./styles.css": "./src/styles.css",
+    "./enterprise.css": "./src/enterprise.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

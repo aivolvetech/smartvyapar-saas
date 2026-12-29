@@ -3768,6 +3768,8 @@ export function createApiClient(config: ApiClientConfig) {
       request<Array<Record<string, unknown>>>(
         `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/history`
       ),
+    getM11ImportJob: (tenantId: string, jobId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/history/${encodeURIComponent(jobId)}`),
     getM11Tours: (tenantId: string) =>
       request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/m11/tours`),
     getM11Help: (tenantId: string, q?: string) =>

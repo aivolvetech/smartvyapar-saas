@@ -1,9 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
-
-type ApiClient = ReturnType<typeof createApiClient>;
-type DrawerTab = 'ai' | 'tours' | 'help' | 'practice';
-
+type Tab = 'ai' | 'tours' | 'help' | 'practice';
+type Tour = {
+  key: string;
+  title: string;
+  route: string;
+  steps: Array<{ targetSelector: string; title: string; explanation: string }>;
+};
+type Reply = {
+  answer: string;
+  steps: string[];
+  navigationLinks: Array<{ label: string; route: string }>;
+  providerMode: string;
+};
+type Practice = {
+  demo_dataset_json: {
+    products: Array<{ code: string; name: string; price: string }>;
+    customers: Array<{ name: string }>;
+    suppliers: Array<{ name: string }>;
+    warehouse: { name: string };
+    exercises: string[];
+  };
+  completed_exercises_json: string[];
+};
+const exercises: Record<string, string> = {
+  import_five_products:
+    'Review the five products and their unit prices. Explain why each needs a unique code.',
+  import_three_customers:
+    'Review the three customers. Explain how customer codes prevent duplicates.',
+  import_two_suppliers: 'Review both suppliers and choose one for a sample purchase.',
+  configure_warehouse: 'Identify the sample godown and explain why stock belongs to a warehouse.',
+  create_opening_stock:
+    'Imagine counting 10 Demo Biscuit units. Explain why opening stock requires a physical count.',
+  create_purchase_order: 'Plan an order for 5 Demo Juice units. An order does not receive stock.',
+  receive_goods:
+    'Explain how a goods receipt adds stock once. Its matched invoice must not add stock again.',
+  create_sales_invoice:
+    'Plan a sale of 2 Demo Biscuit units. A delivery-backed invoice must not deduct stock twice.',
+  receive_payment: 'Explain why a typed payment reference is not verified bank settlement.',
+  review_reports: 'Identify which stock and accounting reports to review after the business day.'
+};
 export function VyaparAiDrawer({
   open,
   onClose,
@@ -11,217 +47,501 @@ export function VyaparAiDrawer({
   api,
   currentRoute,
   organizationId,
-  onNavigate
+  onNavigate,
+  requestedView
 }: {
   open: boolean;
   onClose: () => void;
   tenantId: string;
-  api: ApiClient;
+  api: ReturnType<typeof createApiClient>;
   currentRoute: string;
   organizationId?: string;
   onNavigate: (route: string) => void;
+  requestedView?: { tab: Tab; tourKey?: string; nonce: number };
 }) {
-  const [tab, setTab] = useState<DrawerTab>('ai');
+  const [tab, setTab] = useState<Tab>('ai');
   const [language, setLanguage] = useState<'en' | 'hi' | 'hinglish'>('en');
   const [question, setQuestion] = useState('');
+  const [reply, setReply] = useState<Reply | null>(null);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [aiReply, setAiReply] = useState<{
-    answer: string;
-    steps: string[];
-    navigationLinks: Array<{ label: string; route: string }>;
-    completionPercent: number;
-  } | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [tours, setTours] = useState<Array<{ key: string; title: string; route: string; steps: Array<{ title: string; explanation: string }> }>>([]);
-  const [activeTourKey, setActiveTourKey] = useState<string | null>(null);
-  const [tourStepIdx, setTourStepIdx] = useState(0);
-  const [helpQuery, setHelpQuery] = useState('');
-  const [helpTopics, setHelpTopics] = useState<Array<{ key: string; title: string; summary: string; route: string; implemented: boolean }>>([]);
-  const [practice, setPractice] = useState<Record<string, unknown> | null>(null);
-
+  const [loading, setLoading] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [tours, setTours] = useState<Tour[]>([]);
+  const [activeTour, setActiveTour] = useState<string | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [targetFound, setTargetFound] = useState(false);
+  const [help, setHelp] = useState<
+    Array<{ key: string; title: string; summary: string; route: string; implemented: boolean }>
+  >([]);
+  const [query, setQuery] = useState('');
+  const [practice, setPractice] = useState<Practice | null>(null);
+  const [exercise, setExercise] = useState('');
+  const [understood, setUnderstood] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const lock = useRef(false);
+  const context = `${tenantId}:${organizationId ?? ''}:${currentRoute}`;
+  const currentContext = useRef(context);
+  currentContext.current = context;
+  const tour = tours.find((item) => item.key === activeTour);
+  const step = tour?.steps[stepIndex];
+  useEffect(() => {
+    if (requestedView) {
+      setTab(requestedView.tab);
+      if (requestedView.tourKey) {
+        setActiveTour(requestedView.tourKey);
+        setStepIndex(0);
+      }
+    }
+  }, [requestedView]);
   useEffect(() => {
     if (!open) return;
-    if (tab === 'tours' && tours.length === 0) {
-      void api.getM11Tours(tenantId).then((res) => setTours(res as typeof tours)).catch(() => undefined);
-    } else if (tab === 'help') {
-      void api.getM11Help(tenantId, helpQuery || undefined).then((res) => setHelpTopics(res as typeof helpTopics)).catch(() => undefined);
-    } else if (tab === 'practice' && !practice) {
-      void api.getM11Practice(tenantId).then((res) => setPractice(res)).catch(() => undefined);
-    }
-  }, [open, tab, tenantId, api, tours.length, helpQuery, practice]);
-
-  if (!open) return null;
-
-  async function submitQuestion(qText?: string) {
-    const prompt = (qText ?? question).trim();
-    if (!prompt) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => {
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [open, onClose]);
+  useEffect(() => {
+    setReply(null);
+    setError('');
+  }, [context]);
+  useEffect(() => {
+    if (!open || tab === 'ai') return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    const work =
+      tab === 'tours'
+        ? api.getM11Tours(tenantId)
+        : tab === 'help'
+          ? api.getM11Help(tenantId, query || undefined)
+          : api.getM11Practice(tenantId);
+    void work
+      .then((value) => {
+        if (!active) return;
+        if (tab === 'tours') setTours(value as unknown as Tour[]);
+        else if (tab === 'help') setHelp(value as typeof help);
+        else setPractice(value as unknown as Practice);
+      })
+      .catch((reason) => {
+        if (active)
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : 'Guidance unavailable. Check connection and access.'
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, tab, tenantId, api, query, retry]);
+  useEffect(() => {
+    if (!open || tab !== 'tours' || !step) return;
+    const selector =
+      step.targetSelector === '.onboarding-import-toolbar'
+        ? '#smart-import-center input[type="file"]'
+        : step.targetSelector === '.setup-content'
+          ? '.setup-shell'
+          : step.targetSelector;
+    const allowed = [
+      '.rdms-topbar',
+      '.rdms-sidebar',
+      '.onboarding-hero',
+      '.onboarding-readiness',
+      '.data-panel',
+      '.rdms-content',
+      '.setup-shell',
+      '#smart-import-center input[type="file"]'
+    ];
+    let target: HTMLElement | null = null;
+    const find = () => {
+      if (!allowed.includes(selector)) return;
+      const candidate = document.querySelector<HTMLElement>(selector);
+      if (!candidate || !candidate.getClientRects().length) {
+        setTargetFound(false);
+        return;
+      }
+      if (target !== candidate) {
+        target?.classList.remove('m11-tour-target');
+        target = candidate;
+        target.classList.add('m11-tour-target');
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setTargetFound(true);
+    };
+    setTargetFound(false);
+    find();
+    const observer = new MutationObserver(find);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      target?.classList.remove('m11-tour-target');
+    };
+  }, [open, tab, step, currentRoute]);
+  async function run(work: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
     setBusy(true);
-    setAiError(null);
+    setError('');
     try {
-      const res = await api.askVyaparAi(tenantId, {
-        question: prompt,
+      await work();
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Request unavailable. Check connection, permissions or quota.'
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function ask(prompt: string) {
+    if (!prompt.trim()) return;
+    const snapshot = context;
+    void run(async () => {
+      setReply(null);
+      const response = await api.askVyaparAi(tenantId, {
+        question: prompt.trim(),
         language,
         routeContext: currentRoute,
         organizationId: organizationId || null
       });
-      setAiReply(res as typeof aiReply);
-      if (!qText) setQuestion('');
-    } catch (err: unknown) {
-      setAiError(err instanceof Error ? err.message : 'Unable to reach Vyapar AI Assistant.');
-    } finally {
-      setBusy(false);
-    }
+      if (currentContext.current === snapshot) {
+        setReply(response as unknown as Reply);
+        setQuestion('');
+      }
+    });
   }
-
-  const activeTour = tours.find((t) => t.key === activeTourKey) ?? null;
-  const activeStep = activeTour?.steps[tourStepIdx] ?? null;
-
+  if (!open) return null;
   return (
-    <aside
-      aria-label="Vyapar AI Assistant"
-      style={{
-        position: 'fixed',
-        top: '56px',
-        right: 0,
-        bottom: 0,
-        width: 'min(420px, 100vw)',
-        background: 'var(--bg-elevated, #ffffff)',
-        borderLeft: '1px solid var(--border-subtle, #e2e8f0)',
-        boxShadow: '-8px 0 24px rgba(15, 23, 42, 0.08)',
-        zIndex: 60,
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '16px',
-        gap: '12px',
-        overflowY: 'auto'
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <strong style={{ fontSize: '15px' }}>Vyapar AI Assistant</strong>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted, #64748b)' }}>Route: {currentRoute}</div>
-        </div>
-        <button type="button" onClick={onClose} aria-label="Close Vyapar AI Assistant">Close</button>
+    <aside className="m11-drawer" aria-label="Vyapar AI Assistant">
+      <div className="panel-heading">
+        <strong>Vyapar AI Assistant</strong>
+        <button ref={closeRef} type="button" onClick={onClose}>
+          Collapse assistant
+        </button>
       </div>
-
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-        {(['ai', 'tours', 'help', 'practice'] as DrawerTab[]).map((t) => (
+      <p className="field-hint">
+        Guidance for your current workspace. You control every business action.
+      </p>
+      <nav aria-label="Assistant sections" className="actions">
+        {(['ai', 'tours', 'help', 'practice'] as const).map((value) => (
           <button
-            key={t}
+            key={value}
             type="button"
-            className={tab === t ? 'primary' : ''}
-            onClick={() => setTab(t)}
+            aria-pressed={value === tab}
+            onClick={() => setTab(value)}
           >
-            {t === 'ai' ? 'Assistant' : t === 'tours' ? 'Tours' : t === 'help' ? 'Help Center' : 'Practice Mode'}
+            {value === 'ai'
+              ? 'Assistant'
+              : value === 'help'
+                ? 'Help center'
+                : value === 'tours'
+                  ? 'Tours'
+                  : 'Practice'}
           </button>
         ))}
-      </div>
-
+      </nav>
+      {!navigator.onLine && <p role="status">You appear offline. Reconnect to load guidance.</p>}
+      {loading && <p role="status">Loading…</p>}
+      {error && (
+        <div role="alert">
+          <p>{error}</p>
+          <button type="button" disabled={busy} onClick={() => setRetry((value) => value + 1)}>
+            Retry loading
+          </button>
+        </div>
+      )}
       {tab === 'ai' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <label style={{ fontSize: '12px' }}>
+        <>
+          <label>
             Language
-            <select value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'hi' | 'hinglish')}>
+            <select
+              value={language}
+              disabled={busy}
+              onChange={(event) => setLanguage(event.target.value as typeof language)}
+            >
               <option value="en">English</option>
+              <option value="hi">हिन्दी</option>
               <option value="hinglish">Hinglish</option>
-              <option value="hi">हिन्दी (Hindi)</option>
             </select>
           </label>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div className="actions">
             {[
               'How do I start using Smart Vyapar?',
               'Which master data should I import first?',
               'Why is my product import failing?'
-            ].map((sample) => (
-              <button key={sample} type="button" onClick={() => void submitQuestion(sample)} style={{ fontSize: '11px' }}>
-                {sample}
+            ].map((prompt) => (
+              <button key={prompt} type="button" disabled={busy} onClick={() => ask(prompt)}>
+                {prompt}
               </button>
             ))}
           </div>
-          <textarea
-            rows={3}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask in English, Hindi, or Hinglish..."
-          />
-          <button type="button" className="primary" disabled={busy || !question.trim()} onClick={() => void submitQuestion()}>
-            {busy ? 'Thinking…' : 'Ask Vyapar AI'}
-          </button>
-          {aiError && <p style={{ color: '#b91c1c', fontSize: '12px' }}>{aiError}</p>}
-          {aiReply && (
-            <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '10px', fontSize: '13px' }}>
-              <p style={{ marginTop: 0 }}><strong>{aiReply.answer}</strong></p>
-              <ol style={{ paddingLeft: '18px' }}>
-                {aiReply.steps.map((s, idx) => <li key={idx}>{s}</li>)}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              ask(question);
+            }}
+          >
+            <label>
+              Your question
+              <textarea
+                value={question}
+                maxLength={1000}
+                rows={3}
+                disabled={busy}
+                onChange={(event) => setQuestion(event.target.value)}
+              />
+            </label>
+            <button className="primary" disabled={busy || !question.trim()}>
+              {busy ? 'Getting guidance…' : 'Ask Vyapar AI'}
+            </button>
+          </form>
+          {!reply && !busy && <p>Ask about setup, imports or your current screen.</p>}
+          {reply && (
+            <section aria-live="polite">
+              <p className="field-hint">
+                {reply.providerMode === 'DETERMINISTIC'
+                  ? 'Built-in guidance · no external provider used'
+                  : `Server-reported provider: ${reply.providerMode}`}
+              </p>
+              <p>{reply.answer}</p>
+              <ol>
+                {reply.steps.map((text, index) => (
+                  <li key={index}>{text}</li>
+                ))}
               </ol>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
-                {aiReply.navigationLinks.map((l) => (
-                  <button key={l.route} type="button" onClick={() => onNavigate(l.route)}>Open {l.label}</button>
+              <div className="actions">
+                {reply.navigationLinks.map((link) => (
+                  <button key={link.route} type="button" onClick={() => onNavigate(link.route)}>
+                    {link.label}
+                  </button>
                 ))}
               </div>
-            </div>
+            </section>
           )}
-        </div>
+        </>
       )}
-
       {tab === 'tours' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {activeTour && activeStep ? (
-            <div style={{ border: '2px solid #0369a1', borderRadius: '6px', padding: '10px' }}>
-              <strong>{activeTour.title} (Step {tourStepIdx + 1}/{activeTour.steps.length})</strong>
-              <p><strong>{activeStep.title}:</strong> {activeStep.explanation}</p>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button type="button" disabled={tourStepIdx === 0} onClick={() => setTourStepIdx((i) => i - 1)}>Back</button>
-                {tourStepIdx + 1 < activeTour.steps.length ? (
-                  <button type="button" className="primary" onClick={() => setTourStepIdx((i) => i + 1)}>Next</button>
-                ) : (
-                  <button type="button" className="primary" onClick={() => setActiveTourKey(null)}>Finish</button>
-                )}
-                <button type="button" onClick={() => setActiveTourKey(null)}>Exit</button>
+        <>
+          {tour && step ? (
+            <section aria-live="polite">
+              <h4>{tour.title}</h4>
+              <p>
+                Step {stepIndex + 1} / {tour.steps.length}
+              </p>
+              <strong>{step.title}</strong>
+              <p>{step.explanation}</p>
+              <p>
+                {targetFound
+                  ? 'The relevant area is highlighted. Perform actions yourself.'
+                  : 'This area is unavailable or outside your access. Open the screen, skip, or exit.'}
+              </p>
+              <div className="actions">
+                <button type="button" onClick={() => onNavigate(tour.route)}>
+                  Open tour screen
+                </button>
+                <button
+                  type="button"
+                  disabled={stepIndex === 0}
+                  onClick={() => setStepIndex((value) => value - 1)}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    stepIndex + 1 < tour.steps.length
+                      ? setStepIndex((value) => value + 1)
+                      : setActiveTour(null)
+                  }
+                >
+                  {stepIndex + 1 < tour.steps.length ? 'Next' : 'Finish'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    stepIndex + 1 < tour.steps.length
+                      ? setStepIndex((value) => value + 1)
+                      : setActiveTour(null)
+                  }
+                >
+                  Skip
+                </button>
+                <button type="button" onClick={() => setActiveTour(null)}>
+                  Exit tour
+                </button>
               </div>
-            </div>
+              <p className="field-hint">Collapsing preserves your tour position in this session.</p>
+            </section>
           ) : (
-            tours.map((tour) => (
-              <div key={tour.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px' }}>
-                <span style={{ fontSize: '13px' }}>{tour.title}</span>
-                <button type="button" onClick={() => { onNavigate(tour.route); setActiveTourKey(tour.key); setTourStepIdx(0); }}>Start</button>
-              </div>
-            ))
+            <>
+              {!loading && !tours.length && !error && <p>No tutorials available.</p>}
+              {tours.map((item) => (
+                <div key={item.key} className="m11-tour-row">
+                  <span>{item.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTour(item.key);
+                      setStepIndex(0);
+                      onNavigate(item.route);
+                    }}
+                  >
+                    Start
+                  </button>
+                </div>
+              ))}
+            </>
           )}
-        </div>
+        </>
       )}
-
       {tab === 'help' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <input value={helpQuery} onChange={(e) => setHelpQuery(e.target.value)} placeholder="Search help topics..." />
-          {helpTopics.map((topic) => (
-            <div key={topic.key} style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>{topic.title}</strong>
-                {!topic.implemented && <span style={{ fontSize: '10px', color: '#b45309' }}>Not in Phase 1</span>}
-              </div>
-              <p style={{ fontSize: '12px', margin: '4px 0' }}>{topic.summary}</p>
-              <button type="button" onClick={() => onNavigate(topic.route)}>Go to screen</button>
-            </div>
+        <>
+          <label>
+            Search help
+            <input value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          {!loading && !help.length && !error && <p>No matching help topics.</p>}
+          {help.map((topic) => (
+            <article key={topic.key}>
+              <h4>{topic.title}</h4>
+              <p>{topic.summary}</p>
+              {topic.implemented ? (
+                <button type="button" onClick={() => onNavigate(topic.route)}>
+                  Open screen
+                </button>
+              ) : (
+                <p>Unavailable in this release.</p>
+              )}
+            </article>
           ))}
-        </div>
+        </>
       )}
-
       {tab === 'practice' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ background: '#fef3c7', border: '1px solid #f59e0b', padding: '8px', borderRadius: '6px', fontSize: '12px' }}>
-            <strong>ISOLATED PRACTICE MODE</strong> — Synthetic demo dataset (`DEMO001`–`DEMO005`). Zero impact on live stock or accounting.
-          </div>
-          <button type="button" onClick={() => void api.resetM11Practice(tenantId).then((r) => setPractice(r))}>Reset Demo Workspace</button>
+        <>
+          <p className="status-pill">
+            Practice only · synthetic records · no live stock, sales or accounting posting
+          </p>
+          <button
+            type="button"
+            disabled={busy || loading}
+            onClick={() => {
+              if (window.confirm('Reset all practice progress? Live business data is unaffected.'))
+                void run(async () => {
+                  setPractice((await api.resetM11Practice(tenantId)) as unknown as Practice);
+                  setExercise('');
+                  setUnderstood(false);
+                });
+            }}
+          >
+            Reset practice workspace
+          </button>
           {practice && (
-            <pre style={{ fontSize: '11px', background: '#f8fafc', padding: '8px', borderRadius: '4px', overflowX: 'auto' }}>
-              {JSON.stringify({
-                resetCount: practice.reset_count,
-                completedExercises: practice.completed_exercises_json
-              }, null, 2)}
-            </pre>
+            <>
+              <h4>Sample catalog</h4>
+              <div className="data-panel">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Product</th>
+                      <th>Price ₹</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {practice.demo_dataset_json.products.map((product) => (
+                      <tr key={product.code}>
+                        <td>{product.code}</td>
+                        <td>{product.name}</td>
+                        <td>{product.price}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p>
+                Customers:{' '}
+                {practice.demo_dataset_json.customers.map((item) => item.name).join(', ')}
+              </p>
+              <p>
+                Suppliers:{' '}
+                {practice.demo_dataset_json.suppliers.map((item) => item.name).join(', ')}
+              </p>
+              <p>Warehouse: {practice.demo_dataset_json.warehouse.name}</p>
+              <label>
+                Practice exercise
+                <select
+                  value={exercise}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setExercise(event.target.value);
+                    setUnderstood(false);
+                  }}
+                >
+                  <option value="">Choose an exercise</option>
+                  {practice.demo_dataset_json.exercises.map((key) => (
+                    <option key={key} value={key}>
+                      {key.replaceAll('_', ' ')}
+                      {practice.completed_exercises_json.includes(key) ? ' ✓' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {exercise && (
+                <>
+                  <p>{exercises[exercise] ?? 'Review this concept using the synthetic records.'}</p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={understood}
+                      disabled={busy}
+                      onChange={(event) => setUnderstood(event.target.checked)}
+                    />{' '}
+                    I completed this conceptual exercise using demo records.
+                  </label>
+                  <button
+                    type="button"
+                    disabled={
+                      busy || !understood || practice.completed_exercises_json.includes(exercise)
+                    }
+                    onClick={() =>
+                      void run(async () => {
+                        setPractice(
+                          (await api.recordM11PracticeExercise(tenantId, {
+                            exerciseKey: exercise,
+                            samplePayload: { simulated: true, kind: 'concept_review' }
+                          })) as unknown as Practice
+                        );
+                        setUnderstood(false);
+                      })
+                    }
+                  >
+                    Save practice completion
+                  </button>
+                </>
+              )}
+              <p>
+                {practice.completed_exercises_json.length} /{' '}
+                {practice.demo_dataset_json.exercises.length} exercises saved. These learning
+                activities are not business transactions.
+              </p>
+            </>
           )}
-        </div>
+        </>
       )}
     </aside>
   );

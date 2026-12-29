@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -74,13 +75,7 @@ const cookie = (value) => {
   const [name, ...rest] = value.split('=');
   return { name, value: rest.join('='), url: baseUrl };
 };
-const openModule = async (targetPage, label) => {
-  await targetPage
-    .locator('nav[aria-label="Modules"] button')
-    .filter({ hasText: label })
-    .first()
-    .click();
-};
+const openModule = navigateWorkspace;
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined
@@ -100,7 +95,7 @@ try {
       workspace.click()
     ]);
   }
-  await page.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
+  await navigateWorkspace(page, 'Accounting Dashboard');
   const initializeButton = page.getByRole('button', { name: /Initialize book|Reload book/ });
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll('button')).some(
@@ -264,7 +259,7 @@ try {
       approverWorkspace.click()
     ]);
   }
-  await approvalPage.getByRole('button', { name: 'Accounting Dashboard', exact: true }).click();
+  await navigateWorkspace(approvalPage, 'Accounting Dashboard');
   const approverInitializeButton = approvalPage.getByRole('button', { name: /Initialize book|Reload book/ });
   await approvalPage.waitForFunction(() =>
     Array.from(document.querySelectorAll('button')).some(

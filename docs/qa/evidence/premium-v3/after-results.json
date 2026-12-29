@@ -1,0 +1,930 @@
+{
+  "type": "Real React components with intercepted synthetic APIs; not authenticated PostgreSQL acceptance",
+  "baseline": "91e685e891eb72eec3bd91871485c3c2f2207b8c",
+  "phase": "after",
+  "checks": [
+    {
+      "screen": "dashboard",
+      "viewport": 1920,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 1366,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "inventory",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "inventory",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "inventory",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "scenario": "Setup menu Arrow/Home/End/Escape/outside click",
+      "passed": true
+    },
+    {
+      "scenario": "Overflow active visibility, mounted panels, pin and Close All",
+      "passed": true
+    },
+    {
+      "scenario": "Dirty product survives overflow; dismiss/accept close guard and stored tabs reload",
+      "passed": true
+    },
+    {
+      "scenario": "Mobile context selectors and modal navigation Escape/focus/inert",
+      "passed": true
+    },
+    {
+      "screen": "classic-dark",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "classic-dark",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "scenario": "Member has no administrative gear/search destination",
+      "passed": true
+    },
+    {
+      "scenario": "Representative baseline and V3 GET endpoint inventory matches",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "requests": [
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/dashboards",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/objects",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/profiles",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/organizations",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/branches",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/warehouses",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/tabs",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/apps",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/branding",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/categories",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/brands",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/units",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/tax-rates",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/product/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?limit=25&offset=0",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/sales/documents",
+      "search": "?kind=ORDER&warehouseId=warehouse-1&search=&offset=0&limit=20&sort=DATE_DESC",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/sales_order/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/locations",
+      "search": "?warehouseId=warehouse-1&activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/batches",
+      "search": "?warehouseId=warehouse-1",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?activeOnly=true&limit=30",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/customers",
+      "search": "?activeOnly=true&limit=100",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/purchase/documents",
+      "search": "?kind=ORDER&warehouseId=warehouse-1&limit=20&offset=0",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/suppliers",
+      "search": "?activeOnly=true&limit=100",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?productType=GOODS&activeOnly=true&limit=50",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/dashboard",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/balances",
+      "search": "?limit=200",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview"
+          },
+          {
+            "id": "mod:accounting-dashboard",
+            "kind": "MODULE",
+            "route": "accounting-dashboard",
+            "title": "accounting-dashboard"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          },
+          {
+            "id": "mod:accounting-dashboard",
+            "kind": "MODULE",
+            "route": "accounting-dashboard",
+            "title": "accounting-dashboard"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview",
+            "pinned": true
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/dashboards",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/objects",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/profiles",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/organizations",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/branches",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/warehouses",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/tabs",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/apps",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/branding",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/dashboard",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/balances",
+      "search": "?limit=200",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/categories",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/brands",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/units",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/tax-rates",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/product/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?limit=25&offset=0",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:brands",
+            "kind": "MODULE",
+            "route": "brands",
+            "title": "Brands"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/brands",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/brand/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview",
+            "pinned": true
+          },
+          {
+            "id": "mod:brands",
+            "kind": "MODULE",
+            "route": "brands",
+            "title": "Brands"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "theme": "dark"
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/dashboards",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/objects",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/profiles",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/organizations",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/branches",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/warehouses",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/tabs",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/apps",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/branding",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/dashboard",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/balances",
+      "search": "?limit=200",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/brands",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/brand/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    }
+  ],
+  "screenshots": [
+    "docs/qa/evidence/premium-v3/after-dashboard-1920.png",
+    "docs/qa/evidence/premium-v3/after-dashboard-1440.png",
+    "docs/qa/evidence/premium-v3/after-dashboard-1366.png",
+    "docs/qa/evidence/premium-v3/after-dashboard-768.png",
+    "docs/qa/evidence/premium-v3/after-dashboard-390.png",
+    "docs/qa/evidence/premium-v3/after-products-1440.png",
+    "docs/qa/evidence/premium-v3/after-products-768.png",
+    "docs/qa/evidence/premium-v3/after-products-390.png",
+    "docs/qa/evidence/premium-v3/after-product-form-1440.png",
+    "docs/qa/evidence/premium-v3/after-product-form-768.png",
+    "docs/qa/evidence/premium-v3/after-product-form-390.png",
+    "docs/qa/evidence/premium-v3/after-sales-1440.png",
+    "docs/qa/evidence/premium-v3/after-sales-768.png",
+    "docs/qa/evidence/premium-v3/after-sales-390.png",
+    "docs/qa/evidence/premium-v3/after-sales-entry-1440.png",
+    "docs/qa/evidence/premium-v3/after-sales-entry-768.png",
+    "docs/qa/evidence/premium-v3/after-sales-entry-390.png",
+    "docs/qa/evidence/premium-v3/after-purchase-1440.png",
+    "docs/qa/evidence/premium-v3/after-purchase-768.png",
+    "docs/qa/evidence/premium-v3/after-purchase-390.png",
+    "docs/qa/evidence/premium-v3/after-purchase-entry-1440.png",
+    "docs/qa/evidence/premium-v3/after-purchase-entry-768.png",
+    "docs/qa/evidence/premium-v3/after-purchase-entry-390.png",
+    "docs/qa/evidence/premium-v3/after-inventory-1440.png",
+    "docs/qa/evidence/premium-v3/after-inventory-768.png",
+    "docs/qa/evidence/premium-v3/after-inventory-390.png",
+    "docs/qa/evidence/premium-v3/after-accounting-1440.png",
+    "docs/qa/evidence/premium-v3/after-accounting-768.png",
+    "docs/qa/evidence/premium-v3/after-accounting-390.png",
+    "docs/qa/evidence/premium-v3/after-classic-dark-1440.png",
+    "docs/qa/evidence/premium-v3/after-classic-dark-390.png"
+  ],
+  "status": "passed"
+}

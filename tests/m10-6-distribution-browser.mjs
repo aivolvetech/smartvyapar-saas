@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,7 +71,7 @@ const workspaceReady = async (page) => {
   await page.goto(clientUrl, { waitUntil: 'networkidle' });
   const picker = page.locator('.workspace-picker-list button').first();
   if (await picker.count()) await picker.click();
-  await page.getByRole('button', { name: 'Distribution Dashboard', exact: true }).waitFor();
+  await page.locator('.rdms-app').waitFor();
 };
 const distribution = (page) => page.locator('[data-testid="distribution-workspace"]:visible').last();
 const waitFor = async (read, predicate, label) => {
@@ -101,11 +102,11 @@ try {
   await owner.addCookies([cookie(synthetic.owner.cookie)]);
   const page = await owner.newPage();
   await workspaceReady(page);
-  await page.getByRole('button', { name: 'Distribution Dashboard', exact: true }).click();
+  await navigateWorkspace(page, 'Distribution Dashboard');
   await distribution(page).getByRole('heading', { name: 'Distribution Dashboard', exact: true }).waitFor();
   await page.screenshot({ path: path.join(artifactDir, 'distribution-dashboard-desktop.png'), fullPage: true });
 
-  await page.getByRole('button', { name: 'Secondary Sales Orders', exact: true }).click();
+  await navigateWorkspace(page, 'Secondary Sales Orders');
   const orderPanel = distribution(page);
   await orderPanel.getByLabel('Organization').selectOption(organizationId);
   await orderPanel.getByLabel('Branch').selectOption(branchId);
@@ -126,7 +127,7 @@ try {
   await approver.addCookies([cookie(synthetic.approver.cookie)]);
   const approvalPage = await approver.newPage();
   await workspaceReady(approvalPage);
-  await approvalPage.getByRole('button', { name: 'Secondary Sales Orders', exact: true }).click();
+  await navigateWorkspace(approvalPage, 'Secondary Sales Orders');
   const approvalPanel = distribution(approvalPage);
   await approvalPanel.getByRole('button', { name: 'Approve', exact: true }).click();
   await waitFor(() => request(synthetic.approver.cookie, '/distribution', '/orders'), (rows) => rows.some((row) => row.id === order.id && row.status === 'APPROVED'), 'order approval');
@@ -139,7 +140,7 @@ try {
   assert.ok(fulfilled.invoice_document_id && fulfilled.delivery_document_id, 'fulfilment did not create sales documents');
   await approvalPage.screenshot({ path: path.join(artifactDir, 'distribution-orders-mobile-dark.png'), fullPage: true });
 
-  await page.getByRole('button', { name: 'Collections', exact: true }).click();
+  await navigateWorkspace(page, 'Collections');
   const collectionPanel = distribution(page);
   await collectionPanel.getByLabel('Organization').selectOption(organizationId);
   await collectionPanel.getByLabel('Branch').selectOption(branchId);
@@ -149,7 +150,7 @@ try {
   let collections = await waitFor(() => request(synthetic.owner.cookie, '/distribution', '/collections'), (rows) => rows.some((row) => row.status === 'PENDING_ACCOUNTING' && row.retailer_id === customerId), 'browser collection creation');
   const collection = collections.find((row) => row.status === 'PENDING_ACCOUNTING' && row.retailer_id === customerId);
   assert.ok(collection, 'browser collection was not persisted as pending accounting');
-  await approvalPage.getByRole('button', { name: 'Collections', exact: true }).click();
+  await navigateWorkspace(approvalPage, 'Collections');
   const collectionApprovalPanel = distribution(approvalPage);
   await collectionApprovalPanel.getByRole('button', { name: 'Approve voucher', exact: true }).click();
   await waitForVoucherStatus(collection.accounting_voucher_id, 'APPROVED');

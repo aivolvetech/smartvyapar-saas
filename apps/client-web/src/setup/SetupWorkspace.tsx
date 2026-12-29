@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { TenantBrandingDto, TenantUserDto, WorkspacePreferenceDto } from '@sv/shared-types';
 import { ApprovalProcessPanel } from '../automation/ApprovalProcessPanel.js';
@@ -54,7 +54,7 @@ interface SetupCatalogItem {
   keywords: string;
 }
 
-const SETUP_ITEMS: SetupCatalogItem[] = [
+export const SETUP_ITEMS: SetupCatalogItem[] = [
   {
     id: 'home',
     category: 'Overview',
@@ -109,13 +109,15 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     category: 'Company & Structure',
     title: 'Company & Organization Settings',
     summary: 'GSTIN, logo, addresses, timezone, currency, orgs, branches, warehouses & numbering.',
-    keywords: 'company gstin tax logo branches warehouses departments financial years numbering currency timezone'
+    keywords:
+      'company gstin tax logo branches warehouses departments financial years numbering currency timezone'
   },
   {
     id: 'security',
     category: 'Security & Licensing',
     title: 'Security Center & Audit',
-    summary: 'Active sessions, remote revocation, MFA status, failed logins & immutable audit logs.',
+    summary:
+      'Active sessions, remote revocation, MFA status, failed logins & immutable audit logs.',
     keywords: 'security center sessions revoke mfa login failed audit logs history m07'
   },
   {
@@ -129,7 +131,8 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     id: 'object-manager',
     category: 'Customization (M07)',
     title: 'Object Manager',
-    summary: 'Standard & custom objects, 16 field types, object permissions, versions & workspace tabs.',
+    summary:
+      'Standard & custom objects, 16 field types, object permissions, versions & workspace tabs.',
     keywords: 'object manager custom object fields tabs permissions metadata publish'
   },
   {
@@ -150,7 +153,8 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     id: 'workflows',
     category: 'Automation (M08)',
     title: 'Workflows & Flow Builder',
-    summary: 'Visual no-code flows, triggers, decisions, durable worker actions & execution history.',
+    summary:
+      'Visual no-code flows, triggers, decisions, durable worker actions & execution history.',
     keywords: 'workflows flow builder automation trigger decision action wait worker'
   },
   {
@@ -164,14 +168,17 @@ const SETUP_ITEMS: SetupCatalogItem[] = [
     id: 'app-manager',
     category: 'Workspace & Apps (M09)',
     title: 'Application Manager',
-    summary: 'Configure business applications, navigation menus, profile availability & default routes.',
-    keywords: 'application manager app launcher navigation retail sales inventory accounting service'
+    summary:
+      'Configure business applications, navigation menus, profile availability & default routes.',
+    keywords:
+      'application manager app launcher navigation retail sales inventory accounting service'
   },
   {
     id: 'branding',
     category: 'Workspace & Apps (M09)',
     title: 'Branding & Theme Settings',
-    summary: 'Company logo, application display name, brand color, theme defaults & preference reset.',
+    summary:
+      'Company logo, application display name, brand color, theme defaults & preference reset.',
     keywords: 'branding theme dark light compact color logo personalization defaults'
   }
 ];
@@ -185,42 +192,56 @@ export function SetupWorkspace({
   tenantId,
   api,
   initialSection,
+  navigationRevision,
   onMessage,
   onTabsUpdated,
   onAppsUpdated,
   onBrandingUpdated,
   onPreferencesReset,
-  onOpenRoute
+  onOpenRoute,
+  onDirtyChange
 }: {
   tenantId: string;
   api: ApiClient;
   initialSection?: SetupSectionId;
+  navigationRevision?: number;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
   onTabsUpdated?: () => void;
   onAppsUpdated?: () => void;
   onBrandingUpdated?: (branding: TenantBrandingDto) => void;
   onPreferencesReset?: (prefs: WorkspacePreferenceDto) => void;
   onOpenRoute: (route: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const storageKey = `sv_setup_nav_${tenantId}`;
   const [activeSection, setActiveSection] = useState<SetupSectionId>(initialSection ?? 'home');
   const [quickFind, setQuickFind] = useState('');
+  const onboardingDirty = useRef(false);
+  const sectionRef = useRef(activeSection);
+  sectionRef.current = activeSection;
   const [inspectUserId, setInspectUserId] = useState<string | undefined>(undefined);
   const [subUsers, setSubUsers] = useState<TenantUserDto[]>([]);
   const [stats, setStats] = useState<SetupStats>(() => {
     try {
       const raw = localStorage.getItem(storageKey);
-      return raw ? (JSON.parse(raw) as SetupStats) : { recent: ['users', 'profiles', 'security'], counts: {} };
+      return raw
+        ? (JSON.parse(raw) as SetupStats)
+        : { recent: ['users', 'profiles', 'security'], counts: {} };
     } catch {
       return { recent: ['users', 'profiles', 'security'], counts: {} };
     }
   });
 
   useEffect(() => {
-    if (initialSection) {
+    if (initialSection && initialSection !== sectionRef.current) {
+      if (
+        onboardingDirty.current &&
+        !window.confirm('Discard the current import work and leave setup?')
+      )
+        return;
       setActiveSection(initialSection);
     }
-  }, [initialSection]);
+  }, [initialSection, navigationRevision]);
 
   useEffect(() => {
     try {
@@ -239,6 +260,12 @@ export function SetupWorkspace({
   }, [activeSection, api, tenantId]);
 
   function openSection(id: SetupSectionId, userIdForInspect?: string) {
+    if (
+      id !== activeSection &&
+      onboardingDirty.current &&
+      !window.confirm('Discard the current import work and leave this section?')
+    )
+      return;
     setActiveSection(id);
     if (userIdForInspect) setInspectUserId(userIdForInspect);
     if (id !== 'home') {
@@ -313,7 +340,16 @@ export function SetupWorkspace({
       </nav>
 
       <div style={{ display: 'grid', gap: 16 }}>
-        <div className="panel" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <div
+          className="panel"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            alignItems: 'center'
+          }}
+        >
           <div>
             <h2 style={{ margin: 0 }}>{activeMeta.title}</h2>
             <p className="rdms-muted" style={{ margin: '4px 0 0' }}>
@@ -343,7 +379,9 @@ export function SetupWorkspace({
               <div className="panel">
                 <h3 style={{ marginTop: 0 }}>Frequently Used Settings</h3>
                 {frequentItems.length === 0 ? (
-                  <p className="rdms-muted">Open setup tools to populate your frequently used shortcuts.</p>
+                  <p className="rdms-muted">
+                    Open setup tools to populate your frequently used shortcuts.
+                  </p>
                 ) : (
                   <div className="actions">
                     {frequentItems.map((item) => (
@@ -360,7 +398,12 @@ export function SetupWorkspace({
               {filteredItems
                 .filter((i) => i.id !== 'home')
                 .map((item) => (
-                  <button key={item.id} type="button" className="setup-tile" onClick={() => openSection(item.id)}>
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="setup-tile"
+                    onClick={() => openSection(item.id)}
+                  >
                     <strong>{item.title}</strong>
                     <small>{item.summary}</small>
                   </button>
@@ -376,6 +419,10 @@ export function SetupWorkspace({
             onMessage={onMessage}
             onOpenSetupSection={(section) => openSection(section)}
             onOpenRoute={onOpenRoute}
+            onDirtyChange={(dirty) => {
+              onboardingDirty.current = dirty;
+              onDirtyChange?.(dirty);
+            }}
           />
         )}
 
@@ -411,7 +458,12 @@ export function SetupWorkspace({
           <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} />
         )}
         {activeSection === 'subscription' && (
-          <SubscriptionConsole tenantId={tenantId} users={subUsers} api={api} onMessage={onMessage} />
+          <SubscriptionConsole
+            tenantId={tenantId}
+            users={subUsers}
+            api={api}
+            onMessage={onMessage}
+          />
         )}
         {activeSection === 'object-manager' && (
           <ObjectManagerPanel

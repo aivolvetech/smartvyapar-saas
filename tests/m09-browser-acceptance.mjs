@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import './helpers/neon-dns-preload.mjs';
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
@@ -237,7 +238,7 @@ async function run() {
     await invInputs.nth(1).fill('Aarav Client Owner');
     await invInputs.nth(2).fill(clientPw);
     await clientPage.click('button:has-text("Register & Accept Invitation")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 25000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 25000 });
 
     const cUser = (await adminPool.query(`SELECT id FROM sv_auth.user WHERE email = $1`, [clientAdminEmail])).rows[0];
     if (cUser) createdUserIds.push(cUser.id);
@@ -251,7 +252,7 @@ async function run() {
     const clientSecret = (await clientPage.locator('code').first().innerText()).trim();
     await clientPage.fill('input[placeholder="000000"]', generateTotp(clientSecret));
     await clientPage.click('button:has-text("Verify code")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 20000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 20000 });
 
     const cDashPath = path.join(ARTIFACT_DIR, 'm09-03-client-dashboard-desktop.png');
     await clientPage.screenshot({ path: cDashPath, fullPage: false });
@@ -259,7 +260,7 @@ async function run() {
     console.info('✓ 3. Client Admin Invitation Registration & MFA Enrollment verified');
 
     // --- 3. Setup Workspace -> Application Manager + Branding ---
-    await clientPage.click('button:has-text("Administration")');
+    await navigateWorkspace(clientPage, 'Administration');
     await clientPage.waitForSelector('text=Setup Home', { timeout: 15000 });
     await clientPage.click('button:has-text("Application Manager")');
     await clientPage.waitForSelector('text=M09 APPLICATION MANAGER', { timeout: 15000 });
@@ -288,6 +289,7 @@ async function run() {
     await clientPage.waitForSelector('button:has-text("Save Navigation Tab")', { timeout: 10000 });
     await clientPage.click('button:has-text("Save Navigation Tab")');
     try {
+      await clientPage.locator('summary[title="Custom Modules"]').click();
       await clientPage.waitForSelector('aside >> text=Service Requests', { timeout: 15000 });
     } catch (e) {
       console.error('ASIDE_TEXT:', await clientPage.locator('aside').innerText().catch(() => ''));
@@ -299,13 +301,13 @@ async function run() {
     await clientPage.click('[role="tablist"] >> button:has-text("Client Setup")');
     await clientPage.click('button:has-text("Workflows & Flow Builder")');
     await clientPage.waitForSelector('text=Flow Builder', { timeout: 10000 });
-    await clientPage.click('aside >> button:has-text("My Approvals & Tasks")');
+    await navigateWorkspace(clientPage, 'My Approvals & Tasks');
     await clientPage.waitForSelector('text=Pending', { timeout: 10000 }).catch(async () => {
       await clientPage.waitForSelector('text=Approvals', { timeout: 10000 });
     });
 
     // Open Service Requests module tab & create record + keep dirty check on another tab
-    await clientPage.click('aside >> button:has-text("Service Requests")');
+    await navigateWorkspace(clientPage, 'Service Requests');
     await clientPage.waitForSelector('button:has-text("+ New Service Request")', { timeout: 15000 });
     await clientPage.click('button:has-text("+ New Service Request")');
     await clientPage.locator('section.panel:visible form input').first().fill('Urgent Printer Repair');

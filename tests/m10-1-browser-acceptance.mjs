@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import './helpers/neon-dns-preload.mjs';
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
@@ -223,7 +224,7 @@ async function run() {
     await invInputs.nth(1).fill('Vikram Client Admin');
     await invInputs.nth(2).fill(clientPw);
     await clientPage.click('button:has-text("Register & Accept Invitation")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 25000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 25000 });
 
     const cUser = (await adminPool.query(`SELECT id FROM sv_auth.user WHERE email = $1`, [clientAdminEmail])).rows[0];
     if (cUser) createdUserIds.push(cUser.id);
@@ -236,11 +237,11 @@ async function run() {
     const clientSecret = (await clientPage.locator('code').first().innerText()).trim();
     await clientPage.fill('input[placeholder="000000"]', generateTotp(clientSecret));
     await clientPage.click('button:has-text("Verify code")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 20000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 20000 });
     console.info('✓ 2. Client Admin Registered & MFA Verified');
 
     // 3. Categories -> Create Beverages
-    await clientPage.click('aside >> button:has-text("Product Categories")');
+    await navigateWorkspace(clientPage, 'Product Categories');
     await clientPage.waitForSelector('button:has-text("+ New Category")', { timeout: 15000 });
     await clientPage.click('button:has-text("+ New Category")');
     await clientPage.fill('input[placeholder="BEV"]', 'BEV');
@@ -250,7 +251,7 @@ async function run() {
     await clientPage.waitForSelector('text=BEV — Beverages & Hydration', { timeout: 30000 });
 
     // 4. Brands -> Create AquaPure
-    await clientPage.click('aside >> button:has-text("Brands")');
+    await navigateWorkspace(clientPage, 'Brands');
     await clientPage.waitForSelector('button:has-text("+ New Brand")', { timeout: 30000 });
     await clientPage.click('button:has-text("+ New Brand")');
     const brandForm = clientPage.locator('section[aria-label="Master Data Editor"] form');
@@ -260,13 +261,13 @@ async function run() {
     await clientPage.waitForSelector('text=AQUA — AquaPure Drinks', { timeout: 30000 });
 
     // 5. Units of Measure -> Seed Default 8 Units
-    await clientPage.click('aside >> button:has-text("Units of Measure")');
+    await navigateWorkspace(clientPage, 'Units of Measure');
     await clientPage.waitForSelector('button:has-text("Seed Standard 8 Units")', { timeout: 30000 });
     await clientPage.click('button:has-text("Seed Standard 8 Units")');
     await clientPage.waitForSelector('text=PCS — Piece', { timeout: 30000 });
 
     // 6. Tax Configuration -> Create GST18 + Simulate GST Breakdown
-    await clientPage.click('aside >> button:has-text("Tax Configuration")');
+    await navigateWorkspace(clientPage, 'Tax Configuration');
     await clientPage.waitForSelector('button:has-text("+ New Tax Rate")', { timeout: 30000 });
     await clientPage.click('button:has-text("+ New Tax Rate")');
     const taxForm = clientPage.locator('section[aria-label="Master Data Editor"] form');
@@ -283,7 +284,7 @@ async function run() {
     console.info('✓ 3. Categories, Brands, Units & GST Tax Calculator verified');
 
     // 7. Product Master -> Create Product + Add Alternate UOM (CASE = 12 PCS)
-    await clientPage.click('aside >> button:has-text("Products")');
+    await navigateWorkspace(clientPage, 'Products');
     await clientPage.waitForSelector('button:has-text("+ New Product")', { timeout: 15000 });
     await clientPage.click('button:has-text("+ New Product")');
     const prodForm = clientPage.locator('section[aria-label="Product Form"] form');
@@ -318,7 +319,7 @@ async function run() {
     console.info('✓ 4. Product Master & Alternate UOM verified');
 
     // 8. Customers & Suppliers (including Masked Bank Display)
-    await clientPage.click('aside >> button:has-text("Customers")');
+    await navigateWorkspace(clientPage, 'Customers');
     await clientPage.waitForSelector('button:has-text("+ New Customer"):visible', { timeout: 30000 });
     await clientPage.click('button:has-text("+ New Customer"):visible');
     await clientPage.locator('label:has-text("Code *"):visible >> input').fill('CUST-DIST-1');
@@ -327,7 +328,7 @@ async function run() {
     await clientPage.click('button:has-text("Save Customer"):visible');
     await clientPage.waitForSelector('h2:has-text("CUST-DIST-1 — Metro QA Distributors"):visible', { timeout: 30000 });
 
-    await clientPage.click('aside >> button:has-text("Suppliers")');
+    await navigateWorkspace(clientPage, 'Suppliers');
     await clientPage.waitForSelector('button:has-text("+ New Supplier"):visible', { timeout: 30000 });
     await clientPage.click('button:has-text("+ New Supplier"):visible');
     await clientPage.locator('label:has-text("Code *"):visible >> input').fill('SUP-01');
@@ -342,7 +343,7 @@ async function run() {
     console.info('✓ 5. Customers & Suppliers verified');
 
     // 9. Price Lists -> Create Price Book, Add Entry, Resolve Price
-    await clientPage.click('aside >> button:has-text("Price Lists")');
+    await navigateWorkspace(clientPage, 'Price Lists');
     await clientPage.waitForSelector('button:has-text("+ New Price Book"):visible', { timeout: 30000 });
     await clientPage.click('button:has-text("+ New Price Book"):visible');
     await clientPage.locator('label:has-text("Code *"):visible >> input').fill('PB-RET');
@@ -367,7 +368,7 @@ async function run() {
     console.info('✓ 6. Price Books & Deterministic Price Resolver verified');
 
     // 10. Setup -> Object Manager (Sync Standard Objects) + Universal Search + Dark/Classic + Mobile Responsive
-    await clientPage.click('aside >> button:has-text("Administration")');
+    await navigateWorkspace(clientPage, 'Administration');
     await clientPage.waitForSelector('text=Setup Home >> visible=true', { timeout: 30000 });
     await clientPage.click('button:has-text("Object Manager"):visible');
     await clientPage.waitForSelector('button:has-text("Sync Standard Objects"):visible', { timeout: 30000 });

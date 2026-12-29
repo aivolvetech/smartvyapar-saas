@@ -14,6 +14,8 @@ import { ClientPortalV2Preview } from './ClientPortalV2Preview.js';
 import '@sv/ui/styles.css';
 import './client-workspace.css';
 import '../../../packages/ui/src/styles.css';
+import '@sv/ui/enterprise.css';
+import './premium-v3.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,
@@ -347,8 +349,8 @@ function ClientApp() {
   }
 
   return (
-    <div className="shell">
-      {(!previewMode || !ctx) && (
+    <div className="shell client-portal-root">
+      {(!ctx || factor || showMfaPasswordPrompt) && (
         <BrandHeader
           branding={branding}
           subtitle="CLIENT PORTAL"
@@ -610,6 +612,8 @@ function ClientApp() {
             }
             onSetupMfa={() => void run(setupMfa)}
             onSwitchWorkspace={() => setCtx(null)}
+            onSignOut={() => void authClient.signOut()}
+            apiStatus={apiStatus}
             onSignOutAll={
               authClient.revokeAllSessions
                 ? () => void run(() => authClient.revokeAllSessions!())

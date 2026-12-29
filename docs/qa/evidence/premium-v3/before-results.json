@@ -1,0 +1,663 @@
+{
+  "type": "Real React components with intercepted synthetic APIs; not authenticated PostgreSQL acceptance",
+  "baseline": "91e685e891eb72eec3bd91871485c3c2f2207b8c",
+  "phase": "before",
+  "checks": [
+    {
+      "screen": "dashboard",
+      "viewport": 1920,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 1366,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "dashboard",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "products",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "product-form",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "sales-entry",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "purchase-entry",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "inventory",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "inventory",
+      "viewport": 768,
+      "pageOverflow": true
+    },
+    {
+      "overflowElements": [
+        {
+          "tag": "DIV",
+          "class": "rdms-wtab  ",
+          "style": null,
+          "width": 156.625,
+          "right": 878.109375
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-title",
+          "style": null,
+          "width": 96.203125,
+          "right": 828.6875
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-iconbtn",
+          "style": null,
+          "width": 11.390625,
+          "right": 846.078125
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-iconbtn",
+          "style": null,
+          "width": 15.03125,
+          "right": 867.109375
+        },
+        {
+          "tag": "DIV",
+          "class": "rdms-wtab active ",
+          "style": null,
+          "width": 151.3125,
+          "right": 1033.421875
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-title",
+          "style": null,
+          "width": 90.890625,
+          "right": 984
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-iconbtn",
+          "style": null,
+          "width": 11.390625,
+          "right": 1001.390625
+        },
+        {
+          "tag": "BUTTON",
+          "class": "rdms-wtab-iconbtn",
+          "style": null,
+          "width": 15.03125,
+          "right": 1022.421875
+        },
+        {
+          "tag": "DIV",
+          "class": "subtabs",
+          "style": null,
+          "width": 656,
+          "right": 936
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "style": null,
+          "width": 151.640625,
+          "right": 836.03125
+        },
+        {
+          "tag": "SECTION",
+          "class": "panel",
+          "style": null,
+          "width": 656,
+          "right": 936
+        },
+        {
+          "tag": "DIV",
+          "class": "rdms-kpi-grid",
+          "style": "margin-bottom: 14px;",
+          "width": 606,
+          "right": 911
+        },
+        {
+          "tag": "DIV",
+          "class": "rdms-kpi",
+          "style": null,
+          "width": 201.328125,
+          "right": 909.984375
+        },
+        {
+          "tag": "SPAN",
+          "class": "",
+          "style": null,
+          "width": 135.1875,
+          "right": 855.84375
+        },
+        {
+          "tag": "STRONG",
+          "class": "",
+          "style": null,
+          "width": 176.328125,
+          "right": 896.984375
+        },
+        {
+          "tag": "DIV",
+          "class": "",
+          "style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; align-items: start;",
+          "width": 606,
+          "right": 911
+        },
+        {
+          "tag": "LABEL",
+          "class": "",
+          "style": null,
+          "width": 298,
+          "right": 911
+        },
+        {
+          "tag": "INPUT",
+          "class": "",
+          "style": "",
+          "width": 298,
+          "right": 911
+        },
+        {
+          "tag": "DIV",
+          "class": "",
+          "style": "align-self: end;",
+          "width": 298,
+          "right": 911
+        },
+        {
+          "tag": "DIV",
+          "class": "",
+          "style": "display: grid; grid-template-columns: minmax(300px, 1fr) minmax(340px, 1.3fr); gap: 16px;",
+          "width": 656,
+          "right": 936
+        }
+      ]
+    },
+    {
+      "screen": "inventory",
+      "viewport": 390,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 1440,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 768,
+      "pageOverflow": false
+    },
+    {
+      "screen": "accounting",
+      "viewport": 390,
+      "pageOverflow": false
+    }
+  ],
+  "errors": [],
+  "requests": [
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/dashboards",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/objects",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/profiles",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/organizations",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/branches",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/warehouses",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/customization/tabs",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/apps",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/branding",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/categories",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/brands",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/units",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/tax-rates",
+      "search": "?activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/product/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?limit=25&offset=0",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/sales/documents",
+      "search": "?kind=ORDER&warehouseId=warehouse-1&search=&offset=0&limit=20&sort=DATE_DESC",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/standard-objects/sales_order/metadata",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/locations",
+      "search": "?warehouseId=warehouse-1&activeOnly=true",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/batches",
+      "search": "?warehouseId=warehouse-1",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?activeOnly=true&limit=30",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/customers",
+      "search": "?activeOnly=true&limit=100",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/purchase/documents",
+      "search": "?kind=ORDER&warehouseId=warehouse-1&limit=20&offset=0",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/suppliers",
+      "search": "?activeOnly=true&limit=100",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/master-data/products",
+      "search": "?productType=GOODS&activeOnly=true&limit=50",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview"
+          }
+        ]
+      }
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/dashboard",
+      "search": "",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/inventory/balances",
+      "search": "?limit=200",
+      "method": "GET",
+      "body": null
+    },
+    {
+      "pathname": "/v1/tenants/synthetic/workspace/preferences",
+      "search": "",
+      "method": "PATCH",
+      "body": {
+        "openTabsJson": [
+          {
+            "id": "mod:dashboard",
+            "kind": "DASHBOARD",
+            "route": "dashboard",
+            "title": "Executive Dashboard",
+            "pinned": true
+          },
+          {
+            "id": "mod:products",
+            "kind": "MODULE",
+            "route": "products",
+            "title": "Products"
+          },
+          {
+            "id": "mod:sales-orders",
+            "kind": "MODULE",
+            "route": "sales-orders",
+            "title": "Sales Orders"
+          },
+          {
+            "id": "mod:purchase-orders",
+            "kind": "MODULE",
+            "route": "purchase-orders",
+            "title": "Purchase Orders"
+          },
+          {
+            "id": "mod:stock-overview",
+            "kind": "MODULE",
+            "route": "stock-overview",
+            "title": "Stock Overview"
+          },
+          {
+            "id": "mod:accounting-dashboard",
+            "kind": "MODULE",
+            "route": "accounting-dashboard",
+            "title": "accounting-dashboard"
+          }
+        ]
+      }
+    }
+  ],
+  "screenshots": [
+    "docs/qa/evidence/premium-v3/before-dashboard-1920.png",
+    "docs/qa/evidence/premium-v3/before-dashboard-1440.png",
+    "docs/qa/evidence/premium-v3/before-dashboard-1366.png",
+    "docs/qa/evidence/premium-v3/before-dashboard-768.png",
+    "docs/qa/evidence/premium-v3/before-dashboard-390.png",
+    "docs/qa/evidence/premium-v3/before-products-1440.png",
+    "docs/qa/evidence/premium-v3/before-products-768.png",
+    "docs/qa/evidence/premium-v3/before-products-390.png",
+    "docs/qa/evidence/premium-v3/before-product-form-1440.png",
+    "docs/qa/evidence/premium-v3/before-product-form-768.png",
+    "docs/qa/evidence/premium-v3/before-product-form-390.png",
+    "docs/qa/evidence/premium-v3/before-sales-1440.png",
+    "docs/qa/evidence/premium-v3/before-sales-768.png",
+    "docs/qa/evidence/premium-v3/before-sales-390.png",
+    "docs/qa/evidence/premium-v3/before-sales-entry-1440.png",
+    "docs/qa/evidence/premium-v3/before-sales-entry-768.png",
+    "docs/qa/evidence/premium-v3/before-sales-entry-390.png",
+    "docs/qa/evidence/premium-v3/before-purchase-1440.png",
+    "docs/qa/evidence/premium-v3/before-purchase-768.png",
+    "docs/qa/evidence/premium-v3/before-purchase-390.png",
+    "docs/qa/evidence/premium-v3/before-purchase-entry-1440.png",
+    "docs/qa/evidence/premium-v3/before-purchase-entry-768.png",
+    "docs/qa/evidence/premium-v3/before-purchase-entry-390.png",
+    "docs/qa/evidence/premium-v3/before-inventory-1440.png",
+    "docs/qa/evidence/premium-v3/before-inventory-768.png",
+    "docs/qa/evidence/premium-v3/before-inventory-390.png",
+    "docs/qa/evidence/premium-v3/before-accounting-1440.png",
+    "docs/qa/evidence/premium-v3/before-accounting-768.png",
+    "docs/qa/evidence/premium-v3/before-accounting-390.png"
+  ],
+  "status": "passed"
+}
