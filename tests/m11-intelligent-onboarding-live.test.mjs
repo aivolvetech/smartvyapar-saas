@@ -26,7 +26,7 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     );
     await admin.query(
       `UPDATE sv_control.membership
-       SET grants = grants || ARRAY['admin.organization','products.create','customers.create','suppliers.create','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post']::text[]
+       SET grants = grants || ARRAY['admin.organization','products.create','customers.create','suppliers.create','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post','distribution.read']::text[]
        WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
