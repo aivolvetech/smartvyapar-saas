@@ -1,0 +1,2 @@
+customer_code,name,customer_type,contact_person,mobile,email,gstin,pan,credit_limit,credit_period_days,payment_terms,billing_line1,billing_city,billing_state,billing_postal_code,billing_country
+CUST-1001,Shree Ganesh Traders,RETAILER,Ramesh Kumar,9876543210,orders@ganesh.example,,,50000.00,30,Net 30,12 Market Road,Mumbai,Maharashtra,400001,India

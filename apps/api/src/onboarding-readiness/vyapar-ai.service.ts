@@ -281,6 +281,35 @@ export class VyaparAiService {
       throw new ForbiddenException('Prompt rejected by AI safety policy: untrusted instruction override detected.');
     }
 
+    const aiCfgRes = await client.query<{
+      ai_enabled: boolean;
+      provider_mode: string;
+      monthly_request_quota: number;
+      requests_this_month: number;
+      daily_rate_limit: number;
+    }>(
+      `SELECT ai_enabled, provider_mode, monthly_request_quota, requests_this_month, daily_rate_limit
+       FROM sv_control.ai_tenant_config WHERE tenant_id = $1`,
+      [ctx.tenantId]
+    );
+    const aiCfg = aiCfgRes.rows[0];
+    if (aiCfg?.provider_mode === 'DISABLED') {
+      throw new ForbiddenException('Vyapar AI Assistant is disabled for this tenant.');
+    }
+    if (aiCfg && aiCfg.requests_this_month >= aiCfg.monthly_request_quota) {
+      throw new ForbiddenException('Monthly Vyapar AI Assistant request quota reached.');
+    }
+    if (aiCfg) {
+      const dailyRes = await client.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM sv_data.ai_interaction_audit
+         WHERE tenant_id = $1 AND created_at >= now() - interval '1 day' AND outcome = 'SUCCESS'`,
+        [ctx.tenantId]
+      );
+      if ((dailyRes.rows[0]?.cnt ?? 0) >= aiCfg.daily_rate_limit) {
+        throw new ForbiddenException('Daily Vyapar AI Assistant rate limit reached.');
+      }
+    }
+
     const [wizard, readiness] = await Promise.all([
       this.getWizardState(client, ctx, input.organizationId),
       this.readiness.evaluateReadiness(client, ctx, input.organizationId ?? null)
@@ -306,6 +335,19 @@ export class VyaparAiService {
        VALUES ($1, $2, $3, $4, 'DETERMINISTIC', $5, $6, 'SUCCESS')`,
       [ctx.tenantId, ctx.userId, routeContext, language, redacted.slice(0, 400), reply.intentKey]
     );
+    await client.query(
+      `INSERT INTO sv_control.ai_usage_log (tenant_id, feature_code, provider_mode, tokens_in, tokens_out, estimated_cost_usd)
+       VALUES ($1, 'vyapar_ai_assistant', 'DETERMINISTIC', 0, 0, 0)`,
+      [ctx.tenantId]
+    );
+    if (aiCfg) {
+      await client.query(
+        `UPDATE sv_control.ai_tenant_config
+         SET requests_this_month = requests_this_month + 1
+         WHERE tenant_id = $1`,
+        [ctx.tenantId]
+      );
+    }
 
     return {
       assistantName: 'Vyapar AI Assistant',

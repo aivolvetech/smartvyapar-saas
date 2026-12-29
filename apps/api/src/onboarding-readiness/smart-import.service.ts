@@ -736,11 +736,15 @@ export class SmartImportService {
               [ctx.tenantId, input.defaultOrganizationId]
             );
             if (!bookRow.rows[0]) throw new BadRequestException('Initialize accounting book before importing opening balances');
+            const entryDate = v.effective_date || input.effectiveDate || new Date().toISOString().slice(0, 10);
             const periodRow = await client.query<{ id: string }>(
-              `SELECT id FROM sv_data.accounting_period WHERE tenant_id = $1 AND book_id = $2 AND status = 'OPEN' ORDER BY starts_on ASC LIMIT 1`,
-              [ctx.tenantId, bookRow.rows[0].id]
+              `SELECT id FROM sv_data.accounting_period
+               WHERE tenant_id = $1 AND book_id = $2 AND status = 'OPEN'
+                 AND starts_on <= $3::date AND ends_on >= $3::date
+               ORDER BY starts_on ASC LIMIT 1`,
+              [ctx.tenantId, bookRow.rows[0].id, entryDate]
             );
-            if (!periodRow.rows[0]) throw new BadRequestException('No OPEN accounting period found');
+            if (!periodRow.rows[0]) throw new BadRequestException(`No OPEN accounting period covers ${entryDate}`);
             const accts = await client.query<{ id: string; code: string }>(
               `SELECT id, code FROM sv_data.account WHERE tenant_id = $1 AND book_id = $2 AND code IN ('1100','2000','3000','1000')`,
               [ctx.tenantId, bookRow.rows[0].id]
@@ -757,7 +761,7 @@ export class SmartImportService {
               organizationId: input.defaultOrganizationId,
               branchId: input.defaultBranchId ?? null,
               periodId: periodRow.rows[0].id,
-              entryDate: v.effective_date || input.effectiveDate || new Date().toISOString().slice(0, 10),
+              entryDate,
               narration: v.narration || `Opening balance ${partyCode}`,
               sourceType: 'OPENING_BALANCE_IMPORT',
               lines: isCust
@@ -773,39 +777,136 @@ export class SmartImportService {
             await this.accounting.postJournal(client, ctx, journal.id);
             createdIds.push(journal.id);
             createdCount++;
-          } else {
-            // Remaining auxiliary entities (CUSTOMER_ADDRESS, SUPPLIER_PRODUCT, PRICE_BOOK, DISTRIBUTION_MASTER, OPENING_STOCK)
-            if (input.entity === 'OPENING_STOCK') {
-              if (!input.warehouseId) throw new BadRequestException('warehouseId is required for OPENING_STOCK');
-              const pCode = (v.product_code || '').trim();
-              const prod = await client.query<{ id: string; base_uom_id: string }>(
-                `SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`,
-                [ctx.tenantId, pCode.toLowerCase()]
-              );
-              if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${pCode}`);
-              const tx = await this.inventoryTx.createTransaction(client, ctx.tenantId, ctx, {
-                transactionType: 'OPENING_STOCK',
-                organizationId: input.defaultOrganizationId ?? ctx.allowedOrganizations[0]!,
-                branchId: input.defaultBranchId ?? ctx.allowedBranches[0]!,
-                warehouseId: input.warehouseId,
-                effectiveDate: input.effectiveDate || new Date().toISOString().slice(0, 10),
-                reason: 'Smart Import Opening Stock',
-                postImmediately: true,
-                idempotencyKey: `${input.idempotencyKey || 'val'}_${row.rowNumber}`,
-                lines: [
-                  {
-                    productId: prod.rows[0].id,
-                    inputUomId: prod.rows[0].base_uom_id,
-                    inputQuantity: formatExactDecimal(parseExactDecimalStrict(v.quantity || '', 6), 6),
-                    unitCost: formatExactDecimal(parseExactDecimalStrict(v.unit_cost || '', 4), 4)
-                  }
-                ]
-              });
-              createdIds.push(tx.id);
-              createdCount++;
+          } else if (input.entity === 'CUSTOMER_ADDRESS') {
+            const custCode = (v.customer_code || '').trim();
+            const line1 = (v.line1 || '').trim();
+            if (!custCode || !line1) throw new BadRequestException('customer_code and line1 are required');
+            const cust = await client.query<{ id: string }>(
+              `SELECT id FROM sv_data.customer WHERE tenant_id = $1 AND normalized_code = $2`,
+              [ctx.tenantId, custCode.toLowerCase()]
+            );
+            if (!cust.rows[0]) throw new BadRequestException(`Unknown customer_code: ${custCode}`);
+            const addrType = ((v.address_type || 'SHIPPING').trim().toUpperCase() === 'BILLING' ? 'BILLING' : 'SHIPPING');
+            const ins = await client.query<{ id: string }>(
+              `INSERT INTO sv_data.customer_address (tenant_id, customer_id, address_type, label, line1, city, state, postal_code, country, is_default, active)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'IN',$9,true) RETURNING id`,
+              [ctx.tenantId, cust.rows[0].id, addrType, v.label || 'Primary', line1, v.city || '', v.state || '', v.postal_code || '', parseCsvBoolean(v.is_default, false)]
+            );
+            createdIds.push(ins.rows[0]!.id);
+            createdCount++;
+          } else if (input.entity === 'SUPPLIER_PRODUCT') {
+            const supCode = (v.supplier_code || '').trim();
+            const prodCode = (v.product_code || '').trim();
+            if (!supCode || !prodCode) throw new BadRequestException('supplier_code and product_code are required');
+            const sup = await client.query<{ id: string }>(`SELECT id FROM sv_data.supplier WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, supCode.toLowerCase()]);
+            if (!sup.rows[0]) throw new BadRequestException(`Unknown supplier_code: ${supCode}`);
+            const prod = await client.query<{ id: string }>(`SELECT id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
+            if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${prodCode}`);
+            const price = v.last_purchase_price ? formatExactDecimal(parseExactDecimalStrict(v.last_purchase_price, 4), 4) : '0.0000';
+            const exists = await client.query<{ id: string }>(
+              `SELECT id FROM sv_data.supplier_product WHERE tenant_id = $1 AND supplier_id = $2 AND product_id = $3`,
+              [ctx.tenantId, sup.rows[0].id, prod.rows[0].id]
+            );
+            if (exists.rows[0]) {
+              if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
+              else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                await client.query(`UPDATE sv_data.supplier_product SET supplier_sku = $4, last_quoted_price = $5::numeric WHERE tenant_id = $1 AND supplier_id = $2 AND product_id = $3`, [ctx.tenantId, sup.rows[0].id, prod.rows[0].id, v.supplier_sku || null, price]);
+                updatedCount++;
+              } else throw new BadRequestException(`Duplicate supplier_product: ${supCode}/${prodCode} already exists`);
             } else {
+              const ins = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.supplier_product (tenant_id, supplier_id, product_id, supplier_sku, last_quoted_price, lead_time_days, active)
+                 VALUES ($1,$2,$3,$4,$5::numeric,$6,true) RETURNING id`,
+                [ctx.tenantId, sup.rows[0].id, prod.rows[0].id, v.supplier_sku || null, price, Number(v.lead_time_days || '0')]
+              );
+              createdIds.push(ins.rows[0]!.id);
               createdCount++;
             }
+          } else if (input.entity === 'PRICE_BOOK') {
+            const pbCode = (v.price_book_code || '').trim().toUpperCase();
+            const pbName = (v.price_book_name || pbCode).trim();
+            const prodCode = (v.product_code || '').trim();
+            if (!pbCode || !prodCode) throw new BadRequestException('price_book_code and product_code are required');
+            const prod = await client.query<{ id: string; base_uom_id: string }>(`SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, prodCode.toLowerCase()]);
+            if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${prodCode}`);
+            const unitPrice = formatExactDecimal(parseExactDecimalStrict(v.unit_price || '', 4), 4);
+            let pb = await client.query<{ id: string }>(`SELECT id FROM sv_data.price_book WHERE tenant_id = $1 AND normalized_code = $2`, [ctx.tenantId, pbCode.toLowerCase()]);
+            if (!pb.rows[0]) {
+              pb = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.price_book (tenant_id, code, normalized_code, name, currency, organization_id, branch_id, owner_user_id, active, created_by, updated_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$8,$8) RETURNING id`,
+                [ctx.tenantId, pbCode, pbCode.toLowerCase(), pbName, (v.currency || 'INR').toUpperCase(), input.defaultOrganizationId ?? null, input.defaultBranchId ?? null, ctx.userId]
+              );
+            }
+            const entry = await client.query<{ id: string }>(
+              `INSERT INTO sv_data.price_book_entry (tenant_id, price_book_id, product_id, uom_id, selling_price, effective_from, active, created_by, updated_by)
+               VALUES ($1,$2,$3,$4,$5::numeric,current_date,true,$6,$6) RETURNING id`,
+              [ctx.tenantId, pb.rows[0]!.id, prod.rows[0].id, prod.rows[0].base_uom_id, unitPrice, ctx.userId]
+            );
+            createdIds.push(entry.rows[0]!.id);
+            createdCount++;
+          } else if (input.entity === 'DISTRIBUTION_MASTER') {
+            if (!input.defaultOrganizationId || !input.defaultBranchId) {
+              throw new BadRequestException('defaultOrganizationId and defaultBranchId are required for DISTRIBUTION_MASTER');
+            }
+            const terCode = (v.territory_code || '').trim().toUpperCase();
+            const terName = (v.territory_name || terCode).trim();
+            const routeCode = (v.route_code || '').trim().toUpperCase();
+            const routeName = (v.route_name || routeCode).trim();
+            if (!terCode || !routeCode) throw new BadRequestException('territory_code and route_code are required');
+            let ter = await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_territory WHERE tenant_id = $1 AND organization_id = $2 AND code = $3`, [ctx.tenantId, input.defaultOrganizationId, terCode]);
+            if (!ter.rows[0]) {
+              ter = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.distribution_territory (tenant_id, organization_id, branch_id, code, name, owner_user_id, created_by, updated_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$6,$6) RETURNING id`,
+                [ctx.tenantId, input.defaultOrganizationId, input.defaultBranchId, terCode, terName, ctx.userId]
+              );
+            }
+            const routeExists = await client.query<{ id: string }>(`SELECT id FROM sv_data.distribution_route WHERE tenant_id = $1 AND territory_id = $2 AND code = $3`, [ctx.tenantId, ter.rows[0]!.id, routeCode]);
+            if (routeExists.rows[0]) {
+              if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
+              else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                await client.query(`UPDATE sv_data.distribution_route SET name = $3, updated_by = $4 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, routeExists.rows[0].id, routeName, ctx.userId]);
+                updatedCount++;
+              } else throw new BadRequestException(`Duplicate route_code: ${routeCode} already exists in territory ${terCode}`);
+            } else {
+              const ins = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.distribution_route (tenant_id, territory_id, code, name, created_by, updated_by)
+                 VALUES ($1,$2,$3,$4,$5,$5) RETURNING id`,
+                [ctx.tenantId, ter.rows[0]!.id, routeCode, routeName, ctx.userId]
+              );
+              createdIds.push(ins.rows[0]!.id);
+              createdCount++;
+            }
+          } else {
+            // OPENING_STOCK
+            if (!input.warehouseId) throw new BadRequestException('warehouseId is required for OPENING_STOCK');
+            const pCode = (v.product_code || '').trim();
+            const prod = await client.query<{ id: string; base_uom_id: string }>(
+              `SELECT id, base_uom_id FROM sv_data.product WHERE tenant_id = $1 AND normalized_code = $2`,
+              [ctx.tenantId, pCode.toLowerCase()]
+            );
+            if (!prod.rows[0]) throw new BadRequestException(`Unknown active product_code: ${pCode}`);
+            const tx = await this.inventoryTx.createTransaction(client, ctx.tenantId, ctx, {
+              transactionType: 'OPENING_STOCK',
+              organizationId: input.defaultOrganizationId ?? ctx.allowedOrganizations[0]!,
+              branchId: input.defaultBranchId ?? ctx.allowedBranches[0]!,
+              warehouseId: input.warehouseId,
+              effectiveDate: input.effectiveDate || new Date().toISOString().slice(0, 10),
+              reason: 'Smart Import Opening Stock',
+              postImmediately: true,
+              idempotencyKey: `${input.idempotencyKey || 'val'}_${row.rowNumber}`,
+              lines: [
+                {
+                  productId: prod.rows[0].id,
+                  inputUomId: prod.rows[0].base_uom_id,
+                  inputQuantity: formatExactDecimal(parseExactDecimalStrict(v.quantity || '', 6), 6),
+                  unitCost: formatExactDecimal(parseExactDecimalStrict(v.unit_cost || '', 4), 4)
+                }
+              ]
+            });
+            createdIds.push(tx.id);
+            createdCount++;
           }
           await client.query(`RELEASE SAVEPOINT ${sp}`);
         } catch (err) {

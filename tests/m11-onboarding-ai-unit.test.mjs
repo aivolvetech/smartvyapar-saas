@@ -81,3 +81,28 @@ test('M11 unit: migration 052 enforces FORCE RLS and append-only AI usage logs',
   }
   assert.match(sql, /REVOKE UPDATE, DELETE, TRUNCATE ON sv_control\.ai_usage_log/);
 });
+
+test('M11 unit: XLSX parser rejects path traversal, XXE, and malformed ZIP archives', () => {
+  const zlib = globalThis.process.getBuiltinModule('node:zlib');
+  const buildSingleEntryZip = (entryName, content) => {
+    const data = Buffer.from(content, 'utf8');
+    const compressed = zlib.deflateRawSync(data);
+    const nameBuf = Buffer.from(entryName, 'utf8');
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+    return Buffer.concat([local, compressed]);
+  };
+
+  assert.throws(() => parseXlsxBase64(Buffer.from('not-a-zip').toString('base64')), /Invalid XLSX file/);
+  const traversalZip = buildSingleEntryZip('../evil.xml', '<evil/>');
+  assert.throws(() => parseXlsxBase64(traversalZip.toString('base64')), /Unsafe ZIP entry path/);
+
+  const xxeZip = buildSingleEntryZip('xl/workbook.xml', '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><workbook/>');
+  assert.throws(() => parseXlsxBase64(xxeZip.toString('base64')), /Unsafe XML construct/);
+});

@@ -25,8 +25,24 @@ ALTER TABLE sv_data.onboarding_wizard_state FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS onboarding_wizard_tenant_isolation ON sv_data.onboarding_wizard_state;
 CREATE POLICY onboarding_wizard_tenant_isolation ON sv_data.onboarding_wizard_state
   FOR ALL TO sv_tenant_api
-  USING (tenant_id = sv_control.request_tenant())
-  WITH CHECK (tenant_id = sv_control.request_tenant());
+  USING (
+    tenant_id = sv_control.request_tenant()
+    AND EXISTS (
+      SELECT 1 FROM sv_control.membership m
+      WHERE m.tenant_id = onboarding_wizard_state.tenant_id
+        AND m.user_id = sv_control.request_user()
+        AND m.active
+    )
+  )
+  WITH CHECK (
+    tenant_id = sv_control.request_tenant()
+    AND EXISTS (
+      SELECT 1 FROM sv_control.membership m
+      WHERE m.tenant_id = onboarding_wizard_state.tenant_id
+        AND m.user_id = sv_control.request_user()
+        AND m.active
+    )
+  );
 DROP POLICY IF EXISTS onboarding_wizard_definer_all ON sv_data.onboarding_wizard_state;
 CREATE POLICY onboarding_wizard_definer_all ON sv_data.onboarding_wizard_state
   FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
@@ -172,6 +188,11 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_log_tenant_time
 REVOKE UPDATE, DELETE, TRUNCATE ON sv_control.ai_usage_log FROM PUBLIC, sv_tenant_api, sv_platform_api, sv_auth_api, sv_worker_api;
 GRANT SELECT, INSERT ON sv_control.ai_usage_log TO sv_platform_api;
 GRANT INSERT ON sv_control.ai_usage_log TO sv_tenant_api;
+
+DROP TRIGGER IF EXISTS trg_ai_usage_log_immutable ON sv_control.ai_usage_log;
+CREATE TRIGGER trg_ai_usage_log_immutable
+  BEFORE UPDATE OR DELETE ON sv_control.ai_usage_log
+  FOR EACH ROW EXECUTE FUNCTION sv_control.prevent_history_mutation();
 
 -- 6. Feature Catalog, License Modules & Permissions
 INSERT INTO sv_control.feature_catalog (code, label, category, implementation_available, depends_on)

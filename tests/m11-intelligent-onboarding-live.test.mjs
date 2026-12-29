@@ -155,6 +155,142 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       language: 'en'
     });
     assert.equal(inj.status, 403);
+
+    // 7. Customer, Supplier, Customer Address, Supplier-Product, Price Book, Distribution Master & Duplicate Policies
+    const today = new Date().toISOString().slice(0, 10);
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name,customer_type,mobile\nM11-C1,Shree Balaji Kirana,RETAILER,9876543210',
+      duplicatePolicy: 'CREATE_ONLY',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-cust-${f.tenant}`
+    });
+    const custSkip = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name,customer_type,mobile\nM11-C1,Shree Balaji Kirana,RETAILER,9876543210',
+      duplicatePolicy: 'SKIP_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-cust-skip-${f.tenant}`
+    });
+    assert.equal(custSkip.skippedCount, 1);
+
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'SUPPLIER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'supplier_code,name,phone\nM11-S1,Apex FMCG Mills,9811122233',
+      duplicatePolicy: 'CREATE_ONLY',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-supp-${f.tenant}`
+    });
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER_ADDRESS',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Mumbai,Maharashtra,400001',
+      idempotencyKey: `m11-addr-${f.tenant}`
+    });
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'SUPPLIER_PRODUCT',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'supplier_code,product_code,supplier_sku,last_purchase_price,lead_time_days\nM11-S1,M11-001,APX-001,15.00,2',
+      idempotencyKey: `m11-sp-${f.tenant}`
+    });
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRICE_BOOK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'price_book_code,price_book_name,currency,product_code,unit_price\nWHOLESALE_M11,Wholesale M11,INR,M11-001,18.50',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-pb-${f.tenant}`
+    });
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'DISTRIBUTION_MASTER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'territory_code,territory_name,route_code,route_name\nTER-W1,West Zone,RT-W1,Mumbai Beat 1',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-dist-${f.tenant}`
+    });
+
+    // 8. Opening Stock + Opening Customer/Supplier Balances + Ledger & Closed-Period Reconciliation
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_STOCK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'product_code,quantity,unit_cost\nM11-001,10,15.00',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      warehouseId: f.warehouse,
+      effectiveDate: today,
+      idempotencyKey: `m11-os-${f.tenant}`
+    });
+    const stockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1`, [f.tenant])).rows[0];
+    assert.equal(stockRow.q, '10.000000');
+    assert.equal(stockRow.v, '150.0000');
+
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_CUSTOMER_BALANCE',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: `customer_code,balance_amount,effective_date,narration\nM11-C1,1200.00,${today},Opening AR`,
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-ar-${f.tenant}`
+    });
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_SUPPLIER_BALANCE',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: `supplier_code,balance_amount,effective_date,narration\nM11-S1,800.00,${today},Opening AP`,
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-ap-${f.tenant}`
+    });
+
+    // Closed / out-of-range period must be rejected
+    const closedPeriod = await call(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_CUSTOMER_BALANCE',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,balance_amount,effective_date,narration\nM11-C1,100.00,2019-01-01,Old Period',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-ar-closed-${f.tenant}`
+    });
+    assert.equal(closedPeriod.status, 400);
+
+    // Journal debits === credits
+    const totals = (await admin.query(`SELECT sum(l.debit)::text d, sum(l.credit)::text c FROM sv_data.journal_entry_line l JOIN sv_data.journal_entry j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id WHERE l.tenant_id=$1 AND j.status='POSTED'`, [f.tenant])).rows[0];
+    assert.equal(totals.d, totals.c);
+
+    // Cross-tenant import must be rejected (403)
+    const crossTenant = await call(f.outsider, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER',
+      mode: 'VALIDATE',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,name\nX1,Cross Tenant'
+    });
+    assert.equal(crossTenant.status, 403);
+
+    // AI usage log append-only check & disabled quota check
+    await admin.query(`INSERT INTO sv_control.ai_tenant_config (tenant_id, ai_enabled, provider_mode) VALUES ($1, false, 'DISABLED') ON CONFLICT (tenant_id) DO UPDATE SET provider_mode = 'DISABLED'`, [f.tenant]);
+    const disabledAi = await call(f.owner, '/m11/vyapar-ai/ask', { question: 'How do I start?' });
+    assert.equal(disabledAi.status, 403);
+    await assert.rejects(
+      () => admin.query(`DELETE FROM sv_control.ai_usage_log WHERE tenant_id = $1`, [f.tenant]),
+      /immutable|cannot/i
+    );
   } finally {
     await stopApi(api);
     await admin.end();

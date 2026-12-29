@@ -5,6 +5,14 @@ export const MAX_XLSX_BYTES = 4 * 1024 * 1024;
 export const MAX_UNCOMPRESSED_XLSX_BYTES = 16 * 1024 * 1024;
 export const MAX_XLSX_ENTRIES = 64;
 export const MAX_XLSX_ROWS = 2000;
+export const MAX_SHARED_STRINGS = 100_000;
+export const MAX_CELLS_PER_SHEET = 100_000;
+
+function assertSafeXml(xml: string, label: string): void {
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
+    throw new BadRequestException(`Unsafe XML construct rejected in ${label}`);
+  }
+}
 
 export interface ParsedSpreadsheetResult {
   sheetNames: string[];
@@ -83,6 +91,9 @@ function readZipEntries(buffer: Buffer): Map<string, Buffer> {
     }
 
     const name = buffer.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+    if (!name || name.includes('..') || name.startsWith('/') || name.includes('\\') || name.includes('\0')) {
+      throw new BadRequestException('Unsafe ZIP entry path rejected');
+    }
     const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
     let data: Buffer;
     if (method === 0) {
@@ -128,10 +139,14 @@ function indexToColLetters(idx: number): string {
 
 function parseSharedStrings(xml: string | undefined): string[] {
   if (!xml) return [];
+  assertSafeXml(xml, 'sharedStrings.xml');
   const items: string[] = [];
   const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
   let m: RegExpExecArray | null;
   while ((m = siRegex.exec(xml)) !== null) {
+    if (items.length >= MAX_SHARED_STRINGS) {
+      throw new BadRequestException(`XLSX exceeds maximum of ${MAX_SHARED_STRINGS} shared strings`);
+    }
     const parts: string[] = [];
     const tRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
     let tm: RegExpExecArray | null;
@@ -155,7 +170,9 @@ export function parseXlsxBase64(base64Content: string, requestedSheetName?: stri
   if (!workbookXml) {
     throw new BadRequestException('Invalid XLSX file: missing xl/workbook.xml');
   }
+  assertSafeXml(workbookXml, 'workbook.xml');
   const relsXml = entries.get('xl/_rels/workbook.xml.rels')?.toString('utf8') ?? '';
+  if (relsXml) assertSafeXml(relsXml, 'workbook.xml.rels');
   const relMap = new Map<string, string>();
   const relRegex = /<Relationship\b[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g;
   let rm: RegExpExecArray | null;
@@ -186,9 +203,11 @@ export function parseXlsxBase64(base64Content: string, requestedSheetName?: stri
   if (!sheetXml) {
     throw new BadRequestException(`Worksheet XML missing for ${selected.name}`);
   }
+  assertSafeXml(sheetXml, selected.name);
 
   const sharedStrings = parseSharedStrings(entries.get('xl/sharedStrings.xml')?.toString('utf8'));
   const matrix: string[][] = [];
+  let cellCount = 0;
   const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
   let rowMatch: RegExpExecArray | null;
 
@@ -197,6 +216,10 @@ export function parseXlsxBase64(base64Content: string, requestedSheetName?: stri
     const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
     let cm: RegExpExecArray | null;
     while ((cm = cellRegex.exec(rowMatch[1]!)) !== null) {
+      cellCount++;
+      if (cellCount > MAX_CELLS_PER_SHEET) {
+        throw new BadRequestException(`Worksheet exceeds maximum of ${MAX_CELLS_PER_SHEET} cells`);
+      }
       const attrs = cm[1]!;
       const body = cm[2]!;
       const refMatch = attrs.match(/\br="([A-Z]+)\d+"/);

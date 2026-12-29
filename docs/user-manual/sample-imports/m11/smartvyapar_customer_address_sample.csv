@@ -1,0 +1,2 @@
+customer_code,label,line1,city,state,postal_code,country,is_default
+CUST-1001,Shop 2,45 Station Road,Pune,Maharashtra,411001,India,false
