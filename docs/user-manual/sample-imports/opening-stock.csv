@@ -1,0 +1,6 @@
+product_code,uom_code,quantity,unit_cost,batch_number,expiry_date,remarks
+PRD-1001,PCS,100,380.00,BATCH-RICE-01,2027-06-30,Initial opening stock
+PRD-1002,PCS,150,135.00,BATCH-OIL-01,2027-08-31,Initial opening stock
+PRD-1003,PCS,80,190.00,BATCH-TEA-01,2027-05-31,Initial opening stock
+PRD-1004,PCS,120,75.00,,,Initial opening stock
+PRD-1005,PCS,200,100.00,,,Initial opening stock

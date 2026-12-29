@@ -1,0 +1,9 @@
+# Smart Vyapar RDMS — QA Defect Register
+
+| ID | Severity | Module | Finding / Gap | Status | Mitigation / Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| QA-GAP-01 | Medium (Product Scope) | M10.9 Onboarding Imports | User documentation requests sometimes mention Excel import, whereas only CSV (`VALIDATE` / `COMMIT`) is implemented. | Documented (Known Phase 1 Scope) | User Manual explicitly instructs CSV format and provides 4 ready-to-use `.csv` templates in `docs/user-manual/sample-imports/`. |
+| QA-GAP-02 | Medium (Product Scope) | M10.4 / M10.5 GST | Tax calculation (`CGST`/`SGST`/`IGST`) and HSN codes work, but statutory e-invoicing (IRN), e-way bill generation, and GSTN return filing are not implemented. | Documented (Planned Post-Phase 1) | Explicitly labeled as "Not Implemented in Phase 1" in Release Readiness and User Manual. |
+| QA-GAP-03 | Low (Environment) | Local Windows QA | Local Windows developer workstation lacks local PostgreSQL 18 (`psql`/`initdb`) and Playwright downloaded binary; live DB & Chromium tests execute in GitHub Actions Linux CI or via local Chrome executable path. | Mitigated | CI runs full `test:live`, `accounting-browser`, and `distribution-browser` on Ubuntu PostgreSQL 18. |
+| QA-GAP-04 | Low (Integration) | Notifications | External SMTP/SMS/WhatsApp providers require tenant/environment configuration; SMS/WhatsApp dispatch is not implemented. | Documented | Invitation email uses configured SMTP/provider; unconfigured environments log safe non-secret delivery status. |
+| QA-RESOLVED-01 | High (Resolved in #23) | M10.9 Setup Readiness | Readiness evaluation previously blocked or confused non-MFA flows before TOTP enrollment; PR #23 (`4780413`) resolved readiness access while preserving `aal2` on `CORE_ADMIN` mutations. | Verified Fixed (`c7af701`) | Covered in `qa-full-e2e-demo-business.test.mjs` (`aal1` read 200 vs `aal1` bootstrap 403). |
