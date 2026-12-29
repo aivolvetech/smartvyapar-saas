@@ -229,11 +229,11 @@ export class SmartImportService {
       const name = u.name.trim();
       if (!code || !name) continue;
       const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, decimal_allowed, decimal_places, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, false, 0, true, $5, $5)
+        `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, normalized_name, decimal_allowed, decimal_places, active, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, false, 0, true, $6, $6)
          ON CONFLICT (tenant_id, normalized_code) DO NOTHING
          RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, ctx.userId]
+        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
       );
       if (res.rows[0]) created.units.push(res.rows[0].id);
     }
@@ -243,11 +243,11 @@ export class SmartImportService {
       const name = c.name.trim();
       if (!code || !name) continue;
       const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.product_category (tenant_id, code, normalized_code, name, owner_user_id, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, true, $5, $5)
+        `INSERT INTO sv_data.product_category (tenant_id, code, normalized_code, name, normalized_name, owner_user_id, active, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, true, $6, $6)
          ON CONFLICT (tenant_id, normalized_code) DO NOTHING
          RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, ctx.userId]
+        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
       );
       if (res.rows[0]) created.categories.push(res.rows[0].id);
     }
@@ -257,11 +257,11 @@ export class SmartImportService {
       const name = b.name.trim();
       if (!code || !name) continue;
       const res = await client.query<{ id: string }>(
-        `INSERT INTO sv_data.brand (tenant_id, code, normalized_code, name, owner_user_id, active, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, true, $5, $5)
+        `INSERT INTO sv_data.brand (tenant_id, code, normalized_code, name, normalized_name, owner_user_id, active, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, true, $6, $6)
          ON CONFLICT (tenant_id, normalized_code) DO NOTHING
          RETURNING id`,
-        [ctx.tenantId, code, code.toLowerCase(), name, ctx.userId]
+        [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), ctx.userId]
       );
       if (res.rows[0]) created.brands.push(res.rows[0].id);
     }
@@ -479,9 +479,9 @@ export class SmartImportService {
               }
             } else {
               const ins = await client.query<{ id: string }>(
-                `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, decimal_allowed, decimal_places, active, created_by, updated_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, true, $7, $7) RETURNING id`,
-                [ctx.tenantId, code, code.toLowerCase(), name, parseCsvBoolean(v.decimal_allowed, false), Number(v.decimal_places || '0'), ctx.userId]
+                `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, normalized_name, decimal_allowed, decimal_places, active, created_by, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $8) RETURNING id`,
+                [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), parseCsvBoolean(v.decimal_allowed, false), Number(v.decimal_places || '0'), ctx.userId]
               );
               createdIds.push(ins.rows[0]!.id);
               createdCount++;
@@ -502,9 +502,9 @@ export class SmartImportService {
               } else throw new BadRequestException(`Duplicate category code: ${code} already exists`);
             } else {
               const ins = await client.query<{ id: string }>(
-                `INSERT INTO sv_data.product_category (tenant_id, code, normalized_code, name, description, owner_user_id, active, created_by, updated_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, true, $6, $6) RETURNING id`,
-                [ctx.tenantId, code, code.toLowerCase(), name, v.description || '', ctx.userId]
+                `INSERT INTO sv_data.product_category (tenant_id, code, normalized_code, name, normalized_name, description, owner_user_id, active, created_by, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, true, $7, $7) RETURNING id`,
+                [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), v.description || '', ctx.userId]
               );
               createdIds.push(ins.rows[0]!.id);
               createdCount++;
@@ -525,9 +525,9 @@ export class SmartImportService {
               } else throw new BadRequestException(`Duplicate brand code: ${code} already exists`);
             } else {
               const ins = await client.query<{ id: string }>(
-                `INSERT INTO sv_data.brand (tenant_id, code, normalized_code, name, manufacturer, description, owner_user_id, active, created_by, updated_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, true, $7, $7) RETURNING id`,
-                [ctx.tenantId, code, code.toLowerCase(), name, v.manufacturer || '', v.description || '', ctx.userId]
+                `INSERT INTO sv_data.brand (tenant_id, code, normalized_code, name, normalized_name, manufacturer, description, owner_user_id, active, created_by, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $8, $8) RETURNING id`,
+                [ctx.tenantId, code, code.toLowerCase(), name, name.toLowerCase(), v.manufacturer || '', v.description || '', ctx.userId]
               );
               createdIds.push(ins.rows[0]!.id);
               createdCount++;
