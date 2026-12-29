@@ -56,6 +56,8 @@ Draft [PR #27](https://github.com/aivolvetech/smartvyapar-saas/pull/27) was subs
 
 Checkpoint `7fe929b` / repository run `52495257100`: Accounting Chromium, Client Portal and Container jobs passed; Distribution Chromium failed selecting an option that became unavailable/hidden. No production regression cause is established. The subsequent local fixture test also verifies raw XLSX display headers against normalized server sample keys, preserving the displayed `00123` value. Final CI remains a separate gate.
 
+Checkpoint `0a572e8` component run `52496485217` correctly failed on a cancelled wizard PATCH (writes are never exempted). The test had relied on `waitForLoadState`, which can already be satisfied before an event-triggered request begins. It now registers explicit PATCH and subsequent scoped GET response waits before each wizard edit, then waits for the wizard's busy state to clear before testing reload/resume.
+
 ## Remaining release gates
 
 Not production-merge-ready. Complete [backend handoff](M11-BACKEND-HANDOFF.md), authenticated API/browser acceptance, real permission/MFA/scope denials, all enabled entity persistence, and CI. Review visual contrast, screen-reader behavior and per-control tour design in the authenticated application; component screenshots do not certify WCAG or ASVS compliance.

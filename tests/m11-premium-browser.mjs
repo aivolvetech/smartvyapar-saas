@@ -365,10 +365,29 @@ try {
   report.checks.push(
     'Job detail retrieval, permission-denied history state and incomplete-persistence unavailable state'
   );
-  await page.getByLabel('Business type').selectOption('WHOLESALER');
-  await page.waitForFunction(() => document.querySelector('select')?.value === 'WHOLESALER');
-  await page.getByLabel('Setup steps').selectOption('categories');
-  await page.getByRole('button', { name: 'Skip optional step' }).click();
+  async function saveWizard(interact) {
+    const isWizard = (response) => new URL(response.url()).pathname.endsWith('/m11/wizard');
+    // waitForLoadState can resolve immediately while an event-triggered request
+    // has not started yet. Observe both responses before initiating each edit.
+    const saved = page.waitForResponse(
+      (response) => isWizard(response) && response.request().method() === 'PATCH' && response.ok()
+    );
+    const refreshed = page.waitForResponse(
+      (response) => isWizard(response) && response.request().method() === 'GET' && response.ok()
+    );
+    await interact();
+    await (await saved).finished();
+    await (await refreshed).finished();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[aria-label="Getting started wizard"]')
+          ?.getAttribute('aria-busy') === 'false'
+    );
+  }
+  await saveWizard(() => page.getByLabel('Business type').selectOption('WHOLESALER'));
+  await saveWizard(() => page.getByLabel('Setup steps').selectOption('categories'));
+  await saveWizard(() => page.getByRole('button', { name: 'Skip optional step' }).click());
   await page.waitForLoadState('networkidle');
   navigating = true;
   try {
