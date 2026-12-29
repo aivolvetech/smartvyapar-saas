@@ -25,8 +25,11 @@ ALTER TABLE sv_data.onboarding_wizard_state FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS onboarding_wizard_tenant_isolation ON sv_data.onboarding_wizard_state;
 CREATE POLICY onboarding_wizard_tenant_isolation ON sv_data.onboarding_wizard_state
   FOR ALL TO sv_tenant_api
-  USING (tenant_id = sv_control.current_tenant_id())
-  WITH CHECK (tenant_id = sv_control.current_tenant_id());
+  USING (tenant_id = sv_control.request_tenant())
+  WITH CHECK (tenant_id = sv_control.request_tenant());
+DROP POLICY IF EXISTS onboarding_wizard_definer_all ON sv_data.onboarding_wizard_state;
+CREATE POLICY onboarding_wizard_definer_all ON sv_data.onboarding_wizard_state
+  FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON sv_data.onboarding_wizard_state TO sv_tenant_api;
 
@@ -66,8 +69,11 @@ ALTER TABLE sv_data.import_job FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS import_job_tenant_isolation ON sv_data.import_job;
 CREATE POLICY import_job_tenant_isolation ON sv_data.import_job
   FOR ALL TO sv_tenant_api
-  USING (tenant_id = sv_control.current_tenant_id())
-  WITH CHECK (tenant_id = sv_control.current_tenant_id());
+  USING (tenant_id = sv_control.request_tenant())
+  WITH CHECK (tenant_id = sv_control.request_tenant());
+DROP POLICY IF EXISTS import_job_definer_all ON sv_data.import_job;
+CREATE POLICY import_job_definer_all ON sv_data.import_job
+  FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 
 GRANT SELECT, INSERT, UPDATE ON sv_data.import_job TO sv_tenant_api;
 
@@ -92,8 +98,11 @@ ALTER TABLE sv_data.demo_practice_state FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS demo_practice_tenant_isolation ON sv_data.demo_practice_state;
 CREATE POLICY demo_practice_tenant_isolation ON sv_data.demo_practice_state
   FOR ALL TO sv_tenant_api
-  USING (tenant_id = sv_control.current_tenant_id())
-  WITH CHECK (tenant_id = sv_control.current_tenant_id());
+  USING (tenant_id = sv_control.request_tenant())
+  WITH CHECK (tenant_id = sv_control.request_tenant());
+DROP POLICY IF EXISTS demo_practice_definer_all ON sv_data.demo_practice_state;
+CREATE POLICY demo_practice_definer_all ON sv_data.demo_practice_state
+  FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON sv_data.demo_practice_state TO sv_tenant_api;
 
@@ -120,8 +129,11 @@ ALTER TABLE sv_data.ai_interaction_audit FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ai_interaction_tenant_isolation ON sv_data.ai_interaction_audit;
 CREATE POLICY ai_interaction_tenant_isolation ON sv_data.ai_interaction_audit
   FOR ALL TO sv_tenant_api
-  USING (tenant_id = sv_control.current_tenant_id())
-  WITH CHECK (tenant_id = sv_control.current_tenant_id());
+  USING (tenant_id = sv_control.request_tenant())
+  WITH CHECK (tenant_id = sv_control.request_tenant());
+DROP POLICY IF EXISTS ai_interaction_definer_all ON sv_data.ai_interaction_audit;
+CREATE POLICY ai_interaction_definer_all ON sv_data.ai_interaction_audit
+  FOR ALL TO CURRENT_USER USING (true) WITH CHECK (true);
 
 GRANT SELECT, INSERT ON sv_data.ai_interaction_audit TO sv_tenant_api;
 
