@@ -3728,6 +3728,70 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/distribution/collections/${encodeURIComponent(collectionId)}/allocate`,
         'POST',
         body
-      )
+      ),
+    getM11Wizard: (tenantId: string, organizationId?: string) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/wizard${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''}`
+      ),
+    updateM11Wizard: (
+      tenantId: string,
+      body: { businessType?: string; currentStepKey?: string; skipStepKey?: string }
+    ) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/wizard`,
+        'PATCH',
+        body
+      ),
+    getM11SmartTemplate: (tenantId: string, entity: string, format: 'CSV' | 'XLSX' = 'CSV', filled = true) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/templates/${encodeURIComponent(entity)}?format=${format}&filled=${filled}`
+      ),
+    previewM11SmartImport: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/preview`,
+        'POST',
+        body
+      ),
+    resolveM11Dependencies: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/resolve-dependencies`,
+        'POST',
+        body
+      ),
+    executeM11SmartImport: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/execute`,
+        'POST',
+        body
+      ),
+    listM11ImportHistory: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/smart-import/history`
+      ),
+    getM11Tours: (tenantId: string) =>
+      request<Array<Record<string, unknown>>>(`/tenants/${encodeURIComponent(tenantId)}/m11/tours`),
+    getM11Help: (tenantId: string, q?: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/help${q ? `?q=${encodeURIComponent(q)}` : ''}`
+      ),
+    getM11Practice: (tenantId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/practice`),
+    resetM11Practice: (tenantId: string) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/practice/reset`, 'POST'),
+    recordM11PracticeExercise: (tenantId: string, body: { exerciseKey: string; samplePayload?: Record<string, unknown> }) =>
+      request<Record<string, unknown>>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/practice/exercise`,
+        'POST',
+        body
+      ),
+    askVyaparAi: (
+      tenantId: string,
+      body: { question: string; language?: 'en' | 'hi' | 'hinglish'; routeContext?: string; organizationId?: string | null }
+    ) =>
+      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/ask`, 'POST', body),
+    getPlatformTenantAiConfig: (tenantId: string) =>
+      request<Record<string, unknown>>(`/platform/tenants/${encodeURIComponent(tenantId)}/ai-config`),
+    updatePlatformTenantAiConfig: (tenantId: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/platform/tenants/${encodeURIComponent(tenantId)}/ai-config`, 'PATCH', body)
   };
 }
