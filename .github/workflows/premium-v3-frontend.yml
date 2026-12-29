@@ -1,0 +1,37 @@
+name: Premium V3 frontend parity
+on:
+  push:
+    branches: [feature/ui-premium-enterprise-v3]
+  pull_request:
+    paths:
+      - 'apps/client-web/**'
+      - 'packages/ui/**'
+      - 'tests/premium-v3*'
+      - 'tests/fixtures/premium-v3*'
+      - 'tests/helpers/workspace-navigation.mjs'
+      - '.github/workflows/premium-v3-frontend.yml'
+permissions:
+  contents: read
+jobs:
+  frontend-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node --test tests/premium-v3-parity.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/premium-v3-browser.mjs --before
+      - run: node tests/premium-v3-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: premium-v3-synthetic-browser-evidence
+          path: docs/qa/evidence/premium-v3/

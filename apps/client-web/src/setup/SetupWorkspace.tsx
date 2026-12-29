@@ -54,7 +54,7 @@ interface SetupCatalogItem {
   keywords: string;
 }
 
-const SETUP_ITEMS: SetupCatalogItem[] = [
+export const SETUP_ITEMS: SetupCatalogItem[] = [
   {
     id: 'home',
     category: 'Overview',

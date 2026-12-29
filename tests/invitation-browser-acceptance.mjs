@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -226,7 +227,7 @@ try {
   });
   await check('Client User Management creates, confirms resend, reports delivery and revokes', async () => {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.getByRole('button', { name: 'Administration', exact: true }).click();
+    await navigateWorkspace(page, 'Administration');
     await page.getByRole('button', { name: /User Management/ }).first().click();
     const email = `ui-staff-${suffix}@qa.invalid`;
     await page.getByLabel('Recipient name', { exact: true }).fill('QA Staff');

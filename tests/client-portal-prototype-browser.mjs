@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,12 +54,12 @@ try {
     await page.setViewportSize({ width:1366,height:768 });
   };
   await capture('dashboard');
-  await page.getByRole('button', { name: 'Products', exact: true }).first().click();
+  await navigateWorkspace(page, 'Products');
   await page.waitForLoadState('networkidle');
   await page.getByPlaceholder('Search products…').fill('QA');
   await page.getByText(/QA product/).first().waitFor();
   await capture('products');
-  await page.getByRole('button', { name: 'Sales Orders', exact: true }).first().click();
+  await navigateWorkspace(page, 'Sales Orders');
   await page.waitForLoadState('networkidle');
   const sales = page.locator('.sales-workspace:visible');
   await sales.getByLabel('Sales warehouse', { exact:true }).selectOption(f.warehouse);

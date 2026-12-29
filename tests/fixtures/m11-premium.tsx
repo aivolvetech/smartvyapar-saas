@@ -10,6 +10,8 @@ import { TenantAiSettings } from '../../apps/platform-admin/src/TenantAiSettings
 import '../../packages/ui/src/styles.css';
 import '../../apps/client-web/src/client-workspace.css';
 import '../../apps/client-web/src/components/m11.css';
+import '../../packages/ui/src/enterprise.css';
+import '../../apps/client-web/src/premium-v3.css';
 const api = createApiClient({ baseUrl: '/v1', getAccessToken: async () => null });
 function Fixture() {
   const [branch, setBranch] = useState('branch-1');

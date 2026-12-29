@@ -18,6 +18,9 @@ import type {
   WorkspaceTabDescriptorDto
 } from '@sv/shared-types';
 import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { EnterpriseMenu, LineIcon, type LineIconName } from '@sv/ui/enterprise';
+import { WorkspaceTabs } from './workspace/WorkspaceTabs.js';
+import { ResponsiveContext } from './workspace/ResponsiveContext.js';
 import { MyApprovalsWorkspace } from './automation/MyApprovalsWorkspace.js';
 import { CatalogMastersPanel } from './master-data/CatalogMastersPanel.js';
 import { PartyMasterPanel } from './master-data/PartyMasterPanel.js';
@@ -29,7 +32,7 @@ import { InventoryOperationsPanel } from './inventory/InventoryOperationsPanel.j
 import { StockTransfersPanel } from './inventory/StockTransfersPanel.js';
 import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js';
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
-import { SetupWorkspace, type SetupSectionId } from './setup/SetupWorkspace.js';
+import { SetupWorkspace, SETUP_ITEMS, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { VyaparAiDrawer } from './components/VyaparAiDrawer.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
 import {
@@ -422,23 +425,8 @@ const DETAIL: Partial<Record<StandardRoute, { title: string; description: string
 };
 
 function Icon({ route }: { route: Route }) {
-  const icons: Partial<Record<Route, string>> = {
-    dashboard: '▦',
-    products: '◫',
-    customers: '◉',
-    suppliers: '◌',
-    'sales-orders': '↗',
-    'purchase-orders': '↙',
-    'stock-overview': '▤',
-    banking: '◈',
-    administration: '⚙',
-    reports: '▥'
-  };
-  return (
-    <span className="rdms-nav-icon" aria-hidden="true">
-      {icons[route] ?? '·'}
-    </span>
-  );
+  const name: LineIconName = route.startsWith('sales-') ? 'sales' : route.startsWith('purchase-') ? 'purchase' : route.startsWith('stock-') ? 'inventory' : route.startsWith('distribution-') ? 'truck' : route.startsWith('accounting-') || route === 'banking' ? 'accounts' : route === 'administration' ? 'settings' : route === 'approvals' ? 'tasks' : route === 'dashboard' ? 'grid' : route === 'reports' ? 'chart' : route === 'customers' || route === 'suppliers' ? 'users' : 'box';
+  return <span className="rdms-nav-icon"><LineIcon name={name}/></span>;
 }
 
 function EmptyPrototype({
@@ -458,7 +446,7 @@ function EmptyPrototype({
   return (
     <section className="rdms-prototype panel">
       <div className="rdms-prototype-icon" aria-hidden="true">
-        ◫
+        <LineIcon name="box"/>
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <span className="rdms-status">COMING SOON</span>
@@ -495,7 +483,10 @@ function Dashboard({
   warehouses,
   selectedRecord,
   onOpenRecord,
-  onCloseRecord
+  onCloseRecord,
+  widgets,
+  onNavigate,
+  canAdmin
 }: {
   tenant: TenantSummary | undefined;
   ctx: TenantContext;
@@ -505,6 +496,9 @@ function Dashboard({
   selectedRecord: { title: string; fields: Record<string, string> } | null;
   onOpenRecord: (rec: ListRecord) => void;
   onCloseRecord: () => void;
+  widgets: React.ReactNode;
+  onNavigate: (route: Route) => void;
+  canAdmin: boolean;
 }) {
   const orgRecords: ListRecord[] = orgs.map((o) => ({
     id: `org:${o.id}`,
@@ -522,8 +516,7 @@ function Dashboard({
     <>
       <section className="rdms-welcome">
         <div>
-          <p className="eyebrow">DISTRIBUTION WORKSPACE</p>
-          <h1>{tenant?.name ?? 'Smart Vyapar RDMS'}</h1>
+          <h2>{tenant?.name ?? 'Smart Vyapar RDMS'}</h2>
           <p>
             Role: <strong>{ctx.role}</strong> · License:{' '}
             <strong>{ctx.license?.status ?? 'Unlicensed'}</strong> · Authorized Modules:{' '}
@@ -531,9 +524,23 @@ function Dashboard({
             <strong>{warehouses.length}</strong>
           </p>
         </div>
-        <span className="rdms-status">LIVE ENTITLEMENT ACTIVE</span>
+        <span className="rdms-status">{ctx.license?.status ?? 'Unlicensed'}</span>
       </section>
 
+      <div className="rdms-kpi-grid" aria-label="Authorized workspace summary">
+        <div className="rdms-kpi"><p>Organizations</p><strong>{orgs.length}</strong><small>Available to your account</small></div>
+        <div className="rdms-kpi"><p>Branches</p><strong>{branches.length}</strong><small>In the selected organization</small></div>
+        <div className="rdms-kpi"><p>Warehouses</p><strong>{warehouses.length}</strong><small>In the current scope</small></div>
+        <div className="rdms-kpi"><p>Enabled features</p><strong>{ctx.features.length}</strong><small>Current tenant context</small></div>
+      </div>
+      <div className="rdms-dashboard-body">
+        <div className="rdms-dashboard-main">{widgets}</div>
+        <section className="panel rdms-quick-actions" aria-label="Quick actions">
+          <h2>Quick actions</h2>
+          {([{ route: 'sales-orders', label: 'Sales orders' }, { route: 'purchase-orders', label: 'Purchase orders' }, { route: 'products', label: 'Products' }, { route: 'customers', label: 'Customers' }, { route: 'stock-overview', label: 'Stock overview' }, { route: 'approvals', label: 'Approvals & tasks' }] as const).map(item => <button type="button" key={item.route} onClick={() => onNavigate(item.route)}><Icon route={item.route}/>{item.label}</button>)}
+          {canAdmin && <button type="button" onClick={() => onNavigate('administration')}><Icon route="administration"/>Business setup</button>}
+        </section>
+      </div>
       <div className="panel">
         <h2>Your business locations ({directoryRecords.length})</h2>
         <p className="rdms-muted">
@@ -568,7 +575,9 @@ export function RdmsWorkspace({
   onPreference,
   onSetupMfa,
   onSwitchWorkspace,
-  onSignOutAll
+  onSignOutAll,
+  onSignOut,
+  apiStatus
 }: {
   tenantId: string;
   tenants: TenantSummary[];
@@ -581,6 +590,8 @@ export function RdmsWorkspace({
   onSetupMfa: () => void;
   onSwitchWorkspace: () => void;
   onSignOutAll?: () => void;
+  onSignOut?: () => void;
+  apiStatus?: string;
 }) {
   const DEFAULT_DASHBOARD_TAB: WorkspaceTabDescriptorDto = {
     id: 'mod:dashboard',
@@ -593,9 +604,39 @@ export function RdmsWorkspace({
   const [route, setRoute] = useState<Route>('dashboard');
   const storageKey = 'rdms-ui:' + tenantId + ':' + userEmail;
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const sidebar = document.getElementById('rdms-navigation');
+    const main = sidebar?.parentElement?.querySelector<HTMLElement>('.rdms-main');
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (main) main.inert = true;
+    sidebar?.setAttribute('role', 'dialog'); sidebar?.setAttribute('aria-modal', 'true');
+    sidebar?.querySelector<HTMLButtonElement>('button')?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavOpen(false);
+      if (event.key === 'Tab') {
+        const items = [...(sidebar?.querySelectorAll<HTMLElement>('button, summary, a[href]') ?? [])].filter(element => element.getClientRects().length > 0);
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    const resize = () => { if (!window.matchMedia('(max-width: 700px)').matches) setMobileNavOpen(false); };
+    document.addEventListener('keydown', keyboard); window.addEventListener('resize', resize);
+    return () => {
+      document.body.style.overflow = overflow;
+      if (main) main.inert = false;
+      sidebar?.removeAttribute('role'); sidebar?.removeAttribute('aria-modal');
+      document.removeEventListener('keydown', keyboard); window.removeEventListener('resize', resize);
+      previous?.focus();
+    };
+  }, [mobileNavOpen]);
   const [favorites, setFavorites] = useState<Route[]>([]);
   const [recent, setRecent] = useState<Route[]>([]);
-  const [closed, setClosed] = useState<string[]>([]);
+  const [closed, setClosed] = useState<string[]>(NAVIGATION.map(group => group.label));
   const [ready, setReady] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
@@ -626,8 +667,6 @@ export function RdmsWorkspace({
   const [openTabs, setOpenTabs] = useState<WorkspaceTabDescriptorDto[]>([DEFAULT_DASHBOARD_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>(DEFAULT_DASHBOARD_TAB.id);
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
-  const [dragTabId, setDragTabId] = useState<string | null>(null);
-  const [showOverflowTabs, setShowOverflowTabs] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [setupSectionOverride, setSetupSectionOverride] = useState<SetupSectionId | undefined>(
     undefined
@@ -647,7 +686,7 @@ export function RdmsWorkspace({
           ? saved.recent.filter((id: Route) => id in DETAIL || String(id).startsWith('custom:'))
           : []
       );
-      setClosed(Array.isArray(saved.closed) ? saved.closed : []);
+      if (Array.isArray(saved.closed)) setClosed(saved.closed);
       if (saved.theme === 'dark' || saved.theme === 'light') {
         setTheme(saved.theme);
       }
@@ -992,9 +1031,9 @@ export function RdmsWorkspace({
             label: t.label
           }))
       ]
-        .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
+        .filter((item) => (item.route !== 'administration' || canAdmin) && item.label.toLowerCase().includes(search.toLowerCase()))
         .slice(0, 7),
-    [search, customTabs]
+    [search, customTabs, canAdmin]
   );
   const activeCustomTab = route.startsWith('custom:')
     ? (customTabs.find((t) => t.object_api_name === route.slice('custom:'.length)) ?? null)
@@ -1033,163 +1072,45 @@ export function RdmsWorkspace({
 
   return (
     <div
-      className={`rdms-app ${aiDrawerOpen ? 'm11-assistant-open' : ''} ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
+      className={`rdms-app ${mobileNavOpen ? 'rdms-mobile-nav-open' : ''} ${aiDrawerOpen ? 'm11-assistant-open' : ''} ${collapsed ? 'rdms-sidebar-collapsed' : ''} ${theme === 'dark' ? 'rdms-dark' : ''} ${ctx.uiMode === 'CLASSIC' ? 'rdms-classic' : ''}`}
       data-density={density}
       data-ui-mode={ctx.uiMode}
-      style={{ '--rdms-teal': tenantBranding?.primary_color || '#65508c' } as React.CSSProperties}
+      style={{ '--rdms-teal': tenantBranding?.primary_color || '#665084' } as React.CSSProperties}
     >
-      <aside className="rdms-sidebar" aria-label="RDMS navigation">
+      {mobileNavOpen && <button className="rdms-nav-scrim" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)}/>}
+      <aside id="rdms-navigation" className="rdms-sidebar" aria-label="RDMS navigation">
         <div className="rdms-sidebar-brand">
-          {tenantBranding?.logo_url ? (
-            <img
-              src={tenantBranding.logo_url}
-              alt="Tenant logo"
-              style={{ width: 26, height: 26, borderRadius: 6, objectFit: 'cover' }}
-            />
-          ) : (
-            <span>{branding.shortCode}</span>
-          )}
-          <strong>
-            {collapsed ? '' : tenantBranding?.app_display_name || branding.productName}
-          </strong>
+          <img src={tenantBranding?.logo_url || '/brand-logo.svg'} alt={tenantBranding?.app_display_name || branding.productName}/>
+          {tenantBranding?.app_display_name && <strong>{tenantBranding.app_display_name}</strong>}
+          <button className="rdms-mobile-nav-close" type="button" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)}><LineIcon name="close"/></button>
         </div>
-        <nav aria-label="Modules">
-          {activeApp &&
-            (activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).length > 0 &&
-            !collapsed && (
-              <div className="rdms-nav-group">
-                <p>App: {activeApp.name}</p>
-                {(activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).map(
-                  (ni) => {
-                    const mappedRoute = (
-                      ni.objectApiName
-                        ? `custom:${ni.objectApiName}`
-                        : ni.route.startsWith('object:')
-                          ? `custom:${ni.route.slice('object:'.length)}`
-                          : ni.route === 'setup'
-                            ? 'administration'
-                            : ni.route
-                    ) as Route;
-                    return (
-                      <button
-                        type="button"
-                        key={ni.id}
-                        className={route === mappedRoute ? 'active' : ''}
-                        onClick={() => visit(mappedRoute)}
-                      >
-                        <span>▸ {ni.label}</span>
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            )}
-          {!collapsed && (
-            <div className="rdms-nav-group">
-              <p>Quick access</p>
-              <button type="button" onClick={() => visit('dashboard')}>
-                <span>Dashboard</span>
+        <nav aria-label="Modules" onClick={event => { if ((event.target as HTMLElement).closest('button[data-route]')) setMobileNavOpen(false); }}>
+          <div className="rdms-nav-group">
+            {[{route: 'dashboard' as const, label: 'Dashboard'}, {route: 'approvals' as const, label: 'Approvals & Tasks'}].map(item =>
+              <button key={item.route} data-route={item.route} type="button" title={item.label} aria-label={item.label} aria-current={route === item.route ? 'page' : undefined} className={route === item.route ? 'active' : ''} onClick={() => visit(item.route)}><Icon route={item.route}/><span>{item.label}</span></button>)}
+          </div>
+          {NAVIGATION.filter(group => !['Workspace', 'Administration'].includes(group.label)).map(group => {
+            const labels: Record<string, string> = { 'Master Data': 'Masters', 'Sales Management': 'Sales', 'Purchase Management': 'Purchase', Accounting: 'Accounts', 'Distribution Management': 'Distribution' };
+            const expanded = !closed.includes(group.label);
+            const active = group.items.some(item => item.route === route);
+            return <div className="rdms-nav-group" key={group.label}>
+              <button type="button" className={active ? 'rdms-nav-heading active' : 'rdms-nav-heading'} title={labels[group.label] || group.label} aria-label={labels[group.label] || group.label} aria-expanded={expanded && !collapsed}
+                onClick={() => { if (collapsed) { setCollapsed(false); setClosed(items => items.filter(item => item !== group.label)); } else setClosed(items => items.includes(group.label) ? items.filter(item => item !== group.label) : [...items, group.label]); }}>
+                <Icon route={group.items[0]!.route}/><span>{labels[group.label] || group.label}</span><LineIcon name="chevron" className={expanded ? 'expanded' : ''}/>
               </button>
-              <button type="button" onClick={() => visit('approvals')}>
-                <span>My Approvals &amp; Tasks</span>
-              </button>
-              <button type="button" onClick={() => visit('administration')}>
-                <span>Administration</span>
-              </button>
-              {favorites.map((id) => (
-                <button type="button" key={id} onClick={() => visit(id)}>
-                  <span>★ {getRouteTitle(id)}</span>
-                </button>
-              ))}
-              {recent.length > 0 && (
-                <details>
-                  <summary>Recently visited</summary>
-                  {recent.map((id) => (
-                    <button type="button" key={id} onClick={() => visit(id)}>
-                      <span>{getRouteTitle(id)}</span>
-                    </button>
-                  ))}
-                </details>
-              )}
-            </div>
-          )}
-
-          {customTabs.length > 0 && (
-            <div className="rdms-nav-group">
-              {!collapsed && <p>Custom Modules</p>}
-              {customTabs
-                .filter((t) => t.object_api_name)
-                .map((tab) => {
-                  const tabRoute: Route = `custom:${tab.object_api_name!}`;
-                  return (
-                    <button
-                      type="button"
-                      key={tab.id}
-                      title={tab.label}
-                      aria-current={route === tabRoute ? 'page' : undefined}
-                      className={route === tabRoute ? 'active' : ''}
-                      onClick={() => visit(tabRoute)}
-                    >
-                      <span aria-hidden="true">◆</span>
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          )}
-
-          {NAVIGATION.map((group) => (
-            <div className="rdms-nav-group" key={group.label}>
-              {!collapsed && (
-                <button
-                  type="button"
-                  aria-expanded={!closed.includes(group.label)}
-                  onClick={() =>
-                    setClosed((items) =>
-                      items.includes(group.label)
-                        ? items.filter((x) => x !== group.label)
-                        : [...items, group.label]
-                    )
-                  }
-                >
-                  <span>
-                    {group.label} {closed.includes(group.label) ? '+' : '−'}
-                  </span>
-                </button>
-              )}
-              {(collapsed || !closed.includes(group.label)) &&
-                group.items.map((item) => (
-                  <button
-                    type="button"
-                    key={item.route}
-                    title={item.label}
-                    aria-current={route === item.route ? 'page' : undefined}
-                    className={route === item.route ? 'active' : ''}
-                    onClick={() => visit(item.route)}
-                  >
-                    <Icon route={item.route} />
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-            </div>
-          ))}
-
-          {!collapsed && (
-            <div className="rdms-nav-group">
-              <p>Security &amp; Session</p>
-              <button type="button" onClick={onSetupMfa}>
-                <span>Verify / Set Up MFA</span>
-              </button>
-              <button type="button" onClick={onSwitchWorkspace}>
-                <span>Switch Workspace</span>
-              </button>
-              {onSignOutAll && (
-                <button type="button" onClick={onSignOutAll}>
-                  <span>Sign Out All Devices</span>
-                </button>
-              )}
-            </div>
-          )}
+              {!collapsed && expanded && <div className="rdms-nav-submenu">{group.items.map(item => <button type="button" key={item.route} data-route={item.route} title={item.label} aria-current={route === item.route ? 'page' : undefined} className={route === item.route ? 'active' : ''} onClick={() => visit(item.route)}><span>{item.label}</span></button>)}</div>}
+            </div>;
+          })}
+          {activeApp && (activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).length > 0 && <div className="rdms-nav-group"><details><summary title={activeApp.name}><LineIcon name="grid"/><span>{activeApp.name}</span></summary>
+            {(activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).map(ni => {
+              const target = (ni.objectApiName ? `custom:${ni.objectApiName}` : ni.route.startsWith('object:') ? `custom:${ni.route.slice(7)}` : ni.route === 'setup' ? 'administration' : ni.route) as Route;
+              if (target === 'administration' && !canAdmin) return null;
+              return <button type="button" key={ni.id} data-route={target} title={ni.label} aria-current={route === target ? 'page' : undefined} onClick={() => visit(target)}><Icon route={target}/><span>{ni.label}</span></button>;
+            })}</details></div>}
+          {customTabs.length > 0 && <div className="rdms-nav-group"><details><summary title="Custom Modules"><LineIcon name="box"/><span>Custom Modules</span></summary>{customTabs.filter(tab => tab.object_api_name).map(tab => <button key={tab.id} type="button" data-route={`custom:${tab.object_api_name}`} title={tab.label} aria-current={route === `custom:${tab.object_api_name}` ? 'page' : undefined} onClick={() => visit(`custom:${tab.object_api_name}`)}><Icon route={`custom:${tab.object_api_name}`}/><span>{tab.label}</span></button>)}</details></div>}
+          {favorites.length > 0 && <div className="rdms-nav-group"><details><summary title="Favorites"><LineIcon name="star"/><span>Favorites</span></summary>{favorites.filter(id => id !== 'administration' || canAdmin).map(id => <button type="button" data-route={id} key={id} title={getRouteTitle(id)} onClick={() => visit(id)}><Icon route={id}/><span>{getRouteTitle(id)}</span></button>)}</details></div>}
+          {recent.length > 0 && <div className="rdms-nav-group"><details><summary title="Recently visited"><LineIcon name="clock"/><span>Recently visited</span></summary>{recent.filter(id => id !== 'administration' || canAdmin).map(id => <button type="button" data-route={id} key={id} title={getRouteTitle(id)} onClick={() => visit(id)}><Icon route={id}/><span>{getRouteTitle(id)}</span></button>)}</details></div>}
+          <div className="rdms-nav-group rdms-sidebar-help"><button type="button" aria-label="Help and Vyapar AI" title="Help and Vyapar AI" onClick={() => setAiDrawerOpen(true)}><span className="rdms-nav-icon"><LineIcon name="help"/></span><span>Help & Vyapar AI</span></button></div>
         </nav>
       </aside>
 
@@ -1199,45 +1120,14 @@ export function RdmsWorkspace({
             className="rdms-icon-button"
             type="button"
             aria-label="Toggle navigation"
-            onClick={() => setCollapsed(!collapsed)}
+            aria-controls="rdms-navigation"
+            aria-expanded={mobileNavOpen || !collapsed}
+            onClick={() => { if (window.matchMedia('(max-width: 700px)').matches) setMobileNavOpen(value => !value); else setCollapsed(value => !value); }}
           >
-            ☰
+            <LineIcon name="menu"/>
           </button>
-          {workspaceApps.length > 0 && (
-            <select
-              aria-label="Switch Application"
-              value={activeAppId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setActiveAppId(nextId);
-                const chosen = workspaceApps.find((a) => a.id === nextId);
-                if (chosen) {
-                  persistWorkspacePrefs({ defaultAppId: chosen.id });
-                  const def = chosen.default_route;
-                  const targetRoute = (
-                    def.startsWith('object:')
-                      ? `custom:${def.slice('object:'.length)}`
-                      : def === 'setup'
-                        ? 'administration'
-                        : def
-                  ) as Route;
-                  visit(targetRoute);
-                } else {
-                  persistWorkspacePrefs({ defaultAppId: null });
-                }
-              }}
-              style={{ maxWidth: 190 }}
-            >
-              <option value="">All Workspace Modules</option>
-              {workspaceApps.map((app) => (
-                <option key={app.id} value={app.id}>
-                  App: {app.name}
-                </option>
-              ))}
-            </select>
-          )}
           <div className="rdms-search">
-            <span>⌕</span>
+            <LineIcon name="search"/>
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -1273,6 +1163,40 @@ export function RdmsWorkspace({
               </div>
             )}
           </div>
+          <ResponsiveContext>
+          {workspaceApps.length > 0 && (
+            <select
+              aria-label="Switch Application"
+              value={activeAppId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setActiveAppId(nextId);
+                const chosen = workspaceApps.find((a) => a.id === nextId);
+                if (chosen) {
+                  persistWorkspacePrefs({ defaultAppId: chosen.id });
+                  const def = chosen.default_route;
+                  const targetRoute = (
+                    def.startsWith('object:')
+                      ? `custom:${def.slice('object:'.length)}`
+                      : def === 'setup'
+                        ? 'administration'
+                        : def
+                  ) as Route;
+                  visit(targetRoute);
+                } else {
+                  persistWorkspacePrefs({ defaultAppId: null });
+                }
+              }}
+              style={{ maxWidth: 190 }}
+            >
+              <option value="">All Workspace Modules</option>
+              {workspaceApps.map((app) => (
+                <option key={app.id} value={app.id}>
+                  App: {app.name}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="rdms-selectors">
             <select
               aria-label="Organization"
@@ -1321,18 +1245,8 @@ export function RdmsWorkspace({
               ))}
             </select>
           </div>
-          {canAdmin && (
-            <button
-              type="button"
-              className={`rdms-icon-button rdms-setup-button ${route === 'administration' ? 'active' : ''}`}
-              aria-label="Open Setup"
-              aria-current={route === 'administration' ? 'page' : undefined}
-              title="Setup"
-              onClick={() => visit('administration')}
-            >
-              ⚙
-            </button>
-          )}
+          </ResponsiveContext>
+          {canAdmin && <EnterpriseMenu label="Open Setup" icon="settings" className="rdms-setup-menu" items={SETUP_ITEMS.map(item => ({ id: item.id, label: item.id === 'onboarding' ? 'Business Setup & Smart Import' : item.title, onSelect: () => { setSetupNavigationRevision(value => value + 1); setSetupSectionOverride(item.id); visit('administration'); } }))}/>}
           <button
             type="button"
             aria-expanded={aiDrawerOpen}
@@ -1359,7 +1273,7 @@ export function RdmsWorkspace({
               }
             }}
           >
-            ♢
+            <LineIcon name="bell"/>
             {notificationFeed.filter((n) => !n.read_at).length > 0
               ? ` (${notificationFeed.filter((n) => !n.read_at).length})`
               : ''}
@@ -1367,6 +1281,8 @@ export function RdmsWorkspace({
           <button
             type="button"
             className="rdms-profile"
+            aria-label="Account and workspace session"
+            aria-expanded={showProfileCard}
             onClick={() => setShowProfileCard(!showProfileCard)}
           >
             <span>{userEmail.slice(0, 1).toUpperCase()}</span>
@@ -1374,109 +1290,10 @@ export function RdmsWorkspace({
           </button>
         </header>
 
-        <div className="rdms-tabbar" role="tablist" aria-label="Workspace Tabs">
-          <div className="rdms-tabbar-list">
-            {openTabs.map((tab) => {
-              const isActive = tab.id === activeTabId;
-              const isDirty = Boolean(dirtyTabs[tab.id]);
-              return (
-                <div
-                  key={tab.id}
-                  role="tab"
-                  aria-selected={isActive}
-                  draggable
-                  onDragStart={() => setDragTabId(tab.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragTabId) reorderTabs(dragTabId, tab.id);
-                    setDragTabId(null);
-                  }}
-                  className={`rdms-wtab ${isActive ? 'active' : ''} ${tab.pinned ? 'pinned' : ''}`}
-                >
-                  <button
-                    type="button"
-                    className="rdms-wtab-title"
-                    onClick={() => {
-                      setActiveTabId(tab.id);
-                      setRoute(tab.route as Route);
-                    }}
-                    title={tab.title}
-                  >
-                    {isDirty ? '● ' : ''}
-                    {tab.pinned ? '📌 ' : ''}
-                    {tab.title}
-                  </button>
-                  <button
-                    type="button"
-                    className="rdms-wtab-iconbtn"
-                    title={tab.pinned ? 'Unpin tab' : 'Pin tab'}
-                    aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'}
-                    onClick={() => togglePinTab(tab.id)}
-                  >
-                    •
-                  </button>
-                  {openTabs.length > 1 && !tab.pinned && (
-                    <button
-                      type="button"
-                      className="rdms-wtab-iconbtn"
-                      title="Close tab"
-                      aria-label={`Close ${tab.title}`}
-                      onClick={() => closeWorkspaceTab(tab.id)}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div className="actions" style={{ flexShrink: 0 }}>
-            {openTabs.length > 4 && (
-              <button
-                type="button"
-                onClick={() => setShowOverflowTabs((v) => !v)}
-                style={{ fontSize: 11 }}
-              >
-                Tabs ({openTabs.length})
-              </button>
-            )}
-            {openTabs.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => closeOtherTabs(activeTabId)}
-                  style={{ fontSize: 11 }}
-                >
-                  Close Others
-                </button>
-                <button type="button" onClick={closeAllTabs} style={{ fontSize: 11 }}>
-                  Close All
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-        {showOverflowTabs && (
-          <div
-            className="panel"
-            style={{ margin: '6px 16px 0', display: 'flex', flexWrap: 'wrap', gap: 6 }}
-          >
-            {openTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={t.id === activeTabId ? 'primary' : ''}
-                onClick={() => {
-                  setActiveTabId(t.id);
-                  setRoute(t.route as Route);
-                  setShowOverflowTabs(false);
-                }}
-              >
-                {t.title}
-              </button>
-            ))}
-          </div>
-        )}
+        <WorkspaceTabs tabs={openTabs} activeId={activeTabId} dirty={dirtyTabs}
+          onSelect={tab => { setActiveTabId(tab.id); setRoute(tab.route as Route); }}
+          onClose={closeWorkspaceTab} onPin={togglePinTab} onReorder={reorderTabs}
+          onCloseOthers={() => closeOtherTabs(activeTabId)} onCloseAll={closeAllTabs}/>
 
         <main className="rdms-content">
           {notifications && (
@@ -1519,6 +1336,7 @@ export function RdmsWorkspace({
                 <strong>Email:</strong> {userEmail} · <strong>Role:</strong> {ctx.role} ·{' '}
                 <strong>License:</strong> {ctx.license?.status ?? 'Unlicensed'}
               </p>
+              {apiStatus && <p>API: {apiStatus}</p>}
               <div className="actions">
                 <button type="button" className="primary" onClick={onSetupMfa}>
                   Verify / Set Up MFA
@@ -1526,6 +1344,8 @@ export function RdmsWorkspace({
                 <button type="button" onClick={onSwitchWorkspace}>
                   Switch Workspace
                 </button>
+                {onSignOut && <button type="button" onClick={onSignOut}>Sign out</button>}
+                {onSignOutAll && <button type="button" onClick={onSignOutAll}>Sign Out All Devices</button>}
                 <button type="button" onClick={() => setShowProfileCard(false)}>
                   Close
                 </button>
@@ -1548,10 +1368,11 @@ export function RdmsWorkspace({
                 )
               }
             >
-              {favorites.includes(route) ? '★ Remove favourite' : '☆ Add favourite'}
+              <LineIcon name="star"/> {favorites.includes(route) ? 'Remove favourite' : 'Add favourite'}
             </button>
           </div>
 
+          {route === 'dashboard' && <div className="rdms-title-row"><div><h1>Executive Dashboard</h1><p>Business overview and operational workspace</p></div></div>}
           {route !== 'dashboard' && (
             <div className="rdms-title-row">
               <div>
@@ -1614,10 +1435,20 @@ export function RdmsWorkspace({
           {openTabs.map((tab) => {
             const visible = tab.id === activeTabId;
             return (
-              <div key={tab.id} style={{ display: visible ? 'block' : 'none' }}>
+              <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-label={tab.title} style={{ display: visible ? 'block' : 'none' }}>
                 {tab.kind === 'DASHBOARD' ? (
-                  <div style={{ display: 'grid', gap: 16 }}>
-                    <DashboardBuilderPanel
+                  <Dashboard
+                      tenant={tenant}
+                      ctx={ctx}
+                      orgs={orgs}
+                      branches={visibleBranches}
+                      warehouses={visibleWarehouses}
+                      selectedRecord={selectedRecord}
+                      onOpenRecord={handleOpenRecord}
+                      onCloseRecord={() => setSelectedRecord(null)}
+                      onNavigate={visit}
+                      canAdmin={canAdmin}
+                      widgets={<DashboardBuilderPanel
                       tenantId={tenantId}
                       api={api}
                       canManageShared={canAdmin}
@@ -1631,18 +1462,8 @@ export function RdmsWorkspace({
                       onOpenRecord={openRecordTab}
                       onOpenApprovals={() => visit('approvals')}
                       onMessage={onMessage}
+                    />}
                     />
-                    <Dashboard
-                      tenant={tenant}
-                      ctx={ctx}
-                      orgs={orgs}
-                      branches={visibleBranches}
-                      warehouses={visibleWarehouses}
-                      selectedRecord={selectedRecord}
-                      onOpenRecord={handleOpenRecord}
-                      onCloseRecord={() => setSelectedRecord(null)}
-                    />
-                  </div>
                 ) : tab.kind === 'CUSTOM_OBJECT' || tab.kind === 'RECORD' ? (
                   <DynamicObjectWorkspace
                     tenantId={tenantId}

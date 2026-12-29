@@ -1,0 +1,278 @@
+/* Opt-in enterprise presentation. Platform Admin does not import this sheet. */
+@font-face {
+  font-family: 'SV Inter';
+  src: url('./fonts/inter-regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SV Inter';
+  src: url('./fonts/inter-bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+.rdms-app,
+.client-portal-root {
+  --rdms-navy: #232428;
+  --rdms-ink: #252a34;
+  --rdms-muted: #606978;
+  --rdms-border: #dfe3e9;
+  --rdms-surface: #fff;
+  --rdms-page: #f5f6f8;
+  --rdms-teal: #665084;
+  --rdms-focus: #55416e;
+  --rdms-radius: 7px;
+  --rdms-control-radius: 5px;
+  --rdms-space: 16px;
+  font-family: 'SV Inter', Inter, 'Segoe UI', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  color: var(--rdms-ink);
+  background: var(--rdms-page);
+}
+.rdms-app.rdms-dark {
+  --rdms-ink: #ececf2;
+  --rdms-muted: #b4bbc8;
+  --rdms-border: #444652;
+  --rdms-surface: #23252d;
+  --rdms-page: #191b22;
+  --rdms-focus: #bca7d7;
+}
+.rdms-app :is(button, input, select, textarea),
+.client-portal-root :is(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: 14px;
+  border-radius: var(--rdms-control-radius);
+}
+.rdms-app :is(button, input, select, textarea) {
+  color: var(--rdms-ink);
+}
+.rdms-app :is(input, select, textarea) {
+  background: var(--rdms-surface);
+  border: 1px solid var(--rdms-border);
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+}
+.rdms-app :is(input:not([type='checkbox']):not([type='radio']), select) {
+  min-height: 38px;
+}
+.rdms-app :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--rdms-teal);
+}
+.rdms-app button,
+.client-portal-root button {
+  min-height: 34px;
+  padding: 8px 12px;
+  border-color: var(--rdms-border);
+  box-shadow: none;
+  transition: background-color 0.12s;
+}
+.rdms-app button:hover:not(:disabled),
+.client-portal-root button:hover:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--rdms-muted);
+}
+.rdms-app .primary,
+.client-portal-root .primary {
+  background: var(--rdms-teal);
+  color: #fff;
+  border-color: var(--rdms-teal);
+}
+.rdms-app .primary:hover:not(:disabled),
+.client-portal-root .primary:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
+.rdms-app :focus-visible,
+.client-portal-root :focus-visible {
+  outline: 3px solid var(--rdms-focus);
+  outline-offset: 3px;
+}
+.rdms-app label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rdms-muted);
+}
+.rdms-app :is(h1, h2, h3, h4) {
+  color: var(--rdms-ink);
+  line-height: 1.3;
+}
+.rdms-app h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+}
+.rdms-app h2 {
+  font-size: 16px;
+  letter-spacing: -0.2px;
+}
+.rdms-app h3 {
+  font-size: 15px;
+}
+.rdms-app p {
+  color: var(--rdms-muted);
+}
+.rdms-app .panel {
+  padding: 17px;
+  border: 1px solid var(--rdms-border);
+  border-radius: var(--rdms-radius);
+  background: var(--rdms-surface);
+  box-shadow: 0 1px 2px #17233a04;
+  min-width: 0;
+}
+.rdms-app :is(.scroll, .data-panel, .sales-table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.rdms-app table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.rdms-app th {
+  padding: 11px 12px;
+  background: var(--rdms-page);
+  color: var(--rdms-muted);
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--rdms-border);
+}
+.rdms-app td {
+  padding: 11px 12px;
+  color: var(--rdms-ink);
+  border-bottom: 1px solid var(--rdms-border);
+  font-variant-numeric: tabular-nums;
+}
+.rdms-app :is(td, th).numeric,
+.rdms-app :is(td, th)[data-numeric] {
+  text-align: right;
+}
+.rdms-app tbody tr:hover {
+  background: var(--rdms-page);
+}
+.rdms-app td > button {
+  min-height: 30px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.rdms-app .rdms-muted {
+  color: var(--rdms-muted);
+}
+.rdms-app .rdms-status {
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.rdms-app .rdms-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--rdms-border);
+  border-radius: 7px;
+  background: var(--rdms-surface);
+  overflow: hidden;
+}
+.rdms-app .rdms-kpi {
+  border: 0;
+  border-right: 1px solid var(--rdms-border);
+  border-radius: 0;
+  padding: 19px 17px;
+  min-width: 0;
+  background: var(--rdms-surface);
+}
+.rdms-app .rdms-kpi:last-child {
+  border-right: 0;
+}
+.rdms-app .rdms-kpi strong {
+  display: block;
+  font-size: 27px;
+  line-height: 1.2;
+  letter-spacing: -0.7px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rdms-ink);
+}
+.rdms-app .rdms-kpi p {
+  font-size: 13px;
+  margin: 0 0 9px;
+}
+.rdms-app .rdms-kpi small {
+  display: block;
+  margin-top: 9px;
+  font-size: 12px;
+  color: var(--rdms-muted);
+}
+.rdms-app[data-density='compact'] :is(td, th),
+.rdms-app.rdms-classic :is(td, th) {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.rdms-app[data-density='compact'] .panel,
+.rdms-app.rdms-classic .panel {
+  padding: 13px;
+}
+.enterprise-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+  vertical-align: middle;
+}
+.enterprise-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+.enterprise-menu > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.enterprise-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 7px);
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(70vh, 580px);
+  overflow-y: auto;
+  z-index: 60;
+  padding: 6px;
+  border: 1px solid var(--rdms-border);
+  border-radius: 7px;
+  background: var(--rdms-surface);
+  box-shadow: 0 8px 22px #2328381a;
+}
+.enterprise-menu-panel > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 4px;
+  font-weight: 400;
+  font-size: 13px;
+  white-space: normal;
+  margin: 0;
+}
+.enterprise-menu-panel > button:focus,
+.enterprise-menu-panel > button:hover {
+  background: var(--rdms-page);
+}
+@media (max-width: 950px) {
+  .rdms-app .rdms-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rdms-app .rdms-kpi:nth-child(2) {
+    border-right: 0;
+  }
+  .rdms-app .rdms-kpi:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--rdms-border);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rdms-app *,
+  .client-portal-root * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
