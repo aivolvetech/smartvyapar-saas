@@ -30,6 +30,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/premium-v3-browser.mjs --before
       - run: node tests/premium-v3-browser.mjs
+      - run: node tests/m11-premium-browser.mjs
+        env:
+          M11_EVIDENCE_DIR: docs/qa/evidence/premium-v3/m11-regression
       - uses: actions/upload-artifact@v4
         if: always()
         with:

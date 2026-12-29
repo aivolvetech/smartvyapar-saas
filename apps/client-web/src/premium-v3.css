@@ -72,7 +72,8 @@
   background: #ffffff0e;
   color: #fff;
 }
-.rdms-app .rdms-nav-group button.active {
+.rdms-app .rdms-nav-group button.active,
+.rdms-app .rdms-nav-group button[aria-current='page'] {
   background: #493e55;
   color: #fff;
   border-left: 0;
@@ -612,6 +613,18 @@
   }
 }
 @media (max-width: 700px) {
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed .rdms-sidebar-brand img {
+    width: 172px;
+    height: auto;
+    object-fit: contain;
+  }
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed
+    .rdms-nav-group
+    button
+    span:not(.rdms-nav-icon),
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed summary span {
+    display: inline;
+  }
   .rdms-app,
   .rdms-app.rdms-sidebar-collapsed {
     display: block;
