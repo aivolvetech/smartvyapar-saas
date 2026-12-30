@@ -49,6 +49,21 @@ async function waitForUrl(url, retries = 80) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+function extractCookies(res, fallback = '') {
+  const raw = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  if (raw.length === 0) {
+    const single = res.headers.get('set-cookie');
+    return single ? single.split(';')[0] : fallback;
+  }
+  const active = raw
+    .map((c) => c.split(';')[0])
+    .filter((pair) => {
+      const idx = pair.indexOf('=');
+      return idx > 0 && pair.slice(idx + 1).length > 0;
+    });
+  return active.length > 0 ? active.join('; ') : fallback;
+}
+
 async function jsonReq(baseUrl, pathname, { method = 'GET', cookie, bearer, headers = {}, body } = {}) {
   const res = await fetch(`${baseUrl}${pathname}`, {
     method,
@@ -408,7 +423,7 @@ test(
       });
       assert.equal(dualClientSignIn.status, 200);
       assert.equal(dualClientSignIn.json.twoFactorRedirect, true);
-      const dualClientChallengeCookie = dualClientSignIn.headers.get('set-cookie').split(';')[0];
+      const dualClientChallengeCookie = extractCookies(dualClientSignIn);
       const dualClientVerify = await jsonReq(baseUrl, '/api/auth/two-factor/verify-totp', {
         method: 'POST',
         cookie: dualClientChallengeCookie,
@@ -416,7 +431,7 @@ test(
         body: { code: generateTotp(dualSecret) }
       });
       assert.equal(dualClientVerify.status, 200);
-      const dualClientCookie = dualClientVerify.headers.get('set-cookie').split(';')[0];
+      const dualClientCookie = extractCookies(dualClientVerify);
       const dualClientBearer = dualClientVerify.headers.get('set-auth-token');
 
       // Dual-role user's CLIENT session MUST NOT access Platform Admin (Requirement 7 & 9)
