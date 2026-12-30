@@ -98,8 +98,7 @@ test(
       const statuses = [r1.status, r2.status].sort();
       assert.deepEqual(statuses, [201, 409]);
 
-      // 3. MFA aal1 rejection on CRITICAL action (delete_unused_record) when session is aal1
-      // Note: sales-fixture owner session is aal1 unless TOTP enrolled; verify aal1 is denied on CRITICAL
+      // 3. CRITICAL action (delete_unused_record) succeeds for aal2 owner, and rejects aal1 outsider
       const delPrev = await (
         await postOwner(`/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
           actionId: 'master_data.delete_unused_record',
@@ -111,7 +110,38 @@ test(
         confirmationToken: delPrev.plan.confirmationToken,
         payloadHash: delPrev.plan.payloadHash
       });
-      assert.equal(delConfirm.status, 403);
+      assert.equal(delConfirm.status, 201);
+      const delExec = await delConfirm.json();
+      assert.equal(delExec.status, 'SUCCEEDED');
+      assert.equal(delExec.result.data.deleted, true);
+
+      // Grant outsider aal1 permissions to preview, then confirm must fail with 403 (MFA aal2 required)
+      await admin.query(
+        `UPDATE sv_control.membership
+         SET grants = ARRAY['core.context.read','ai.action.use','master_data.products.update']::text[]
+         WHERE tenant_id = $1 AND user_id = $2`,
+        [f.tenant, f.outsider.id]
+      );
+      const aal1Prev = await (
+        await postOwner(
+          `/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`,
+          {
+            actionId: 'master_data.delete_unused_record',
+            rawInput: { entityType: 'PRODUCT', recordId: f.product, reason: 'Should fail aal1' }
+          },
+          f.outsider.cookie
+        )
+      ).json();
+      assert.equal(aal1Prev.plan.status, 'CONFIRMATION_REQUIRED');
+      const aal1Confirm = await postOwner(
+        `/tenants/${f.tenant}/m11/vyapar-ai/actions/${aal1Prev.plan.id}/confirm`,
+        {
+          confirmationToken: aal1Prev.plan.confirmationToken,
+          payloadHash: aal1Prev.plan.payloadHash
+        },
+        f.outsider.cookie
+      );
+      assert.equal(aal1Confirm.status, 403);
 
       // 4. Draft Sales Order create -> update_draft_order
       const soPrev = await (
