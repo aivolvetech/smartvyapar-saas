@@ -17,3 +17,7 @@
 | Unsupported statutory, platform, or deferred operations | Not presented as executable features | Backend capability registry and matrix |
 
 The UI is metadata-driven and does not assume a fixed count of actions. Final action coverage is the intersection of the server registry, tenant entitlements, and current user authorization.
+
+## Acceptance evidence
+
+The component harness exercised welcome, KPI, table, trend, comparison, product preview, sales-order preview, explicit success, cancellation, workflow plan/success, permission denial, capability registry, and action history states. It did not certify live backend DTOs, MFA, RLS, cross-tenant isolation, or financial persistence.

@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "type": "Synthetic API component acceptance; not live PostgreSQL or authenticated application E2E",
+  "checks": [
+    "Template download leaves customer upload empty; unvalidated commit disabled",
+    "XLSX upload uses safe base64 path, worksheet preview reloads, ambiguous mapping blocks validation and duplicate destination is disabled",
+    "Dependency creation requires individual confirmation and revalidation; scope/policy invalidate validation; uncertain retry uses identical payload/key and no false success",
+    "Job detail retrieval, permission-denied history state and incomplete-persistence unavailable state",
+    "Server business type and resume state reloaded; optional skipping uses supported PATCH",
+    "Assistant prevents overlapping requests, uses server provider mode, navigates supplied route; tours highlight real targets and recover from missing targets",
+    "Practice saves conceptual completion only through practice API; Escape collapses and restores focus"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "failedRequests": [],
+  "screenshots": [
+    "before-1920x1080.png",
+    "before-1366x768.png",
+    "before-768x1024.png",
+    "before-390x844.png",
+    "after-1920x1080.png",
+    "after-1366x768.png",
+    "after-768x1024.png",
+    "after-390x844.png",
+    "mapping-1920x1080.png",
+    "mapping-1366x768.png",
+    "mapping-768x1024.png",
+    "mapping-390x844.png"
+  ]
+}

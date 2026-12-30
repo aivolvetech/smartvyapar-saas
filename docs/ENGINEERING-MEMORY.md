@@ -7,6 +7,12 @@
 - **Verified**: Workspace package builds passed for shared types, API client, UI, auth client, client web, and Platform Admin. Authenticated browser acceptance, live database tests, hosted staging, screenshots, and P0 authentication isolation integration remain pending and are documented as release blockers.
 - **Planned**: Capture the 22 requested authenticated browser screenshots, run mutation/MFA/timeout/replay/cross-tenant regression scenarios, integrate the latest P0 auth baseline, and complete Antigravity handoff verification.
 
+## Unified Vyapar AI final QA closure (2026-12-30)
+
+- **Implemented**: Added component-level Chromium visual harness and responsive evidence for the Unified workspace. Fixed a real mobile layout defect discovered during review: the composer now remains visible in a full-height mobile flex layout while the conversation thread scrolls.
+- **Verified**: SMTP failure root cause was loopback sandbox denial (`connect EACCES`), not an email regression. With approved loopback access the full unit suite passed **137/137**. Synthetic Chromium harnesses passed and produced evidence under `docs/qa/evidence/unified-vyapar-ai/`.
+- **Evidence boundary**: The screenshots and harnesses are clearly labeled synthetic/component-level. Authenticated live backend acceptance, MFA, RLS, cross-tenant isolation, unknown transaction outcomes, and hosted staging remain unverified because no authorized synthetic accounts or disposable database configuration is present.
+
 ## M11.2 Vyapar AI Business Intelligence Assistant (2026-12-30)
 
 - **Implemented**: Created isolated `feature/m11-2-vyapar-ai-business-intelligence` from verified PR #30 head `df6faff03f86785ee32ffb2efd8ae7d23b3d41b7` (leaving PR #30, #31, #32 untouched).

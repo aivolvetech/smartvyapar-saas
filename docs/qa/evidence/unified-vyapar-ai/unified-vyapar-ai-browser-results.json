@@ -1,0 +1,26 @@
+{
+  "status": "passed",
+  "type": "Component-level Chromium visual acceptance with synthetic intercepted API responses; not live backend/auth acceptance",
+  "screenshots": [
+    "welcome-desktop.png",
+    "welcome-laptop.png",
+    "welcome-tablet.png",
+    "welcome-mobile.png",
+    "kpi-response.png",
+    "table-response.png",
+    "trend-response.png",
+    "comparison-response.png",
+    "product-preview.png",
+    "action-success.png",
+    "sales-order-preview.png",
+    "action-cancelled.png",
+    "workflow-plan.png",
+    "workflow-success.png",
+    "permission-denied.png",
+    "capabilities.png",
+    "action-history.png"
+  ],
+  "checks": [
+    "Welcome, BI cards, tables, charts, comparison, action preview/success/cancel, workflow, permission denial, capability registry, action history, and four responsive sizes rendered without browser errors."
+  ]
+}
