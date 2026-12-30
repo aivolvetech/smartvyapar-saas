@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
@@ -72,7 +72,12 @@ const askAiSchema = z.object({
   question: z.string().trim().min(1).max(1000),
   language: z.enum(['en', 'hi', 'hinglish']).optional(),
   routeContext: z.string().trim().max(120).optional(),
-  organizationId: uuidSchema.nullable().optional()
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional(),
+  conversationId: uuidSchema.nullable().optional(),
+  requestedTool: z.string().trim().max(80).optional(),
+  requestedToolArgs: z.record(z.string(), z.unknown()).optional()
 });
 
 const platformAiConfigSchema = z.object({
@@ -80,7 +85,12 @@ const platformAiConfigSchema = z.object({
   providerMode: z.enum(['DETERMINISTIC', 'OPENAI_COMPATIBLE', 'GEMINI', 'DISABLED']),
   monthlyRequestQuota: z.number().int().min(0).max(1000000).optional(),
   dailyRateLimit: z.number().int().min(0).max(10000).optional(),
-  retentionDays: z.number().int().min(1).max(365).optional()
+  retentionDays: z.number().int().min(1).max(365).optional(),
+  providerModel: z.string().trim().max(120).nullable().optional(),
+  allowExternalDataSharing: z.boolean().optional(),
+  concurrentLimit: z.number().int().min(1).max(20).optional(),
+  inputCostPer1kUsd: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/).optional(),
+  outputCostPer1kUsd: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/).optional()
 });
 
 @Controller()
@@ -423,9 +433,85 @@ export class SmartImportAiController {
         write: false,
         requiredPermission: 'core.context.read',
         targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
         declaredChannel: extractDeclaredChannel(req)
       });
       return this.vyaparAi.askAssistant(client, ctx, data);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/provider-status')
+  async getAiProviderStatus(@Req() req: Request, @Param('id') rawId: string) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.getProviderStatus(client, ctx);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/conversations')
+  async listAiConversations(@Req() req: Request, @Param('id') rawId: string) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.listConversations(client, ctx);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/conversations/:conversationId')
+  async getAiConversationMessages(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('conversationId') rawConvId: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const conversationId = validateInput(uuidSchema, rawConvId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.getConversationMessages(client, ctx, conversationId);
+    });
+  }
+
+  @Delete('v1/tenants/:id/m11/vyapar-ai/conversations/:conversationId')
+  async deleteAiConversation(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('conversationId') rawConvId: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const conversationId = validateInput(uuidSchema, rawConvId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.deleteConversation(client, ctx, conversationId);
     });
   }
 

@@ -40,7 +40,14 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_SECURE: z.enum(['true', 'false']).optional(),
   SMTP_USER: optionalNonPlaceholder,
-  SMTP_PASS: optionalNonPlaceholder
+  SMTP_PASS: optionalNonPlaceholder,
+  GEMINI_API_KEY: optionalNonPlaceholder,
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  GEMINI_API_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta'),
+  OPENAI_COMPATIBLE_API_KEY: optionalNonPlaceholder,
+  OPENAI_COMPATIBLE_BASE_URL: optionalNonPlaceholder,
+  OPENAI_COMPATIBLE_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
+  AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000)
 });
 
 export interface AppEnv {
@@ -71,6 +78,13 @@ export interface AppEnv {
   SMTP_SECURE?: 'true' | 'false';
   SMTP_USER?: string;
   SMTP_PASS?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL: string;
+  GEMINI_API_BASE_URL: string;
+  OPENAI_COMPATIBLE_API_KEY?: string;
+  OPENAI_COMPATIBLE_BASE_URL?: string;
+  OPENAI_COMPATIBLE_MODEL: string;
+  AI_PROVIDER_TIMEOUT_MS: number;
   authConfigured: boolean;
   databaseConfigured: boolean;
 }
@@ -100,6 +114,19 @@ export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
     const jwksUrl = new URL(parsed.OIDC_JWKS_URI);
     if (jwksUrl.protocol !== 'https:') {
       throw new Error('OIDC_JWKS_URI must use HTTPS');
+    }
+  }
+
+  if (parsed.NODE_ENV === 'production') {
+    const geminiUrl = new URL(parsed.GEMINI_API_BASE_URL);
+    if (geminiUrl.protocol !== 'https:') {
+      throw new Error('GEMINI_API_BASE_URL must use HTTPS in production');
+    }
+    if (parsed.OPENAI_COMPATIBLE_BASE_URL) {
+      const openaiUrl = new URL(parsed.OPENAI_COMPATIBLE_BASE_URL);
+      if (openaiUrl.protocol !== 'https:') {
+        throw new Error('OPENAI_COMPATIBLE_BASE_URL must use HTTPS in production');
+      }
     }
   }
 

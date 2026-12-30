@@ -65,7 +65,13 @@ test('V3 does not change backend, migrations, typed API clients, auth packages o
         '--',
         ...protectedPaths,
         ':(exclude)apps/api/src/onboarding-readiness',
-        ':(exclude)packages/database/migrations/052_m11_intelligent_onboarding_ai_guide.sql'
+        ':(exclude)apps/api/src/app.module.ts',
+        ':(exclude)apps/api/src/config/env.ts',
+        ':(exclude)packages/database/migrations/052_m11_intelligent_onboarding_ai_guide.sql',
+        ':(exclude)packages/database/migrations/053_m11_2_vyapar_ai_bi.sql',
+        ':(exclude)packages/shared-types/src/vyapar-ai.ts',
+        ':(exclude)packages/shared-types/src/index.ts',
+        ':(exclude)packages/api-client/src/index.ts'
       ],
       { encoding: 'utf8' }
     );

@@ -3788,9 +3788,38 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     askVyaparAi: (
       tenantId: string,
-      body: { question: string; language?: 'en' | 'hi' | 'hinglish'; routeContext?: string; organizationId?: string | null }
+      body: {
+        question: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        routeContext?: string;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+      }
     ) =>
-      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/ask`, 'POST', body),
+      request<import('@sv/shared-types').VyaparAiStructuredAnswer>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/ask`,
+        'POST',
+        body
+      ),
+    getAiProviderStatus: (tenantId: string) =>
+      request<import('@sv/shared-types').VyaparAiProviderStatusDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/provider-status`
+      ),
+    listAiConversations: (tenantId: string) =>
+      request<import('@sv/shared-types').VyaparAiConversationSummaryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations`
+      ),
+    getAiConversationMessages: (tenantId: string, conversationId: string) =>
+      request<import('@sv/shared-types').VyaparAiConversationMessageDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations/${encodeURIComponent(conversationId)}`
+      ),
+    deleteAiConversation: (tenantId: string, conversationId: string) =>
+      request<{ deleted: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations/${encodeURIComponent(conversationId)}`,
+        'DELETE'
+      ),
     getPlatformTenantAiConfig: (tenantId: string) =>
       request<Record<string, unknown>>(`/platform/tenants/${encodeURIComponent(tenantId)}/ai-config`),
     updatePlatformTenantAiConfig: (tenantId: string, body: Record<string, unknown>) =>

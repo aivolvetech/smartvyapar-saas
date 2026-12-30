@@ -1,5 +1,17 @@
 # Engineering Memory
 
+## M11.2 Vyapar AI Business Intelligence Assistant (2026-12-30)
+
+- **Implemented**: Created isolated `feature/m11-2-vyapar-ai-business-intelligence` from verified PR #30 head `df6faff03f86785ee32ffb2efd8ae7d23b3d41b7` (leaving PR #30, #31, #32 untouched).
+- **Implemented (Backend & DB)**:
+  - Additive migration `053_m11_2_vyapar_ai_bi.sql` adding `sv_data.ai_conversation`, `sv_data.ai_conversation_message`, and `sv_data.ai_active_request` (`ENABLE` + `FORCE RLS` bound to `request_tenant()` + `request_user()`), plus `sv_control.ai_tenant_config` metadata (`provider_model`, `allow_external_data_sharing`, `concurrent_limit`, token rates). Note: Upon reconciling PR #32 (MFA Policy) into foundation ahead of M11.2, final ordering becomes `052` (M11), `053` (MFA Policy), `054` (M11.2 BI).
+  - Strictly read-only `BiToolRegistryService` (`get_sales_summary`, `get_purchase_summary`, `get_inventory_summary`, `get_accounting_summary`, `get_party_outstanding`, `get_distribution_performance`, `lookup_business_record`, `compare_business_periods`) backed by `AccountingService`, `InventoryOperationsService`, `DistributionReportService`, `StandardObjectAdapterService` (FLS), bounded 400-day windows, `statement_timeout = '5000ms'`, exact BigInt decimal arithmetic, and per-tool entitlement/RBAC/scope enforcement.
+  - Multilingual Hindi/English/Hinglish planner (`bi-nlp-planner.helper.ts`) with 5-turn follow-up context, scope-change invalidation, ambiguity clarification, and read-only mutation refusal.
+  - Real `GEMINI` (`generateContent` tool calling) and `OPENAI_COMPATIBLE` (`/chat/completions` tool calling) adapters (`ai-provider-adapter.service.ts`) with server env key validation, `allow_external_data_sharing` consent check, real token metering, and safe deterministic fallback.
+  - Typed `@sv/shared-types` & `@sv/api-client` contracts preserving backward compatibility with M11 `VyaparAiDrawer`.
+- **Verified**: All 9 workspaces built & typechecked, ESLint (`0` errors), secret scan (`0` findings), npm audit (`0` vulnerabilities), `133/133` unit tests (`m11-2-bi-unit.test.mjs`), and `5/5` Premium V3 parity checks. Live PostgreSQL 18 BI acceptance (`m11-2-bi-live.test.mjs`) submitted to GitHub Actions CI.
+- **Planned / remaining**: Codex frontend UI integration per [M11.2 Codex Frontend Handoff](qa/M11-2-CODEX-FRONTEND-HANDOFF.md); reconcile PR #30, #31, #32 and M11.2 migrations (`052`/`053`/`054`) upon Product Owner merge approval.
+
 ## Controlled Enterprise Integration: M11 Backend + M11 Frontend + Premium Enterprise UI V3 (2026-12-29)
 
 - **Implemented**: Created isolated integration branch `integration/m11-premium-enterprise-v3` from `feature/enterprise-saas-foundation` (`c7af70143e65daec12c75c37f53224be31b1a76d`), merging PR #26 (`8a2abaa66b34e05acd40eeb11e14c9a6d8a34662`) and PR #28 (`e8f9be6a47f883cdb5aa1d9bafc56f58d9c3d212`, inclusive of PR #27 `91e685e891eb72eec3bd91871485c3c2f2207b8c`) with zero merge conflicts in code.
