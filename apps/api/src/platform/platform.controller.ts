@@ -16,7 +16,9 @@ import type {
   AuditLogDto,
   PlatformDashboardDto,
   PlatformTenantDetailDto,
-  PlatformTenantSummary
+  PlatformTenantSummary,
+  TenantMfaPolicy,
+  TenantMfaPolicyDto
 } from '@sv/shared-types';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -46,6 +48,14 @@ const supportSessionSchema = z
     reason: z.string().trim().min(10).max(500),
     accessScope: z.enum(['METADATA_ONLY', 'DIAGNOSTICS']),
     durationMinutes: z.number().int().min(5).max(240).default(30)
+  })
+  .strict();
+
+const mfaPolicyUpdateSchema = z
+  .object({
+    mfaPolicy: z.enum(['REQUIRED', 'OPTIONAL', 'DISABLED']),
+    confirm: z.literal(true),
+    reason: z.string().trim().min(5).max(500)
   })
   .strict();
 
@@ -170,7 +180,12 @@ export class PlatformController {
                   t.trial_ends_at, t.created_at,
                   l.status AS license_status, l.seats, l.expires_at,
                   (SELECT count(*)::int FROM sv_control.membership m WHERE m.tenant_id = t.id AND m.active) AS assigned_seats,
-                  ts.timezone, ts.currency_code, ts.locale
+                  ts.timezone, ts.currency_code, ts.locale,
+                  COALESCE(ts.mfa_policy, CASE WHEN ts.mfa_required_for_all = true THEN 'REQUIRED' ELSE 'OPTIONAL' END) AS mfa_policy,
+                  ts.mfa_required_for_all,
+                  ts.mfa_policy_updated_at,
+                  ts.mfa_policy_updated_by,
+                  ts.mfa_policy_reason
            FROM sv_control.tenant t
            LEFT JOIN sv_control.license l ON l.tenant_id = t.id
            LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
@@ -182,6 +197,143 @@ export class PlatformController {
         throw new BadRequestException('Unknown tenant');
       }
       return row;
+    });
+  }
+
+  @Get('tenants/:id/mfa-policy')
+  @ApiOperation({ summary: 'Read authoritative tenant MFA policy from platform control plane' })
+  async getTenantMfaPolicy(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<TenantMfaPolicyDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity);
+      const row = (
+        await client.query<{
+          tenant_id: string;
+          mfa_policy: TenantMfaPolicy | null;
+          mfa_required_for_all: boolean | null;
+          mfa_policy_updated_at: string | null;
+          mfa_policy_updated_by: string | null;
+          mfa_policy_reason: string | null;
+        }>(
+          `SELECT t.id AS tenant_id,
+                  ts.mfa_policy,
+                  ts.mfa_required_for_all,
+                  ts.mfa_policy_updated_at,
+                  ts.mfa_policy_updated_by,
+                  ts.mfa_policy_reason
+           FROM sv_control.tenant t
+           LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+           WHERE t.id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (!row) {
+        throw new BadRequestException('Unknown tenant');
+      }
+      const effectivePolicy: TenantMfaPolicy =
+        row.mfa_policy ?? (row.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL');
+      return {
+        tenant_id: row.tenant_id,
+        mfa_policy: effectivePolicy,
+        mfa_required_for_all: effectivePolicy === 'REQUIRED',
+        updated_at: row.mfa_policy_updated_at,
+        updated_by: row.mfa_policy_updated_by,
+        reason: row.mfa_policy_reason,
+        existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'
+      };
+    });
+  }
+
+  @Patch('tenants/:id/mfa-policy')
+  @ApiOperation({ summary: 'Update tenant-wide MFA policy (REQUIRED | OPTIONAL | DISABLED) with mandatory platform MFA and audit' })
+  async updateTenantMfaPolicy(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<TenantMfaPolicyDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(mfaPolicyUpdateSchema, body);
+    const mfaRequiredForAll = data.mfaPolicy === 'REQUIRED';
+
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+      const prev = (
+        await client.query<{
+          id: string;
+          mfa_policy: TenantMfaPolicy | null;
+          mfa_required_for_all: boolean | null;
+        }>(
+          `SELECT t.id, ts.mfa_policy, ts.mfa_required_for_all
+           FROM sv_control.tenant t
+           LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+           WHERE t.id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      if (!prev) {
+        throw new BadRequestException('Unknown tenant');
+      }
+      const previousPolicy: TenantMfaPolicy =
+        prev.mfa_policy ?? (prev.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL');
+
+      const updated = (
+        await client.query<{
+          tenant_id: string;
+          mfa_policy: TenantMfaPolicy;
+          mfa_required_for_all: boolean;
+          mfa_policy_updated_at: string;
+          mfa_policy_updated_by: string;
+          mfa_policy_reason: string;
+        }>(
+          `INSERT INTO sv_control.tenant_settings (
+             tenant_id, mfa_policy, mfa_required_for_all,
+             mfa_policy_updated_at, mfa_policy_updated_by, mfa_policy_reason
+           ) VALUES ($1, $2, $3, now(), $4, $5)
+           ON CONFLICT (tenant_id)
+           DO UPDATE SET mfa_policy = excluded.mfa_policy,
+                         mfa_required_for_all = excluded.mfa_required_for_all,
+                         mfa_policy_updated_at = now(),
+                         mfa_policy_updated_by = excluded.mfa_policy_updated_by,
+                         mfa_policy_reason = excluded.mfa_policy_reason
+           RETURNING tenant_id, mfa_policy, mfa_required_for_all,
+                     mfa_policy_updated_at, mfa_policy_updated_by, mfa_policy_reason`,
+          [tenantId, data.mfaPolicy, mfaRequiredForAll, identity.id, data.reason]
+        )
+      ).rows[0]!;
+
+      await client.query(
+        `INSERT INTO sv_control.audit (
+           tenant_id, actor, action, entity_type, entity_id, outcome, reason,
+           before_state, after_state, details
+         ) VALUES ($1, $2, 'TENANT_MFA_POLICY_UPDATED', 'tenant_settings', $1, 'SUCCESS', $3, $4, $5, $6)`,
+        [
+          tenantId,
+          identity.id,
+          data.reason,
+          JSON.stringify({ mfa_policy: previousPolicy, mfa_required_for_all: previousPolicy === 'REQUIRED' }),
+          JSON.stringify({ mfa_policy: data.mfaPolicy, mfa_required_for_all: mfaRequiredForAll }),
+          JSON.stringify({
+            previous_policy: previousPolicy,
+            new_policy: data.mfaPolicy,
+            reason: data.reason
+          })
+        ]
+      );
+
+      return {
+        tenant_id: updated.tenant_id,
+        mfa_policy: updated.mfa_policy,
+        mfa_required_for_all: updated.mfa_required_for_all,
+        updated_at: updated.mfa_policy_updated_at,
+        updated_by: updated.mfa_policy_updated_by,
+        reason: updated.mfa_policy_reason,
+        existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'
+      };
     });
   }
 

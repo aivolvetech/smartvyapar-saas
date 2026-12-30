@@ -5,7 +5,12 @@ import {
   type EntitlementAccessDecision,
   type SubscriptionStatus
 } from '@sv/authorization';
-import type { AuthenticatedIdentity, ClientChannel, TenantRole } from '@sv/shared-types';
+import type {
+  AuthenticatedIdentity,
+  ClientChannel,
+  TenantMfaPolicy,
+  TenantRole
+} from '@sv/shared-types';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 
@@ -25,6 +30,8 @@ export interface VerifiedTenantContext {
   allowedBranches: string[];
   allowedWarehouses: string[];
   executionPrincipal?: 'HUMAN_SESSION' | 'WORKER_DELEGATED';
+  tenantMfaPolicy?: TenantMfaPolicy;
+  effectiveMfaRequired?: boolean;
 }
 
 export interface ScopeEnforcementOptions {
@@ -50,6 +57,7 @@ export type TenantEndpointPolicy =
       admin: false;
       nonInteractiveWorker?: boolean;
       eventCreatedAt?: string | null;
+      allowAal1ForMfaStatus?: boolean;
     } & ScopeEnforcementOptions)
   | ({
       category: 'CORE_ADMIN';
@@ -75,6 +83,39 @@ export type TenantEndpointPolicy =
     };
 
 const VALID_CHANNELS = new Set<string>(['WEB', 'API', 'DESKTOP', 'MOBILE']);
+
+export function resolveEffectiveTenantMfaPolicy(input: {
+  systemMfaPolicy?: TenantMfaPolicy | null;
+  systemMfaRequiredForAll?: boolean | null;
+  systemUpdatedAt?: string | null;
+  platformMfaPolicy?: TenantMfaPolicy | null;
+  platformMfaRequiredForAll?: boolean | null;
+  platformUpdatedAt?: string | null;
+}): TenantMfaPolicy {
+  const sysMs = input.systemUpdatedAt ? Date.parse(input.systemUpdatedAt) : NaN;
+  const platMs = input.platformUpdatedAt ? Date.parse(input.platformUpdatedAt) : NaN;
+  const platformIsAuthoritative =
+    Boolean(input.platformMfaPolicy) &&
+    Number.isFinite(platMs) &&
+    (!Number.isFinite(sysMs) || platMs >= sysMs);
+
+  if (platformIsAuthoritative && input.platformMfaPolicy) {
+    return input.platformMfaPolicy;
+  }
+  if (input.systemMfaPolicy) {
+    return input.systemMfaPolicy;
+  }
+  if (input.systemMfaRequiredForAll === true) {
+    return 'REQUIRED';
+  }
+  if (input.platformMfaPolicy) {
+    return input.platformMfaPolicy;
+  }
+  if (input.platformMfaRequiredForAll === true) {
+    return 'REQUIRED';
+  }
+  return 'OPTIONAL';
+}
 
 /**
  * Extracts optional self-declared channel hint from request headers.
@@ -207,29 +248,64 @@ export async function verifyTenantContext(
     }
   }
 
-  // Enforce stored tenant system security policies (session timeout & mandatory MFA apply to human interactive sessions;
+  // Enforce stored tenant system security policies (session timeout & effective MFA policy apply to human interactive sessions;
   // authorized non-interactive worker execution is bound explicitly without fabricating synthetic aal2 MFA)
-  const sysSec = (
-    await client.query<{ session_timeout_minutes: number; mfa_required_for_all: boolean }>(
-      `SELECT session_timeout_minutes, mfa_required_for_all
-       FROM sv_data.system_settings
-       WHERE tenant_id = $1`,
-      [tenantId]
-    )
-  ).rows[0];
-  if (sysSec && !isWorkerDelegated) {
-    const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
-    if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
-      const activityMs = Date.parse(activityIso);
-      if (
-        Number.isFinite(activityMs) &&
-        Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000
-      ) {
-        throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
+  let tenantMfaPolicy: TenantMfaPolicy = 'OPTIONAL';
+  let effectiveMfaRequired = false;
+  if (!isWorkerDelegated) {
+    const sysSec = (
+      await client.query<{
+        session_timeout_minutes: number | null;
+        mfa_required_for_all: boolean | null;
+        mfa_policy: TenantMfaPolicy | null;
+        updated_at: string | null;
+        platform_mfa_policy: TenantMfaPolicy | null;
+        platform_mfa_required_for_all: boolean | null;
+        platform_mfa_policy_updated_at: string | null;
+        personal_mfa_enrolled: boolean;
+      }>(
+        `SELECT ss.session_timeout_minutes,
+                ss.mfa_required_for_all,
+                ss.mfa_policy,
+                ss.updated_at,
+                ts.mfa_policy AS platform_mfa_policy,
+                ts.mfa_required_for_all AS platform_mfa_required_for_all,
+                ts.mfa_policy_updated_at AS platform_mfa_policy_updated_at,
+                sv_auth.is_user_mfa_enrolled($2::uuid) AS personal_mfa_enrolled
+         FROM sv_control.tenant t
+         LEFT JOIN sv_data.system_settings ss ON ss.tenant_id = t.id
+         LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+         WHERE t.id = $1`,
+        [tenantId, identity.id]
+      )
+    ).rows[0];
+    if (sysSec) {
+      const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
+      if (activityIso && sysSec.session_timeout_minutes !== null && Number.isFinite(sysSec.session_timeout_minutes)) {
+        const activityMs = Date.parse(activityIso);
+        if (
+          Number.isFinite(activityMs) &&
+          Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000
+        ) {
+          throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
+        }
       }
-    }
-    if (sysSec.mfa_required_for_all && identity.aal !== 'aal2') {
-      throw new ForbiddenException('Tenant security policy requires verified MFA (aal2)');
+      tenantMfaPolicy = resolveEffectiveTenantMfaPolicy({
+        systemMfaPolicy: sysSec.mfa_policy,
+        systemMfaRequiredForAll: sysSec.mfa_required_for_all,
+        systemUpdatedAt: sysSec.updated_at,
+        platformMfaPolicy: sysSec.platform_mfa_policy,
+        platformMfaRequiredForAll: sysSec.platform_mfa_required_for_all,
+        platformUpdatedAt: sysSec.platform_mfa_policy_updated_at
+      });
+      effectiveMfaRequired =
+        tenantMfaPolicy === 'REQUIRED' ||
+        (tenantMfaPolicy === 'OPTIONAL' && Boolean(sysSec.personal_mfa_enrolled));
+      const allowMfaStatusOnly =
+        policy.category === 'CORE_TENANT' && policy.allowAal1ForMfaStatus === true;
+      if (!allowMfaStatusOnly && effectiveMfaRequired && identity.aal !== 'aal2') {
+        throw new ForbiddenException('Tenant security policy requires verified MFA (aal2)');
+      }
     }
   }
 
@@ -370,7 +446,8 @@ export async function verifyTenantContext(
     const adminAllowed = canTenantAdmin(
       identity,
       { tenantId, userId: identity.id, active: row.active, role: row.role },
-      tenantId
+      tenantId,
+      { requireMfa: tenantMfaPolicy !== 'DISABLED' }
     );
     if (!adminAllowed) {
       throw new ForbiddenException('Tenant administrator MFA (aal2) required');
@@ -392,7 +469,9 @@ export async function verifyTenantContext(
       allowedModules: row.allowed_modules ?? [],
       allowedOrganizations: [],
       allowedBranches: [],
-      allowedWarehouses: []
+      allowedWarehouses: [],
+      tenantMfaPolicy,
+      effectiveMfaRequired
     };
   }
 
@@ -593,7 +672,8 @@ export async function verifyTenantContext(
         active: row.active,
         role: row.role
       },
-      tenantId
+      tenantId,
+      { requireMfa: tenantMfaPolicy !== 'DISABLED' }
     );
     if (!adminAllowed) {
       throw new ForbiddenException('Tenant administrator MFA (aal2) required');
@@ -615,7 +695,9 @@ export async function verifyTenantContext(
     allowedOrganizations,
     allowedBranches,
     allowedWarehouses,
-    executionPrincipal: isWorkerDelegated ? 'WORKER_DELEGATED' : 'HUMAN_SESSION'
+    executionPrincipal: isWorkerDelegated ? 'WORKER_DELEGATED' : 'HUMAN_SESSION',
+    tenantMfaPolicy,
+    effectiveMfaRequired
   };
 }
 

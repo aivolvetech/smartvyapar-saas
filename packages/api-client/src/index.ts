@@ -13,6 +13,8 @@ import type {
   CustomerAddressDto,
   CustomerDto,
   CustomerType,
+  DisablePersonalMfaDto,
+  DisablePersonalMfaResultDto,
   EmailDeliveryResultDto,
   InAppNotificationDto,
   InvitationPreviewDto,
@@ -25,6 +27,7 @@ import type {
   InventoryTransactionStatus,
   InventoryTransactionType,
   InventoryValuationHistoryDto,
+  PersonalMfaStatusDto,
   PhysicalStockCountDto,
   PriceBookDto,
   PriceBookEntryDto,
@@ -35,6 +38,9 @@ import type {
   ProductDto,
   ProductType,
   ProductUomDto,
+  TenantMfaPolicy,
+  TenantMfaPolicyDto,
+  UpdatePlatformTenantMfaPolicyDto,
   PurchaseDocumentKind,
   PurchaseDocumentDetail,
   PurchaseDocumentSummary,
@@ -327,6 +333,19 @@ export function createApiClient(config: ApiClientConfig) {
     updateTenantFeature: (tenantId: string, payload: UpdateFeatureRequest) =>
       request<{ ok: boolean }>(
         `/platform/tenants/${encodeURIComponent(tenantId)}/feature`,
+        'PATCH',
+        payload
+      ),
+    getPlatformTenantMfaPolicy: (tenantId: string) =>
+      request<TenantMfaPolicyDto>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/mfa-policy`
+      ),
+    updatePlatformTenantMfaPolicy: (
+      tenantId: string,
+      payload: UpdatePlatformTenantMfaPolicyDto
+    ) =>
+      request<TenantMfaPolicyDto>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/mfa-policy`,
         'PATCH',
         payload
       ),
@@ -915,11 +934,20 @@ export function createApiClient(config: ApiClientConfig) {
         auditRetentionDays?: number;
         sessionTimeoutMinutes?: number;
         mfaRequiredForAll?: boolean;
+        mfaPolicy?: TenantMfaPolicy;
       }
     ) =>
       request<SystemSettingsDto>(
         `/tenants/${encodeURIComponent(tenantId)}/system-settings`,
         'PATCH',
+        payload
+      ),
+    getPersonalMfaStatus: (tenantId: string) =>
+      request<PersonalMfaStatusDto>(`/tenants/${encodeURIComponent(tenantId)}/mfa/status`),
+    disablePersonalMfa: (tenantId: string, payload: DisablePersonalMfaDto) =>
+      request<DisablePersonalMfaResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/mfa/disable`,
+        'POST',
         payload
       ),
     listNumberSequences: (tenantId: string) =>

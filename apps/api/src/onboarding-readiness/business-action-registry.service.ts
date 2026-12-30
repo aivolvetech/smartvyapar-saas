@@ -181,12 +181,26 @@ export class BusinessActionRegistryService {
         `Tenant license/subscription does not include module: ${def.requiredModule}`
       );
     }
-    const requiresMfa = def.requiresMfa || def.riskLevel === 'HIGH' || def.riskLevel === 'CRITICAL';
+    const requiresMfa = this.isActionMfaRequired(ctx, def);
     if (options.requireMfaNow && requiresMfa && options.actorAal !== 'aal2') {
       throw new ForbiddenException(
         `Action ${def.actionId} (${def.riskLevel}) requires MFA verification (aal2).`
       );
     }
+  }
+
+  isActionMfaRequired(ctx: VerifiedTenantContext, def: BusinessActionDefinition<any>): boolean {
+    const baseRequiresMfa = def.requiresMfa || def.riskLevel === 'HIGH' || def.riskLevel === 'CRITICAL';
+    if (ctx.tenantMfaPolicy === 'DISABLED') {
+      return false;
+    }
+    if (ctx.tenantMfaPolicy === 'REQUIRED') {
+      return true;
+    }
+    if (ctx.tenantMfaPolicy === 'OPTIONAL') {
+      return Boolean(ctx.effectiveMfaRequired);
+    }
+    return baseRequiresMfa;
   }
 
   listCapabilitiesForContext(
@@ -208,7 +222,7 @@ export class BusinessActionRegistryService {
         requiredFeature: def.requiredFeature,
         requiredModule: def.requiredModule,
         requiresConfirmation: def.requiresConfirmation,
-        requiresMfa: def.requiresMfa || def.riskLevel === 'HIGH' || def.riskLevel === 'CRITICAL',
+        requiresMfa: this.isActionMfaRequired(ctx, def),
         supportsApprovalWorkflow: def.supportsApprovalWorkflow,
         supportsReversal: def.supportsReversal,
         reversalActionId: def.reversalActionId,
@@ -236,6 +250,7 @@ export class BusinessActionRegistryService {
       return { definition: def, validation, preview: null };
     }
     const preview = await def.buildPreview(runtime, validation.normalizedInput);
+    preview.requiresMfa = this.isActionMfaRequired(runtime.ctx, def);
     return { definition: def, validation, preview };
   }
 
@@ -260,6 +275,7 @@ export class BusinessActionRegistryService {
       );
     }
     const preview = await def.buildPreview(runtime, validation.normalizedInput);
+    preview.requiresMfa = this.isActionMfaRequired(runtime.ctx, def);
     const result = await def.execute(runtime, validation.normalizedInput);
     return { definition: def, preview, result };
   }

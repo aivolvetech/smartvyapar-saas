@@ -1,20 +1,29 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { canDelegate } from '@sv/authorization';
 import type {
   BranchDto,
   CompanyProfileDto,
+  DisablePersonalMfaResultDto,
   NumberSequenceDto,
   OrganizationDto,
   OrganizationSettingsDto,
+  PersonalMfaStatusDto,
   SystemSettingsDto,
+  TenantMfaPolicy,
   WarehouseDto
 } from '@sv/shared-types';
+import { verifyPassword } from 'better-auth/crypto';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { assertAndConsumeQuota } from '../common/quota.helper.js';
-import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
+import {
+  extractDeclaredChannel,
+  resolveEffectiveTenantMfaPolicy,
+  verifyTenantContext
+} from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -84,7 +93,16 @@ const systemSettingsSchema = z
     defaultLocale: z.string().trim().min(2).max(32).optional(),
     auditRetentionDays: z.number().int().min(30).max(3650).optional(),
     sessionTimeoutMinutes: z.number().int().min(15).max(1440).optional(),
-    mfaRequiredForAll: z.boolean().optional()
+    mfaRequiredForAll: z.boolean().optional(),
+    mfaPolicy: z.enum(['REQUIRED', 'OPTIONAL', 'DISABLED']).optional()
+  })
+  .strict();
+
+const disablePersonalMfaSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    totpCode: z.string().trim().min(6).max(16).optional(),
+    confirm: z.literal(true)
   })
   .strict();
 
@@ -1070,24 +1088,69 @@ export class OrganizationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       const existing = (
-        await client.query<SystemSettingsDto>(
-          `SELECT tenant_id, date_format, time_format, number_format, default_locale,
-                  audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at
-           FROM sv_data.system_settings
-           WHERE tenant_id = $1`,
+        await client.query<
+          SystemSettingsDto & {
+            platform_mfa_policy: TenantMfaPolicy | null;
+            platform_mfa_required_for_all: boolean | null;
+            platform_mfa_policy_updated_at: string | null;
+          }
+        >(
+          `SELECT ss.tenant_id, ss.date_format, ss.time_format, ss.number_format, ss.default_locale,
+                  ss.audit_retention_days, ss.session_timeout_minutes, ss.mfa_required_for_all,
+                  ss.mfa_policy, ss.updated_at,
+                  ts.mfa_policy AS platform_mfa_policy,
+                  ts.mfa_required_for_all AS platform_mfa_required_for_all,
+                  ts.mfa_policy_updated_at AS platform_mfa_policy_updated_at
+           FROM sv_data.system_settings ss
+           LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = ss.tenant_id
+           WHERE ss.tenant_id = $1`,
           [tenantId]
         )
       ).rows[0];
       if (existing) {
-        return existing;
+        const effectivePolicy = resolveEffectiveTenantMfaPolicy({
+          systemMfaPolicy: existing.mfa_policy,
+          systemMfaRequiredForAll: existing.mfa_required_for_all,
+          systemUpdatedAt: existing.updated_at,
+          platformMfaPolicy: existing.platform_mfa_policy,
+          platformMfaRequiredForAll: existing.platform_mfa_required_for_all,
+          platformUpdatedAt: existing.platform_mfa_policy_updated_at
+        });
+        return {
+          tenant_id: existing.tenant_id,
+          date_format: existing.date_format,
+          time_format: existing.time_format,
+          number_format: existing.number_format,
+          default_locale: existing.default_locale,
+          audit_retention_days: existing.audit_retention_days,
+          session_timeout_minutes: existing.session_timeout_minutes,
+          mfa_required_for_all: effectivePolicy === 'REQUIRED',
+          mfa_policy: effectivePolicy,
+          updated_at: existing.updated_at
+        };
       }
+      const platformSetting = (
+        await client.query<{
+          mfa_policy: TenantMfaPolicy | null;
+          mfa_required_for_all: boolean | null;
+        }>(
+          `SELECT mfa_policy, mfa_required_for_all
+           FROM sv_control.tenant_settings
+           WHERE tenant_id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
+      const initialPolicy: TenantMfaPolicy =
+        platformSetting?.mfa_policy ??
+        (platformSetting?.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL');
       return (
         await client.query<SystemSettingsDto>(
-          `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
+          `INSERT INTO sv_data.system_settings (tenant_id, mfa_required_for_all, mfa_policy)
+           VALUES ($1, $2, $3)
            ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
            RETURNING tenant_id, date_format, time_format, number_format, default_locale,
-                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at`,
-          [tenantId]
+                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, mfa_policy, updated_at`,
+          [tenantId, initialPolicy === 'REQUIRED', initialPolicy]
         )
       ).rows[0]!;
     });
@@ -1103,6 +1166,15 @@ export class OrganizationController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(systemSettingsSchema, body);
+    const nextPolicy: TenantMfaPolicy | null =
+      data.mfaPolicy ??
+      (data.mfaRequiredForAll !== undefined
+        ? data.mfaRequiredForAll
+          ? 'REQUIRED'
+          : 'OPTIONAL'
+        : null);
+    const nextRequiredForAll: boolean | null =
+      nextPolicy !== null ? nextPolicy === 'REQUIRED' : (data.mfaRequiredForAll ?? null);
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
         category: 'CORE_ADMIN',
@@ -1111,14 +1183,11 @@ export class OrganizationController {
         requiredPermission: 'admin.company',
         declaredChannel: extractDeclaredChannel(req)
       });
-      const updated = (
-        await client.query<SystemSettingsDto>(
-          `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
-           ON CONFLICT (tenant_id) DO NOTHING`,
-          [tenantId]
-        )
+      await client.query(
+        `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
+         ON CONFLICT (tenant_id) DO NOTHING`,
+        [tenantId]
       );
-      void updated;
       const res = (
         await client.query<SystemSettingsDto>(
           `UPDATE sv_data.system_settings
@@ -1129,10 +1198,11 @@ export class OrganizationController {
                audit_retention_days = COALESCE($6, audit_retention_days),
                session_timeout_minutes = COALESCE($7, session_timeout_minutes),
                mfa_required_for_all = COALESCE($8, mfa_required_for_all),
+               mfa_policy = COALESCE($9, mfa_policy),
                updated_at = now()
            WHERE tenant_id = $1
            RETURNING tenant_id, date_format, time_format, number_format, default_locale,
-                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at`,
+                     audit_retention_days, session_timeout_minutes, mfa_required_for_all, mfa_policy, updated_at`,
           [
             tenantId,
             data.dateFormat ?? null,
@@ -1141,7 +1211,8 @@ export class OrganizationController {
             data.defaultLocale ?? null,
             data.auditRetentionDays ?? null,
             data.sessionTimeoutMinutes ?? null,
-            data.mfaRequiredForAll ?? null
+            nextRequiredForAll,
+            nextPolicy
           ]
         )
       ).rows[0]!;
@@ -1152,6 +1223,155 @@ export class OrganizationController {
       );
       return res;
     });
+  }
+
+  @Get('mfa/status')
+  @ApiOperation({ summary: 'Get current user effective MFA status and tenant MFA policy' })
+  async getPersonalMfaStatus(
+    @Req() req: Request,
+    @Param('id') rawId: string
+  ): Promise<PersonalMfaStatusDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        allowAal1ForMfaStatus: true,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const enrolledRow = (
+        await client.query<{ enrolled: boolean }>(
+          `SELECT sv_auth.is_user_mfa_enrolled($1::uuid) AS enrolled`,
+          [identity.id]
+        )
+      ).rows[0];
+      const personalEnrolled = Boolean(enrolledRow?.enrolled);
+      const tenantPolicy = ctx.tenantMfaPolicy ?? 'OPTIONAL';
+      return {
+        tenant_id: tenantId,
+        user_id: identity.id,
+        tenant_policy: tenantPolicy,
+        mfa_required_for_all: tenantPolicy === 'REQUIRED',
+        personal_mfa_enrolled: personalEnrolled,
+        session_aal: identity.aal,
+        effective_mfa_required: ctx.effectiveMfaRequired ?? false,
+        can_enroll: tenantPolicy !== 'DISABLED',
+        can_disable_personal_mfa: tenantPolicy !== 'REQUIRED' && personalEnrolled,
+        existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'
+      };
+    });
+  }
+
+  @Post('mfa/disable')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Securely disable personal TOTP MFA after password reauthentication (blocked when policy is REQUIRED)' })
+  async disablePersonalMfa(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<DisablePersonalMfaResultDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(disablePersonalMfaSchema, body);
+
+    const ctx = await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const verified = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        allowAal1ForMfaStatus: true,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      if (verified.tenantMfaPolicy === 'REQUIRED') {
+        throw new ForbiddenException(
+          'Personal MFA cannot be disabled while tenant MFA policy is REQUIRED'
+        );
+      }
+      if (verified.effectiveMfaRequired && identity.aal !== 'aal2') {
+        throw new ForbiddenException(
+          'MFA verification (aal2) is required before disabling personal MFA'
+        );
+      }
+      return verified;
+    });
+    void ctx;
+
+    const ipAddress = req.ip ?? null;
+    const userAgent =
+      typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+
+    const revokedCount = await this.databaseService.withAuth(async (authClient) => {
+      const account = (
+        await authClient.query<{ password: string | null; email: string }>(
+          `SELECT a.password, u.email
+           FROM sv_auth.ba_user u
+           LEFT JOIN sv_auth.ba_account a
+             ON a."userId" = u.id AND a."providerId" = 'credential'
+           WHERE u.id = $1`,
+          [identity.id]
+        )
+      ).rows[0];
+      if (!account || !account.password) {
+        throw new UnauthorizedException('Password reauthentication is required to disable MFA');
+      }
+      const validPassword = await verifyPassword({
+        hash: account.password,
+        password: data.currentPassword
+      });
+      if (!validPassword) {
+        throw new UnauthorizedException('Invalid current password');
+      }
+
+      const enrolledCheck = (
+        await authClient.query<{ enrolled: boolean }>(
+          `SELECT sv_auth.is_user_mfa_enrolled($1::uuid) AS enrolled`,
+          [identity.id]
+        )
+      ).rows[0];
+      if (!enrolledCheck?.enrolled) {
+        throw new BadRequestException('Personal MFA is not currently enabled');
+      }
+
+      await authClient.query(`DELETE FROM sv_auth.ba_two_factor WHERE "userId" = $1`, [identity.id]);
+      await authClient.query(
+        `UPDATE sv_auth.ba_user
+         SET "twoFactorEnabled" = false, "updatedAt" = now()
+         WHERE id = $1`,
+        [identity.id]
+      );
+      const revoked = await authClient.query<{ id: string }>(
+        `DELETE FROM sv_auth.ba_session WHERE "userId" = $1 RETURNING id`,
+        [identity.id]
+      );
+      await authClient.query(
+        `INSERT INTO sv_auth.auth_event (user_id, email, event_type, ip_address, user_agent)
+         VALUES ($1::uuid, $2, 'MFA_DISABLED', $3, $4),
+                ($1::uuid, $2, 'SESSION_REVOKED', $3, $4)`,
+        [identity.id, account.email ?? identity.email ?? '', ipAddress, userAgent]
+      );
+      return revoked.rowCount ?? 0;
+    });
+
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, details)
+         VALUES ($1, $2, 'PERSONAL_MFA_DISABLED', 'user_mfa', $2, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify({ sessions_revoked: revokedCount })]
+      );
+    });
+
+    return {
+      ok: true,
+      tenant_id: tenantId,
+      user_id: identity.id,
+      personal_mfa_enrolled: false,
+      sessions_revoked: revokedCount,
+      requires_reauthentication: true
+    };
   }
 
   @Get('number-sequences')

@@ -237,6 +237,8 @@ export interface PlatformDashboardDto {
   recentActivities: AuditLogDto[];
 }
 
+export type TenantMfaPolicy = 'REQUIRED' | 'OPTIONAL' | 'DISABLED';
+
 export interface PlatformTenantDetailDto {
   id: string;
   name: string;
@@ -257,6 +259,59 @@ export interface PlatformTenantDetailDto {
   timezone?: string;
   currency_code?: string;
   locale?: string;
+  mfa_policy?: TenantMfaPolicy;
+  mfa_required_for_all?: boolean | null;
+  mfa_policy_updated_at?: string | null;
+  mfa_policy_updated_by?: string | null;
+  mfa_policy_reason?: string | null;
+}
+
+export interface TenantMfaPolicyDto {
+  tenant_id: string;
+  mfa_policy: TenantMfaPolicy;
+  mfa_required_for_all: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+  reason: string | null;
+  /**
+   * When DISABLED, existing enrolled factors in Better Auth are preserved (not deleted)
+   * unless a user explicitly disables their personal factor, so re-enabling policy does not lose factors.
+   */
+  existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT';
+}
+
+export interface UpdatePlatformTenantMfaPolicyDto {
+  mfaPolicy: TenantMfaPolicy;
+  confirm: true;
+  reason: string;
+}
+
+export interface PersonalMfaStatusDto {
+  tenant_id: string;
+  user_id: string;
+  tenant_policy: TenantMfaPolicy;
+  mfa_required_for_all: boolean;
+  personal_mfa_enrolled: boolean;
+  session_aal: AuthAssuranceLevel;
+  effective_mfa_required: boolean;
+  can_enroll: boolean;
+  can_disable_personal_mfa: boolean;
+  existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT';
+}
+
+export interface DisablePersonalMfaDto {
+  currentPassword: string;
+  totpCode?: string;
+  confirm: true;
+}
+
+export interface DisablePersonalMfaResultDto {
+  ok: true;
+  tenant_id: string;
+  user_id: string;
+  personal_mfa_enrolled: false;
+  sessions_revoked: number;
+  requires_reauthentication: true;
 }
 
 export interface SubscriptionPlanDto {
@@ -536,6 +591,7 @@ export interface SystemSettingsDto {
   audit_retention_days: number;
   session_timeout_minutes: number;
   mfa_required_for_all: boolean;
+  mfa_policy?: TenantMfaPolicy;
   updated_at: string;
 }
 
@@ -580,7 +636,12 @@ export interface TenantAuthEventDto {
   user_id: string | null;
   email: string;
   event_type:
-    'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED';
+    | 'LOGIN_SUCCESS'
+    | 'LOGIN_FAILED'
+    | 'MFA_VERIFIED'
+    | 'MFA_ENROLLED'
+    | 'MFA_DISABLED'
+    | 'SESSION_REVOKED';
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
