@@ -199,8 +199,9 @@ export function planBiIntentDeterministically(
 
   // 5. Sales intent (including follow-ups like "branch-wise breakdown", "what about Gwalior", "top five products")
   const hasSalesWords =
-    /\b(sale|sales|sell|sold|invoice|invoices|billing|bikri|becha|bechi|return|credit\s+note|gst|average\s+invoice)\b/i.test(lower) ||
-    /बिक्री|सेल|बेचा|इनवॉइस/.test(text);
+    /\b(sale|sales|sell|sold|invoice|invoices|billing|bikri|becha|bechi|return|credit\s+note|gst|average\s+invoice|top\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+products?|best\s+selling)\b/i.test(
+      lower
+    ) || /बिक्री|सेल|बेचा|इनवॉइस/.test(text);
   const isFollowUpBreakdown =
     prevContext.lastDomain === 'sales' &&
     (/\b(branch|customer|product|item|sku|daily|day|breakdown|top|what\s+about)\b/i.test(lower) || Boolean(explicitBranchHint));

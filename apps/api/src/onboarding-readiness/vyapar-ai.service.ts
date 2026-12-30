@@ -690,15 +690,19 @@ export class VyaparAiService {
             lastDomain:
               planned.toolName === 'get_sales_summary'
                 ? 'sales'
-                : planned.toolName === 'get_purchase_summary'
-                  ? 'purchase'
-                  : planned.toolName === 'get_inventory_summary'
-                    ? 'inventory'
-                    : planned.toolName === 'get_accounting_summary' || planned.toolName === 'get_party_outstanding'
-                      ? 'accounting'
-                      : planned.toolName === 'get_distribution_performance'
-                        ? 'distribution'
-                        : 'lookup'
+                : planned.toolName === 'compare_business_periods'
+                  ? planned.args?.domain === 'purchase'
+                    ? 'purchase'
+                    : (prevContext.lastDomain ?? 'sales')
+                  : planned.toolName === 'get_purchase_summary'
+                    ? 'purchase'
+                    : planned.toolName === 'get_inventory_summary'
+                      ? 'inventory'
+                      : planned.toolName === 'get_accounting_summary' || planned.toolName === 'get_party_outstanding'
+                        ? 'accounting'
+                        : planned.toolName === 'get_distribution_performance'
+                          ? 'distribution'
+                          : 'lookup'
           };
 
           const followUps = buildFollowUpSuggestions(planned.toolName, language);
