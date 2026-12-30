@@ -45,6 +45,9 @@ import { AccountingController } from './accounting/accounting.controller.js';
 import { AccountingService } from './accounting/accounting.service.js';
 import { OnboardingReadinessController } from './onboarding-readiness/onboarding-readiness.controller.js';
 import { OnboardingReadinessService } from './onboarding-readiness/onboarding-readiness.service.js';
+import { SmartImportAiController } from './onboarding-readiness/smart-import-ai.controller.js';
+import { SmartImportService } from './onboarding-readiness/smart-import.service.js';
+import { VyaparAiService } from './onboarding-readiness/vyapar-ai.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -80,7 +83,8 @@ import { DistributionReportService } from './distribution/distribution-report.se
     AccountingController,
     DistributionController,
     WorkspaceController,
-    OnboardingReadinessController
+    OnboardingReadinessController,
+    SmartImportAiController
   ],
   providers: [
     {
@@ -124,7 +128,9 @@ import { DistributionReportService } from './distribution/distribution-report.se
     DistributionService,
     DistributionReportService,
     WorkspaceService,
-    OnboardingReadinessService
+    OnboardingReadinessService,
+    SmartImportService,
+    VyaparAiService
   ]
 })
 export class AppModule {}

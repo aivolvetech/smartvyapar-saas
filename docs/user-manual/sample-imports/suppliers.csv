@@ -1,0 +1,6 @@
+supplier_code,name,contact_person,phone,email,gstin,pan,payment_terms_days,city,state_code
+SUP-1001,Hindustan Agro Foods Ltd,Rajesh Khanna,9811112201,orders@hindustanagro.invalid,27AABCH1111A1Z1,AABCH1111A,30,Mumbai,27
+SUP-1002,Deccan Oil Mills Pvt Ltd,Suresh Nair,9811112202,sales@deccanoil.invalid,27AABCD2222B1Z2,AABCD2222B,30,Pune,27
+SUP-1003,Assam Valley Tea Co,Kavita Borah,9811112203,supply@assamtea.invalid,18AABCA3333C1Z3,AABCA3333C,45,Guwahati,18
+SUP-1004,Western Homecare Industries,Nitin Shah,9811112204,dispatch@westernhome.invalid,24AABCW4444D1Z4,AABCW4444D,30,Ahmedabad,24
+SUP-1005,Sahyadri Personal Care,Pooja Iyer,9811112205,billing@sahyadri.invalid,27AABCS5555E1Z5,AABCS5555E,15,Thane,27
