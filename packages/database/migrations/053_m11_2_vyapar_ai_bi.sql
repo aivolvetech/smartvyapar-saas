@@ -14,11 +14,8 @@ ALTER TABLE sv_control.ai_tenant_config
   ADD COLUMN IF NOT EXISTS output_cost_per_1k_usd numeric(12, 6) NOT NULL DEFAULT 0.000600;
 
 UPDATE sv_control.feature_catalog
-SET description = COALESCE(description, 'Vyapar AI Conversational Business Intelligence & Guided Onboarding')
-WHERE code = 'vyapar_ai_assistant' AND EXISTS (
-  SELECT 1 FROM information_schema.columns
-  WHERE table_schema = 'sv_control' AND table_name = 'feature_catalog' AND column_name = 'description'
-);
+SET label = 'Vyapar AI Business Intelligence & In-App Guide'
+WHERE code = 'vyapar_ai_assistant';
 
 -- 2. Extend AI interaction audit with optional conversation & BI metrics (still tenant-scoped in sv_data)
 ALTER TABLE sv_data.ai_interaction_audit
