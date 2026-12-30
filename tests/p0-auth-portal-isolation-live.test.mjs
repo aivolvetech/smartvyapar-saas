@@ -361,6 +361,8 @@ test(
       });
       assert.equal(dualVerify.status, 200);
       dualPlatCookie = dualVerify.headers.get('set-cookie')?.split(';')[0] ?? dualPlatCookie;
+      const dualPlatBearer = dualVerify.headers.get('set-auth-token');
+      assert.ok(dualPlatBearer);
 
       // Onboard two tenants via dual-role SUPER_ADMIN to test dual-role client isolation, cross-tenant denial, & OWNER branch creation
       const plansRes = await jsonReq(baseUrl, '/v1/platform/plans', { cookie: dualPlatCookie });
@@ -446,8 +448,13 @@ test(
       );
 
       // Dual-role user's PLATFORM session MUST NOT access Client Tenant endpoints
+      // Platform-prefixed cookie is ignored by client /api/auth (401), and platform bearer is explicitly rejected (403)
       assert.equal(
         (await jsonReq(baseUrl, '/v1/tenants', { cookie: dualPlatCookie })).status,
+        401
+      );
+      assert.equal(
+        (await jsonReq(baseUrl, '/v1/tenants', { bearer: dualPlatBearer })).status,
         403
       );
 
