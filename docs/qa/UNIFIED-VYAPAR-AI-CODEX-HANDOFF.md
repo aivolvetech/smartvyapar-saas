@@ -9,7 +9,7 @@
 Codex should build a single unified **Vyapar AI Assistant** panel supporting:
 1. **M11 Onboarding & Guidance:** Wizard state, guided tours, help topics, Smart Import (14 entities CSV/XLSX), Practice Mode.
 2. **M11.2 Read-Only Business Intelligence:** Conversational EN/HI/Hinglish analytics (`KPI_SUMMARY`, `DATA_TABLE`, `TREND_CHART`, `PERIOD_COMPARISON`, `RECORD_REFERENCE`, `CLARIFICATION`) with provenance cards.
-3. **M11.3 + M11.3.1 Universal Business Action & Workflow Engine (58 Allowlisted Actions):**
+3. **M11.3 + M11.3.1 Universal Business Action & Workflow Engine (66 Allowlisted Actions):**
    - Master Data (products, customers, suppliers, categories, brands, UOMs, tax rates, customer addresses, price books, safe unused record deletion)
    - Organization & Tenant Admin (org, branch, warehouse, financial year, user invite without plaintext passwords, user activation/deactivation, scope assignment)
    - Sales (quotations, orders, update draft orders, deliveries, invoices, returns, credit notes, credit allocation, reversals)
@@ -49,3 +49,22 @@ Codex should build a single unified **Vyapar AI Assistant** panel supporting:
 - `allowed_action_categories` / `restricted_action_categories`: `VyaparAiActionCategory[]`
 - `max_workflow_steps`: `number` (default `6`)
 - `daily_action_limit`: `number` (default `100`)
+
+## 5. Codex Compatibility Audit (`feature/ui-unified-vyapar-ai-enterprise` @ `6479375f` / `6258db65`)
+Audited against `apps/client-web/src/components/UnifiedVyaparAiWorkspace.tsx`, `apps/platform-admin/src/TenantAiSettings.tsx`, and `docs/qa/UNIFIED-VYAPAR-AI-ANTIGRAVITY-HANDOFF.md`:
+- **Shared Types & API Client (`@sv/shared-types`, `@sv/api-client`):** Compatible. `UnifiedVyaparAiWorkspace.tsx` consumes `askVyaparAi`, `getAiProviderStatus`, `listAiActionCapabilities`, `previewAiAction`, `confirmAiAction`, `cancelAiAction`, `previewAiWorkflow`, `confirmAiWorkflow`, `cancelAiWorkflow`, `listAiActionHistory`, and conversation endpoints without breaking contract changes.
+- **Action Previews, Clarification & Workflow Progress:** Compatible. UI handles `answer.clarificationOptions`, `plan.clarification.prompt`, `plan.requiresMfa`, step-level `VyaparAiWorkflowPlanDto`, and action history tabs.
+- **Platform Admin AI Settings (`TenantAiSettings.tsx`):** Compatible. Submits camelCase PATCH fields (`aiEnabled`, `biEnabled`, `actionAgentEnabled`, `multiStepWorkflowEnabled`, `providerMode`, `providerModel`, `allowExternalDataSharing`, `monthlyRequestQuota`, `dailyRateLimit`, `allowedActionCategories`, `restrictedActionCategories`, `maxWorkflowSteps`, `maxBulkActionSize`, `dailyActionLimit`) matching `platformAiConfigSchema`.
+- **Open Integration Items Noted by Codex:**
+  1. **P0 Portal Isolation:** Reconcile/merge `feature/p0-auth-portal-isolation` (PR #34) into the release integration branch before staging deployment.
+  2. **MFA (`aal2`) Handoff:** Ensure Client Portal TOTP step-up flow is triggered when `confirmAiAction` / `confirmAiWorkflow` returns HTTP `403` with `"requires MFA verification (aal2)"`.
+  3. **Conversation History Payloads:** `GET /conversations/:conversationId` returns `structured_payload_json` from `sv_data.ai_interaction_audit` when persisted; legacy rows without structured payloads gracefully fall back to plain `text`.
+  4. **Staging Synthetic Tenant:** Provision an authenticated staging tenant with synthetic data for final live browser MFA/timeout acceptance after Product Owner approval.
+
+## 6. Final Capability Audit Summary
+- **Previously supported actions (M11.3):** 33
+- **Newly implemented actions (M11.3.1):** 33
+- **Total supported actions:** 66
+- **MFA-enforced (`HIGH` / `CRITICAL` -> `aal2`):** 33
+- **Explicitly deferred / restricted / unavailable:** 6 (`UNAVAILABLE`: 3, `DEFERRED`: 2, `RESTRICTED`: 1)
+- **Individually verified through live PostgreSQL 18 tests:** 7 (`master_data.create_product`, `master_data.create_customer`, `master_data.delete_unused_record`, `sales.create_order`, `sales.update_draft_order`, `purchase.create_order`, `custom_object.create_record`)
