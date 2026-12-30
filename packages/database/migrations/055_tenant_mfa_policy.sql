@@ -81,13 +81,13 @@ AS $$
   SELECT EXISTS (
     SELECT 1
     FROM sv_auth.ba_user u
-    WHERE u.id = p_user_id::text
+    WHERE u.id = p_user_id
       AND COALESCE(u."twoFactorEnabled", false) = true
   )
   OR EXISTS (
     SELECT 1
     FROM sv_auth.ba_two_factor tf
-    WHERE tf."userId" = p_user_id::text
+    WHERE tf."userId" = p_user_id
   );
 $$;
 
