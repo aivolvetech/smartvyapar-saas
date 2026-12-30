@@ -258,8 +258,8 @@ test(
       await admin.query(
         `INSERT INTO sv_data.custom_object_permission
            (tenant_id, object_id, profile_id, can_read, can_create, can_update, can_delete)
-         SELECT $1, $2, m.profile_id, true, true, true, true
-         FROM sv_control.membership m WHERE m.tenant_id = $1 AND m.user_id = $3 AND m.profile_id IS NOT NULL
+         SELECT $1, $2, uaa.profile_id, true, true, true, true
+         FROM sv_data.user_access_assignment uaa WHERE uaa.tenant_id = $1 AND uaa.user_id = $3 AND uaa.profile_id IS NOT NULL
          ON CONFLICT DO NOTHING`,
         [f.tenant, coId, f.owner.id]
       );
