@@ -1,5 +1,11 @@
 # Engineering Memory
 
+## Tenant-Wise MFA Control & Client Self-Service Security (frontend handoff)
+
+- **Implemented:** On branch `feature/ui-tenant-mfa-self-service`, Client Setup Security Center now has a My Security panel that reads the existing tenant MFA boolean, shows the effective supported state, and reuses Better Auth password-protected TOTP enrollment and verification. No localStorage MFA state or frontend authorization bypass was introduced.
+- **Backend gap:** The repository currently has only `mfa_required_for_all`, with no authoritative `REQUIRED | OPTIONAL | DISABLED` tenant policy, platform-admin tenant policy endpoint, or secure personal-factor disable contract. The exact handoff and release blockers are documented in `docs/qa/TENANT-MFA-POLICY-BACKEND-HANDOFF.md` and `docs/qa/TENANT-MFA-SELF-SERVICE-QA.md`.
+- **Planned:** Antigravity must add the additive policy contract, platform confirmation/audit flow, transaction-time enforcement, tenant-context DTO, and step-up-protected personal disable operation before tri-state self-service can be released.
+
 ## Unified Vyapar AI frontend integration (2026-12-30)
 
 - **Implemented**: On isolated branch `feature/ui-unified-vyapar-ai-enterprise` from verified M11.3 `670ec3d`, added an additive expanded Vyapar AI workspace with Guide/Analyze/Execute/Automate presentation, conversation history, typed BI response cards, capability discovery, explicit action/workflow confirmation and cancellation, action history, scope/provider context, responsive layouts, and extended Platform Admin AI settings using the actual backend contract.

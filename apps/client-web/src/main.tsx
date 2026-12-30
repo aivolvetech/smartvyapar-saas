@@ -601,6 +601,7 @@ function ClientApp() {
             tenants={tenants}
             ctx={ctx}
             api={api}
+            authClient={authClient}
             userEmail={session.user.email ?? 'User'}
             branding={branding}
             onMessage={showMessage}
