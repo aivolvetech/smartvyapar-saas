@@ -271,8 +271,8 @@ CREATE TRIGGER trg_ai_action_audit_immutable
 -- 6. Register M11.3 Action & Workflow Permissions
 INSERT INTO sv_control.permission (code, object_name, action, description)
 VALUES
-  ('ai.action.use', 'vyapar_ai_action', 'EXECUTE', 'Plan, preview, confirm, and execute authorized business actions via Vyapar AI Agent'),
-  ('ai.workflow.execute', 'vyapar_ai_workflow', 'EXECUTE', 'Execute confirmed multi-step business workflows via Vyapar AI Agent')
+  ('ai.action.use', 'vyapar_ai_action', 'POST', 'Plan, preview, confirm, and execute authorized business actions via Vyapar AI Agent'),
+  ('ai.workflow.execute', 'vyapar_ai_workflow', 'POST', 'Execute confirmed multi-step business workflows via Vyapar AI Agent')
 ON CONFLICT (code) DO NOTHING;
 
 COMMIT;
