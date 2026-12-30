@@ -250,6 +250,8 @@ jobs:
         run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/client-portal-prototype-browser.mjs
         env:
           SCREENSHOT_DIR: ${{ runner.temp }}/client-portal-browser-evidence
+      - name: Run P0 Client vs Platform Admin portal isolation browser acceptance
+        run: node --env-file="$RUNNER_TEMP/smartvyapar-qa/app.env" tests/p0-auth-portal-isolation-browser.mjs
       - name: Upload sanitized Client Portal evidence
         if: always()
         uses: actions/upload-artifact@v4

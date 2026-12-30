@@ -24,6 +24,7 @@ interface BetterAuthSessionResponse {
     aal?: unknown;
     twoFactorVerified?: unknown;
     mfaVerifiedAt?: unknown;
+    portalScope?: unknown;
   };
 }
 
@@ -48,22 +49,32 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
     return Boolean(this.baseUrl);
   }
 
-  async verifyCookieHeader(cookieHeader: string): Promise<AuthenticatedIdentity> {
-    return this.verifyWithHeaders({ Cookie: cookieHeader });
+  async verifyCookieHeader(
+    cookieHeader: string,
+    authBasePath = '/api/auth'
+  ): Promise<AuthenticatedIdentity> {
+    return this.verifyWithHeaders({ Cookie: cookieHeader }, authBasePath);
   }
 
-  async verifyBearerToken(token: string): Promise<AuthenticatedIdentity> {
-    return this.verifyWithHeaders({ Authorization: `Bearer ${token}` });
+  async verifyBearerToken(
+    token: string,
+    authBasePath = '/api/auth'
+  ): Promise<AuthenticatedIdentity> {
+    return this.verifyWithHeaders({ Authorization: `Bearer ${token}` }, authBasePath);
   }
 
-  private async verifyWithHeaders(headers: Record<string, string>): Promise<AuthenticatedIdentity> {
+  private async verifyWithHeaders(
+    headers: Record<string, string>,
+    authBasePath = '/api/auth'
+  ): Promise<AuthenticatedIdentity> {
     if (!this.baseUrl) {
       throw new ServiceUnavailableException('Better Auth provider is not configured');
     }
 
+    const normalizedBase = authBasePath.replace(/\/+$/, '');
     let response: Response;
     try {
-      response = await fetch(new URL('/api/auth/get-session', this.baseUrl), {
+      response = await fetch(new URL(`${normalizedBase}/get-session`, this.baseUrl), {
         headers,
         signal: AbortSignal.timeout(5000)
       });
@@ -106,6 +117,12 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
       return {
         id: userId,
         aal: hasSessionMfa ? 'aal2' : 'aal1',
+        portalScope:
+          session?.portalScope === 'PLATFORM'
+            ? 'PLATFORM'
+            : session?.portalScope === 'CLIENT'
+              ? 'CLIENT'
+              : undefined,
         email: typeof payload?.user?.email === 'string' ? payload.user.email : undefined,
         sessionId: typeof session?.id === 'string' && uuidSchema.safeParse(session.id).success ? session.id : undefined,
         sessionCreatedAt: typeof session?.createdAt === 'string' ? session.createdAt : undefined,

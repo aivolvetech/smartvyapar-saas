@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AuditLogDto,
+  PlatformAuthSessionDto,
   PlatformDashboardDto,
   PlatformTenantDetailDto,
   PlatformTenantSummary
@@ -23,7 +24,10 @@ import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
-import { verifyPlatformOperator } from './platform-guard.helper.js';
+import {
+  verifyPlatformOperator,
+  verifyPlatformOperatorSession
+} from './platform-guard.helper.js';
 
 const licenseUpdateSchema = z
   .object({
@@ -58,10 +62,29 @@ export class PlatformController {
     @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
+  @Get('auth/session')
+  @ApiOperation({ summary: 'Verify active platform operator identity, role, portal scope, and MFA status' })
+  async getAuthSession(@Req() req: Request): Promise<PlatformAuthSessionDto> {
+    const identity = await this.authService.verifyPlatformRequest(req);
+    return this.databaseService.withPlatform(async (client) => {
+      const op = await verifyPlatformOperatorSession(client, identity);
+      return {
+        authenticated: true,
+        operatorAuthorized: true,
+        mfaVerified: identity.aal === 'aal2',
+        aal: identity.aal,
+        portalScope: identity.portalScope ?? 'PLATFORM',
+        userId: op.userId,
+        email: identity.email,
+        role: op.role
+      };
+    });
+  }
+
   @Get('dashboard')
   @ApiOperation({ summary: 'Platform dashboard metrics computed from live control-plane data' })
   async getDashboard(@Req() req: Request): Promise<PlatformDashboardDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
 
@@ -138,7 +161,7 @@ export class PlatformController {
   @Get('tenants')
   @ApiOperation({ summary: 'List tenants and license summary' })
   async listTenants(@Req() req: Request): Promise<PlatformTenantSummary[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       const result = await client.query<PlatformTenantSummary>(
@@ -159,7 +182,7 @@ export class PlatformController {
     @Req() req: Request,
     @Param('id') rawId: string
   ): Promise<PlatformTenantDetailDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
@@ -192,7 +215,7 @@ export class PlatformController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(licenseUpdateSchema, body);
 
@@ -241,7 +264,7 @@ export class PlatformController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(featureUpdateSchema, body);
 
@@ -295,7 +318,7 @@ export class PlatformController {
     @Req() req: Request,
     @Query() query: Record<string, unknown>
   ): Promise<AuditLogDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
     const offset = Math.max(Number(query['offset'] ?? 0) || 0, 0);
     const search = typeof query['q'] === 'string' ? query['q'].trim() : '';
@@ -320,7 +343,7 @@ export class PlatformController {
   @Post('support-sessions')
   @ApiOperation({ summary: 'Create time-limited, audited support metadata session (no business data access)' })
   async createSupportSession(@Req() req: Request, @Body() body: unknown) {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const data = validateInput(supportSessionSchema, body);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'SUPPORT_ADMIN']);

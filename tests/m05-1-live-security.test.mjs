@@ -78,7 +78,15 @@ async function jsonReq(baseUrl, path, { method = 'GET', cookie, headers = {}, bo
   return { status: res.status, json, headers: res.headers };
 }
 
-async function createBaUserWithSession(bundle, baseUrl, origin, email, password, enableMfa) {
+async function createBaUserWithSession(
+  bundle,
+  baseUrl,
+  origin,
+  email,
+  password,
+  enableMfa,
+  beforeSignIn
+) {
   const ctx = await bundle.auth.$context;
   const created = await ctx.internalAdapter.createUser({
     email,
@@ -91,6 +99,10 @@ async function createBaUserWithSession(bundle, baseUrl, origin, email, password,
     accountId: created.id,
     password: await ctx.password.hash(password)
   });
+
+  if (beforeSignIn) {
+    await beforeSignIn(created.id);
+  }
 
   const s1 = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
     method: 'POST',
@@ -297,7 +309,13 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
       'http://127.0.0.1:5174',
       platEmail,
       platPass,
-      true
+      true,
+      async (uid) => {
+        await adminPool.query(
+          `INSERT INTO sv_control.operator (user_id, email, role, active) VALUES ($1, $2, 'SUPER_ADMIN', true)`,
+          [uid, platEmail]
+        );
+      }
     );
     const adminUser = await createBaUserWithSession(
       bundle,
@@ -316,11 +334,6 @@ test('live API + Neon: M05.1 concurrency, license types, subscription lifecycle,
       false
     );
     createdBaUsers.push(platUser.id, adminUser.id, opUser.id);
-
-    await adminPool.query(
-      `INSERT INTO sv_control.operator (user_id, email, role, active) VALUES ($1, $2, 'SUPER_ADMIN', true)`,
-      [platUser.id, platEmail]
-    );
 
     // Resolve license type IDs
     const ltRows = (

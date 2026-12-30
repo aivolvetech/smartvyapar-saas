@@ -6,7 +6,7 @@ import { toNodeHandler } from 'better-auth/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
-import { createBetterAuthInstance } from './auth/better-auth.server.js';
+import { createBetterAuthInstances } from './auth/better-auth.server.js';
 import { AllExceptionsFilter } from './common/http-exception.filter.js';
 import { parseEnv } from './config/env.js';
 
@@ -26,7 +26,10 @@ async function bootstrap(): Promise<void> {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,PATCH,POST,PUT,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-SV-Client-Channel');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, X-SV-Client-Channel, X-SV-Portal'
+      );
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -35,10 +38,11 @@ async function bootstrap(): Promise<void> {
     next();
   });
 
-  // Mount Better Auth BEFORE express.json() as required by better-auth/node
-  const betterAuthBundle = createBetterAuthInstance(env);
-  if (betterAuthBundle) {
-    expressApp.all('/api/auth/*splat', toNodeHandler(betterAuthBundle.auth));
+  // Mount portal-isolated Better Auth instances BEFORE express.json() as required by better-auth/node
+  const betterAuthBundles = createBetterAuthInstances(env);
+  if (betterAuthBundles) {
+    expressApp.all('/api/auth/*splat', toNodeHandler(betterAuthBundles.clientAuth));
+    expressApp.all('/api/platform-auth/*splat', toNodeHandler(betterAuthBundles.platformAuth));
   }
 
   app.use(express.json({ limit: '1mb' }));
