@@ -125,8 +125,8 @@ export async function executeInventorySummaryTool(
       `SELECT count(*)::int AS open_transfers
        FROM sv_data.stock_transfer st
        WHERE st.tenant_id = $1
-         AND st.status IN ('DRAFT', 'APPROVED', 'IN_TRANSIT')
-         AND ($2::boolean OR (st.organization_id = ANY($3::uuid[]) AND (st.source_warehouse_id = ANY($4::uuid[]) OR st.destination_warehouse_id = ANY($4::uuid[]))))`,
+         AND st.status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'DISPATCHED', 'PARTIALLY_RECEIVED')
+         AND ($2::boolean OR (st.organization_id = ANY($3::uuid[]) AND (st.source_warehouse_id = ANY($4::uuid[]) OR st.dest_warehouse_id = ANY($4::uuid[]))))`,
       [ctx.tenantId, isAdmin, ctx.allowedOrganizations, ctx.allowedWarehouses]
     )
   ).rows[0]?.open_transfers ?? 0;
@@ -294,14 +294,14 @@ export async function executeInventorySummaryTool(
     const moveRows = (
       await client.query<{ product_code: string; name: string; outward_qty: string }>(
         `SELECT p.product_code, p.name,
-                coalesce(sum(abs(sl.qty_delta)) FILTER (WHERE sl.qty_delta < 0 AND sl.created_at::date >= $2::date), 0)::text AS outward_qty
+                coalesce(sum(abs(sl.quantity_delta)) FILTER (WHERE sl.quantity_delta < 0 AND sl.effective_date >= $2::date), 0)::text AS outward_qty
          FROM sv_data.product p
          LEFT JOIN sv_data.stock_ledger sl
            ON sl.tenant_id = p.tenant_id AND sl.product_id = p.id
           AND ($3::boolean OR (sl.organization_id = ANY($4::uuid[]) AND sl.branch_id = ANY($5::uuid[]) AND sl.warehouse_id = ANY($6::uuid[])))
          WHERE p.tenant_id = $1 AND p.archived = false AND p.active = true AND p.product_type = 'GOODS'
          GROUP BY p.id, p.product_code, p.name
-         ORDER BY coalesce(sum(abs(sl.qty_delta)) FILTER (WHERE sl.qty_delta < 0 AND sl.created_at::date >= $2::date), 0) ${orderDir}
+         ORDER BY coalesce(sum(abs(sl.quantity_delta)) FILTER (WHERE sl.quantity_delta < 0 AND sl.effective_date >= $2::date), 0) ${orderDir}
          LIMIT $7`,
         [ctx.tenantId, since30, isAdmin, ctx.allowedOrganizations, ctx.allowedBranches, ctx.allowedWarehouses, limit]
       )
@@ -322,16 +322,16 @@ export async function executeInventorySummaryTool(
       await client.query<{
         product_code: string;
         name: string;
-        movement_type: string;
-        qty_delta: string;
-        created_at: string;
+        transaction_type: string;
+        quantity_delta: string;
+        posted_at: string;
       }>(
-        `SELECT p.product_code, p.name, sl.movement_type, sl.qty_delta::text, sl.created_at::text
+        `SELECT p.product_code, p.name, sl.transaction_type, sl.quantity_delta::text, sl.posted_at::text
          FROM sv_data.stock_ledger sl
          JOIN sv_data.product p ON p.tenant_id = sl.tenant_id AND p.id = sl.product_id
          WHERE sl.tenant_id = $1
            AND ($2::boolean OR (sl.organization_id = ANY($3::uuid[]) AND sl.branch_id = ANY($4::uuid[]) AND sl.warehouse_id = ANY($5::uuid[])))
-         ORDER BY sl.created_at DESC
+         ORDER BY sl.posted_at DESC
          LIMIT $6`,
         [ctx.tenantId, isAdmin, ctx.allowedOrganizations, ctx.allowedBranches, ctx.allowedWarehouses, limit]
       )
@@ -345,10 +345,10 @@ export async function executeInventorySummaryTool(
         { key: 'delta', label: 'Qty Delta', align: 'right' }
       ],
       rows: ledgerRows.map((r) => ({
-        date: r.created_at.slice(0, 16),
+        date: r.posted_at.slice(0, 16),
         product: `${sanitizeBusinessTextForPrompt(r.name)} (${sanitizeBusinessTextForPrompt(r.product_code, 32)})`,
-        type: r.movement_type,
-        delta: formatScaled2(parseScaledDecimal(r.qty_delta, 4))
+        type: r.transaction_type,
+        delta: formatScaled2(parseScaledDecimal(r.quantity_delta, 4))
       }))
     };
   }
