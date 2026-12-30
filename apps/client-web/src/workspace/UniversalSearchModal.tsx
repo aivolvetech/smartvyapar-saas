@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type { UniversalSearchGroupResultDto } from '@sv/shared-types';
 
@@ -33,6 +33,7 @@ export function UniversalSearchModal({
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<UniversalSearchGroupResultDto | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -42,20 +43,27 @@ export function UniversalSearchModal({
   useEffect(() => {
     if (!open || !query.trim()) {
       setResults(null);
+      setLoading(false);
       return;
     }
+    let active = true;
+    setResults(null);
     const handle = window.setTimeout(() => {
       setLoading(true);
       void api
         .universalSearch(tenantId, query.trim(), 6)
         .then((res) => {
+          if (!active) return;
           setResults(res);
           setActiveIdx(0);
         })
-        .catch(() => setResults(null))
-        .finally(() => setLoading(false));
+        .catch(() => { if (active) setResults(null); })
+        .finally(() => { if (active) setLoading(false); });
     }, 180);
-    return () => window.clearTimeout(handle);
+    return () => {
+      active = false;
+      window.clearTimeout(handle);
+    };
   }, [open, query, tenantId, api]);
 
   const flatEntries = useMemo(() => {
@@ -154,21 +162,39 @@ export function UniversalSearchModal({
       aria-modal="true"
       aria-label="Universal Workspace Search"
       onClick={onClose}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else if (event.key === 'Tab') {
+          const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('input, button, [tabindex]:not([tabindex="-1"])') ?? [])
+            .filter((item) => !item.hasAttribute('disabled'));
+          if (!controls.length) return;
+          const first = controls[0]!;
+          const last = controls[controls.length - 1]!;
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }}
     >
-      <div className="rdms-search-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="rdms-search-modal" ref={dialogRef} onClick={(e) => e.stopPropagation()}>
         <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
           <input
             autoFocus
             type="search"
+            aria-label="Search workspace resources"
             style={{ width: '100%' }}
             placeholder="Search apps, modules, custom objects, records, tasks, approvals, setup… (Esc to close)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                onClose();
-              } else if (e.key === 'ArrowDown') {
+              if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setActiveIdx((i) => Math.min(i + 1, Math.max(flatEntries.length - 1, 0)));
               } else if (e.key === 'ArrowUp') {

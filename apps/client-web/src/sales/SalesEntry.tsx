@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StandardCustomFieldsEditor } from '../master-data/masterDataShared.js';
-import type { createApiClient } from '@sv/api-client';
+import { ApiClientError, type createApiClient } from '@sv/api-client';
 import type {
   DynamicObjectRuntimeBundleDto,
   CustomerDto,
@@ -33,7 +33,8 @@ export function SalesEntry({
   sessionId,
   editing,
   onSaved,
-  onError
+  onError,
+  onDirtyChange
 }: {
   api: Api;
   tenantId: string;
@@ -44,6 +45,7 @@ export function SalesEntry({
   editing?: SalesDocumentDetail;
   onSaved: (id: string) => void;
   onError: (s: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [metadata, setMetadata] = useState<DynamicObjectRuntimeBundleDto | null>(null);
   const [customData, setCustomData] = useState<Record<string, unknown>>(
@@ -88,6 +90,10 @@ export function SalesEntry({
     [customers, setCustomers] = useState<CustomerDto[]>([]),
     [customer, setCustomer] = useState(editing?.customer_id ?? ''),
     [search, setSearch] = useState('');
+  const searchRef = useRef('');
+  const barcodeRevision = useRef(0);
+  const pendingBarcode = useRef<{ barcode: string; revision: number } | null>(null);
+  const [barcodeMessage, setBarcodeMessage] = useState('');
   const [lines, setLines] = useState<Line[]>(
       () =>
         editing?.lines.map((l) => ({
@@ -109,6 +115,7 @@ export function SalesEntry({
     [freight, setFreight] = useState(String(editing?.draft_input?.freight ?? '0')),
     [remarks, setRemarks] = useState(editing?.remarks ?? '');
   const [preview, setPreview] = useState(''),
+    [previewSignature, setPreviewSignature] = useState(''),
     [busy, setBusy] = useState(false),
     [idempotencyKey, setKey] = useState(crypto.randomUUID());
   const [cash, setCash] = useState(''),
@@ -117,6 +124,15 @@ export function SalesEntry({
     [upiRef, setUpiRef] = useState(''),
     [card, setCard] = useState(''),
     [cardRef, setCardRef] = useState('');
+  const draftSnapshot = JSON.stringify({
+    customData, recordType, reference, delivery, terms, dueDate, charges, rounding,
+    customer, lines, supply, date, discount, freight, remarks,
+    cash, tender, upi, upiRef, card, cardRef
+  });
+  const savedSnapshot = useRef(draftSnapshot);
+  useEffect(() => {
+    onDirtyChange?.(draftSnapshot !== savedSnapshot.current);
+  }, [draftSnapshot, onDirtyChange]);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -159,6 +175,32 @@ export function SalesEntry({
     ]);
     setPreview('');
   }
+  async function scanBarcode(rawBarcode: string) {
+    const barcode = rawBarcode.trim();
+    if (!barcode) {
+      setBarcodeMessage('Enter or scan a barcode first.');
+      return;
+    }
+    const revision = barcodeRevision.current;
+    if (pendingBarcode.current?.barcode === barcode && pendingBarcode.current.revision === revision) return;
+    pendingBarcode.current = { barcode, revision };
+    setBarcodeMessage('Looking up barcode…');
+    try {
+      const product = await api.lookupProductByBarcode(tenantId, barcode);
+      if (barcodeRevision.current !== revision || searchRef.current.trim() !== barcode) return;
+      add(product);
+      setBarcodeMessage(`${product.name} added.`);
+    } catch (error) {
+      if (barcodeRevision.current !== revision || searchRef.current.trim() !== barcode) return;
+      setBarcodeMessage(
+        error instanceof ApiClientError && error.status === 404
+          ? `Product not found for barcode ${barcode}. No item was added.`
+          : `Barcode lookup failed for ${barcode}. No item was added; retry the scan.`
+      );
+    } finally {
+      if (pendingBarcode.current?.revision === revision) pendingBarcode.current = null;
+    }
+  }
   function patch(row: string, v: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.row === row ? { ...l, ...v } : l)));
     setPreview('');
@@ -193,6 +235,10 @@ export function SalesEntry({
       serialNumbers: l.serials ? l.serials.split(',').map((s) => s.trim()) : undefined
     }))
   });
+  const quoteSignature = JSON.stringify(input());
+  const latestQuoteSignature = useRef(quoteSignature);
+  const quoteRevision = useRef(0);
+  latestQuoteSignature.current = quoteSignature;
   async function save(checkout: boolean) {
     setBusy(true);
     try {
@@ -216,6 +262,8 @@ export function SalesEntry({
             : { ...body, source: pos ? 'POS' : 'MANUAL', idempotencyKey },
         editing ? 'PATCH' : 'POST'
       );
+      savedSnapshot.current = draftSnapshot;
+      onDirtyChange?.(false);
       onSaved(result.id);
     } catch (e) {
       onError(e instanceof Error ? e.message : 'Sale failed');
@@ -259,21 +307,23 @@ export function SalesEntry({
         <input
           autoFocus
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            searchRef.current = e.target.value;
+            barcodeRevision.current += 1;
+            pendingBarcode.current = null;
+            setSearch(e.target.value);
+            setProducts([]);
+            setBarcodeMessage('');
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              void api
-                .lookupProductByBarcode(tenantId, search)
-                .then(add)
-                .catch(() => {
-                  const p = products[0];
-                  if (p) add(p);
-                });
+              if (!e.repeat) void scanBarcode(e.currentTarget.value);
             }
           }}
         />
       </label>
+      {barcodeMessage && <p role="status" aria-live="polite">{barcodeMessage}</p>}
       <div className="sales-product-grid">
         {products.map((p) => (
           <button type="button" key={p.id} onClick={() => add(p)}>
@@ -454,15 +504,25 @@ export function SalesEntry({
           type="button"
           disabled={busy || !lines.length}
           onClick={() => {
+            const body = input();
+            const signature = JSON.stringify(body);
+            const revision = ++quoteRevision.current;
+            setPreview('');
             void api
-              .quoteSale(tenantId, input())
-              .then((q) => setPreview(`${q.currency} ${q.total}`))
-              .catch((e: Error) => onError(e.message));
+              .quoteSale(tenantId, body)
+              .then((q) => {
+                if (revision !== quoteRevision.current || signature !== latestQuoteSignature.current) return;
+                setPreviewSignature(signature);
+                setPreview(`${q.currency} ${q.total}`);
+              })
+              .catch((e: Error) => {
+                if (revision === quoteRevision.current && signature === latestQuoteSignature.current) onError(e.message);
+              });
           }}
         >
           Calculate total
         </button>
-        <strong aria-live="polite">{preview}</strong>
+        <strong aria-live="polite">{previewSignature === quoteSignature ? preview : ''}</strong>
         <button type="button" className="primary" disabled={busy || !lines.length} onClick={() => void save(false)}>
           {pos ? 'Hold cart' : 'Save draft'}
         </button>

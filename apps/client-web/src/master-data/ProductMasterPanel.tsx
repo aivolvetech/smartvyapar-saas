@@ -63,6 +63,8 @@ export function ProductMasterPanel({
   const [typeFilter, setTypeFilter] = useState<'' | ProductType>('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [barcodeLookup, setBarcodeLookup] = useState('');
+  const barcodeLookupRef = useRef('');
+  const barcodeLookupRevision = useRef(0);
 
   const [categories, setCategories] = useState<ProductCategoryDto[]>([]);
   const [brands, setBrands] = useState<BrandDto[]>([]);
@@ -404,13 +406,17 @@ export function ProductMasterPanel({
 
   async function handleBarcodeSearch(e: React.FormEvent) {
     e.preventDefault();
-    if (!barcodeLookup.trim()) return;
+    const barcode = barcodeLookupRef.current.trim();
+    if (!barcode) return;
+    const revision = barcodeLookupRevision.current;
     try {
-      const found = await api.lookupProductByBarcode(tenantId, barcodeLookup.trim());
+      const found = await api.lookupProductByBarcode(tenantId, barcode);
+      if (revision !== barcodeLookupRevision.current || barcode !== barcodeLookupRef.current.trim()) return;
       setSelectedId(found.id);
       setSelectedDetail(found);
-      onMessage(`Matched barcode ${barcodeLookup.trim()} -> ${found.product_code}`, 'success');
+      onMessage(`Matched barcode ${barcode} -> ${found.product_code}`, 'success');
     } catch (err: unknown) {
+      if (revision !== barcodeLookupRevision.current || barcode !== barcodeLookupRef.current.trim()) return;
       onMessage(err instanceof Error ? err.message : 'Barcode not found.', 'error');
     }
   }
@@ -642,7 +648,11 @@ export function ProductMasterPanel({
               <input
                 placeholder="890..."
                 value={barcodeLookup}
-                onChange={(e) => setBarcodeLookup(e.target.value)}
+                onChange={(e) => {
+                  barcodeLookupRef.current = e.target.value;
+                  barcodeLookupRevision.current += 1;
+                  setBarcodeLookup(e.target.value);
+                }}
               />
             </label>
             <button type="submit">Find</button>

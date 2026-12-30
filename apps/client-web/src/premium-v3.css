@@ -613,6 +613,14 @@
   }
 }
 @media (max-width: 700px) {
+  .rdms-app .rdms-context-panel,
+  .rdms-app .rdms-setup-menu .enterprise-menu-panel {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 58px;
+    width: auto;
+  }
   .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed .rdms-sidebar-brand img {
     width: 172px;
     height: auto;
