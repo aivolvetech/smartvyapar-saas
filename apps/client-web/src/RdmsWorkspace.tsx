@@ -34,6 +34,7 @@ import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js'
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, SETUP_ITEMS, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { VyaparAiDrawer } from './components/VyaparAiDrawer.js';
+import { UnifiedVyaparAiWorkspace } from './components/UnifiedVyaparAiWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
 import {
   UniversalSearchModal,
@@ -642,6 +643,7 @@ export function RdmsWorkspace({
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
   const [showProfileCard, setShowProfileCard] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiWorkspaceOpen, setAiWorkspaceOpen] = useState(false);
   const [setupNavigationRevision, setSetupNavigationRevision] = useState(0);
   const [aiRequestedView, setAiRequestedView] = useState<{ tab: 'ai' | 'tours' | 'help' | 'practice'; tourKey?: string; nonce: number }>();
 
@@ -1829,6 +1831,21 @@ export function RdmsWorkspace({
         currentRoute={route}
         organizationId={selectedOrgId || undefined}
         requestedView={aiRequestedView}
+        onNavigate={navigateGuidance}
+        onOpenExpanded={() => {
+          setAiDrawerOpen(false);
+          setAiWorkspaceOpen(true);
+        }}
+      />
+      <UnifiedVyaparAiWorkspace
+        open={aiWorkspaceOpen}
+        onClose={() => setAiWorkspaceOpen(false)}
+        tenantId={tenantId}
+        api={api}
+        currentRoute={route}
+        organizationId={selectedOrgId || undefined}
+        branchId={selectedBranchId || undefined}
+        warehouseId={selectedWarehouseId || undefined}
         onNavigate={navigateGuidance}
       />
     </div>

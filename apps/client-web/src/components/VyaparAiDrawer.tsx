@@ -48,7 +48,8 @@ export function VyaparAiDrawer({
   currentRoute,
   organizationId,
   onNavigate,
-  requestedView
+  requestedView,
+  onOpenExpanded
 }: {
   open: boolean;
   onClose: () => void;
@@ -58,6 +59,7 @@ export function VyaparAiDrawer({
   organizationId?: string;
   onNavigate: (route: string) => void;
   requestedView?: { tab: Tab; tourKey?: string; nonce: number };
+  onOpenExpanded?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('ai');
   const [language, setLanguage] = useState<'en' | 'hi' | 'hinglish'>('en');
@@ -230,6 +232,7 @@ export function VyaparAiDrawer({
     <aside className="m11-drawer" aria-label="Vyapar AI Assistant">
       <div className="panel-heading">
         <strong>Vyapar AI Assistant</strong>
+        {onOpenExpanded && <button type="button" onClick={onOpenExpanded}>Expand workspace</button>}
         <button ref={closeRef} type="button" onClick={onClose}>
           Collapse assistant
         </button>
