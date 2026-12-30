@@ -1,0 +1,343 @@
+{
+  "baseline": "e8f9be6a47f883cdb5aa1d9bafc56f58d9c3d212",
+  "scope": "Actual production-built Client Portal login only; no authenticated dashboard. Local HTTP, no service backend, fresh context for each sample. Lab data, not field Core Web Vitals.",
+  "samples": [
+    {
+      "profile": "local-unthrottled",
+      "index": 0,
+      "domContentLoadedMs": 131,
+      "loadEventMs": 131.40000009536743,
+      "fcpMs": 308,
+      "lcpMs": 308,
+      "longTasksMs": [],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 33.199999928474426
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 33.59999990463257
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 5.5
+        },
+        {
+          "name": "/assets/inter-bold-CGGXExDp.ttf",
+          "transferSize": 344372,
+          "durationMs": 71.5
+        },
+        {
+          "name": "/assets/inter-regular-C_F0_eS_.ttf",
+          "transferSize": 342708,
+          "durationMs": 73.80000007152557
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 14.5
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 12
+        }
+      ],
+      "heapBytes": 4034067,
+      "cdp": {
+        "LayoutDuration": 0.071377,
+        "RecalcStyleDuration": 0.003064,
+        "ScriptDuration": 0.038727,
+        "TaskDuration": 0.220975,
+        "JSHeapUsedSize": 3245988
+      }
+    },
+    {
+      "profile": "local-unthrottled",
+      "index": 1,
+      "domContentLoadedMs": 61.299999952316284,
+      "loadEventMs": 61.5,
+      "fcpMs": 152,
+      "lcpMs": 152,
+      "longTasksMs": [],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 14.5
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 16.90000009536743
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 5.399999976158142
+        },
+        {
+          "name": "/assets/inter-bold-CGGXExDp.ttf",
+          "transferSize": 344372,
+          "durationMs": 66.70000004768372
+        },
+        {
+          "name": "/assets/inter-regular-C_F0_eS_.ttf",
+          "transferSize": 342708,
+          "durationMs": 70.39999997615814
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 9
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 8.399999976158142
+        }
+      ],
+      "heapBytes": 4034411,
+      "cdp": {
+        "LayoutDuration": 0.067452,
+        "RecalcStyleDuration": 0.002683,
+        "ScriptDuration": 0.030873,
+        "TaskDuration": 0.213513,
+        "JSHeapUsedSize": 3246340
+      }
+    },
+    {
+      "profile": "local-unthrottled",
+      "index": 2,
+      "domContentLoadedMs": 56.699999928474426,
+      "loadEventMs": 56.799999952316284,
+      "fcpMs": 172,
+      "lcpMs": 172,
+      "longTasksMs": [],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 11.899999976158142
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 14
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 4
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 6.100000023841858
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 8
+        },
+        {
+          "name": "/assets/inter-bold-CGGXExDp.ttf",
+          "transferSize": 344372,
+          "durationMs": 48.39999997615814
+        },
+        {
+          "name": "/assets/inter-regular-C_F0_eS_.ttf",
+          "transferSize": 342708,
+          "durationMs": 51.799999952316284
+        }
+      ],
+      "heapBytes": 4034351,
+      "cdp": {
+        "LayoutDuration": 0.04116,
+        "RecalcStyleDuration": 0.002212,
+        "ScriptDuration": 0.022493,
+        "TaskDuration": 0.149479,
+        "JSHeapUsedSize": 3246280
+      }
+    },
+    {
+      "profile": "cpu4x-network1.6Mbps",
+      "index": 0,
+      "domContentLoadedMs": 5014.299999952316,
+      "loadEventMs": 5014.600000023842,
+      "fcpMs": 5800,
+      "lcpMs": 5800,
+      "longTasksMs": [
+        120,
+        153,
+        97,
+        92,
+        296,
+        168
+      ],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 4746.600000023842
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 986.1000000238419
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 112.39999997615814
+        },
+        {
+          "name": "/assets/inter-bold-CGGXExDp.ttf",
+          "transferSize": 344372,
+          "durationMs": 4211.699999928474
+        },
+        {
+          "name": "/assets/inter-regular-C_F0_eS_.ttf",
+          "transferSize": 342708,
+          "durationMs": 4191
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 14.299999952316284
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 136
+        }
+      ],
+      "heapBytes": 4242038,
+      "cdp": {
+        "LayoutDuration": 0.917686,
+        "RecalcStyleDuration": 0.029899,
+        "ScriptDuration": 0.267272,
+        "TaskDuration": 3.639538,
+        "JSHeapUsedSize": 3448692
+      }
+    },
+    {
+      "profile": "cpu4x-network1.6Mbps",
+      "index": 1,
+      "domContentLoadedMs": 5321.399999976158,
+      "loadEventMs": 5324.199999928474,
+      "fcpMs": 6356,
+      "lcpMs": 6356,
+      "longTasksMs": [
+        164,
+        169,
+        229,
+        159,
+        102
+      ],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 4772.899999976158
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 1005.3999999761581
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 108.79999995231628
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 12.399999976158142
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 132.70000004768372
+        }
+      ],
+      "heapBytes": 4219113,
+      "cdp": {
+        "LayoutDuration": 0.736596,
+        "RecalcStyleDuration": 0.038353,
+        "ScriptDuration": 0.495906,
+        "TaskDuration": 2.563654,
+        "JSHeapUsedSize": 3420516
+      }
+    },
+    {
+      "profile": "cpu4x-network1.6Mbps",
+      "index": 2,
+      "domContentLoadedMs": 5295.899999976158,
+      "loadEventMs": 5300.200000047684,
+      "fcpMs": 5800,
+      "lcpMs": 5800,
+      "longTasksMs": [
+        152,
+        169,
+        173,
+        59,
+        244,
+        120
+      ],
+      "resources": [
+        {
+          "name": "/assets/index-TsVP_dJ6.js",
+          "transferSize": 828476,
+          "durationMs": 4726.799999952316
+        },
+        {
+          "name": "/assets/index-RJve88tE.css",
+          "transferSize": 83073,
+          "durationMs": 981.3999999761581
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 96
+        },
+        {
+          "name": "/assets/inter-bold-CGGXExDp.ttf",
+          "transferSize": 344372,
+          "durationMs": 3811.7000000476837
+        },
+        {
+          "name": "/assets/inter-regular-C_F0_eS_.ttf",
+          "transferSize": 342708,
+          "durationMs": 3809.399999976158
+        },
+        {
+          "name": "/v1/health",
+          "transferSize": 0,
+          "durationMs": 6.700000047683716
+        },
+        {
+          "name": "/brand-logo.svg",
+          "transferSize": 1702,
+          "durationMs": 134.89999997615814
+        }
+      ],
+      "heapBytes": 4241374,
+      "cdp": {
+        "LayoutDuration": 0.433926,
+        "RecalcStyleDuration": 0.031757,
+        "ScriptDuration": 0.389062,
+        "TaskDuration": 2.353033,
+        "JSHeapUsedSize": 3448028
+      }
+    }
+  ],
+  "errors": [],
+  "browser": "159.0.8154.113",
+  "status": "COMPLETED"
+}

@@ -1,0 +1,1827 @@
+{
+  "baseline": "e8f9be6a47f883cdb5aa1d9bafc56f58d9c3d212",
+  "groups": [
+    {
+      "label": "Workspace",
+      "items": [
+        {
+          "route": "dashboard",
+          "label": "Dashboard"
+        },
+        {
+          "route": "approvals",
+          "label": "My Approvals & Tasks"
+        }
+      ]
+    },
+    {
+      "label": "Master Data",
+      "items": [
+        {
+          "route": "products",
+          "label": "Products"
+        },
+        {
+          "route": "categories",
+          "label": "Product Categories"
+        },
+        {
+          "route": "brands",
+          "label": "Brands"
+        },
+        {
+          "route": "units",
+          "label": "Units of Measure"
+        },
+        {
+          "route": "customers",
+          "label": "Customers"
+        },
+        {
+          "route": "suppliers",
+          "label": "Suppliers"
+        },
+        {
+          "route": "price-lists",
+          "label": "Price Lists"
+        },
+        {
+          "route": "tax",
+          "label": "Tax Configuration"
+        }
+      ]
+    },
+    {
+      "label": "Sales Management",
+      "items": [
+        {
+          "route": "sales-dashboard",
+          "label": "Sales Dashboard"
+        },
+        {
+          "route": "sales-delivery",
+          "label": "Delivery and Dispatch"
+        },
+        {
+          "route": "sales-pos",
+          "label": "POS Billing"
+        },
+        {
+          "route": "sales-held",
+          "label": "Held Carts"
+        },
+        {
+          "route": "sales-sessions",
+          "label": "POS Sessions"
+        },
+        {
+          "route": "sales-orders",
+          "label": "Sales Orders"
+        },
+        {
+          "route": "sales-invoices",
+          "label": "Sales Invoices"
+        },
+        {
+          "route": "sales-returns",
+          "label": "Sales Returns"
+        },
+        {
+          "route": "credit-notes",
+          "label": "Credit Notes"
+        }
+      ]
+    },
+    {
+      "label": "Purchase Management",
+      "items": [
+        {
+          "route": "purchase-dashboard",
+          "label": "Purchase Dashboard"
+        },
+        {
+          "route": "purchase-orders",
+          "label": "Purchase Orders"
+        },
+        {
+          "route": "purchase-receipts",
+          "label": "Goods Receipts"
+        },
+        {
+          "route": "purchase-invoices",
+          "label": "Purchase Invoices"
+        },
+        {
+          "route": "purchase-returns",
+          "label": "Purchase Returns"
+        },
+        {
+          "route": "debit-notes",
+          "label": "Debit Notes"
+        }
+      ]
+    },
+    {
+      "label": "Inventory",
+      "items": [
+        {
+          "route": "stock-overview",
+          "label": "Stock Overview"
+        },
+        {
+          "route": "stock-ledger",
+          "label": "Stock Ledger"
+        },
+        {
+          "route": "stock-adjustments",
+          "label": "Stock Adjustments"
+        },
+        {
+          "route": "stock-transfers",
+          "label": "Stock Transfers"
+        },
+        {
+          "route": "warehouse-management",
+          "label": "Warehouse Management"
+        }
+      ]
+    },
+    {
+      "label": "Accounting",
+      "items": [
+        {
+          "route": "accounting-dashboard",
+          "label": "Accounting Dashboard"
+        },
+        {
+          "route": "chart-of-accounts",
+          "label": "Chart of Accounts"
+        },
+        {
+          "route": "general-ledger",
+          "label": "General Ledger"
+        },
+        {
+          "route": "journal-entries",
+          "label": "Journal Entries"
+        },
+        {
+          "route": "receipt-vouchers",
+          "label": "Receipt Vouchers"
+        },
+        {
+          "route": "payment-vouchers",
+          "label": "Payment Vouchers"
+        },
+        {
+          "route": "contra-vouchers",
+          "label": "Contra Vouchers"
+        },
+        {
+          "route": "journal-vouchers",
+          "label": "Journal Vouchers"
+        },
+        {
+          "route": "expense-vouchers",
+          "label": "Expense Vouchers"
+        },
+        {
+          "route": "opening-balances",
+          "label": "Opening Balances"
+        },
+        {
+          "route": "pending-approvals",
+          "label": "Pending Approvals"
+        },
+        {
+          "route": "customer-ledger",
+          "label": "Customer Ledger"
+        },
+        {
+          "route": "supplier-ledger",
+          "label": "Supplier Ledger"
+        },
+        {
+          "route": "receivable-aging",
+          "label": "Receivable Aging"
+        },
+        {
+          "route": "payable-aging",
+          "label": "Payable Aging"
+        },
+        {
+          "route": "allocations",
+          "label": "Payment & Credit Allocations"
+        },
+        {
+          "route": "cash-book",
+          "label": "Cash Book"
+        },
+        {
+          "route": "bank-book",
+          "label": "Bank Book"
+        },
+        {
+          "route": "bank-accounts",
+          "label": "Bank Accounts"
+        },
+        {
+          "route": "bank-import",
+          "label": "Bank Statement Import"
+        },
+        {
+          "route": "bank-reconciliation",
+          "label": "Bank Reconciliation"
+        },
+        {
+          "route": "trial-balance",
+          "label": "Trial Balance"
+        },
+        {
+          "route": "profit-loss",
+          "label": "Profit & Loss"
+        },
+        {
+          "route": "balance-sheet",
+          "label": "Balance Sheet"
+        },
+        {
+          "route": "financial-periods",
+          "label": "Financial Periods"
+        },
+        {
+          "route": "accounting-events",
+          "label": "Accounting Event Monitor"
+        },
+        {
+          "route": "banking",
+          "label": "Banking"
+        },
+        {
+          "route": "payments",
+          "label": "Payments"
+        },
+        {
+          "route": "receipts",
+          "label": "Receipts"
+        },
+        {
+          "route": "outstanding",
+          "label": "Outstanding Balances"
+        }
+      ]
+    },
+    {
+      "label": "Distribution Management",
+      "items": [
+        {
+          "route": "distribution-dashboard",
+          "label": "Distribution Dashboard"
+        },
+        {
+          "route": "distribution-territories",
+          "label": "Territories"
+        },
+        {
+          "route": "distribution-routes",
+          "label": "Routes & Beats"
+        },
+        {
+          "route": "distribution-stops",
+          "label": "Retailer Route Stops"
+        },
+        {
+          "route": "distribution-orders",
+          "label": "Secondary Sales Orders"
+        },
+        {
+          "route": "distribution-collections",
+          "label": "Collections"
+        },
+        {
+          "route": "distribution-hierarchy",
+          "label": "Hierarchy"
+        },
+        {
+          "route": "distribution-field-force",
+          "label": "Sales Force & Visits"
+        },
+        {
+          "route": "distribution-schemes",
+          "label": "Schemes & Promotions"
+        },
+        {
+          "route": "distribution-claims",
+          "label": "Claims & Settlements"
+        },
+        {
+          "route": "distribution-targets",
+          "label": "Sales Targets"
+        },
+        {
+          "route": "distribution-replenishment",
+          "label": "Stock Replenishment"
+        },
+        {
+          "route": "distribution-reports",
+          "label": "Distribution Reports"
+        }
+      ]
+    },
+    {
+      "label": "Administration",
+      "items": [
+        {
+          "route": "administration",
+          "label": "Client Setup & Security"
+        }
+      ]
+    },
+    {
+      "label": "Reports",
+      "items": [
+        {
+          "route": "reports",
+          "label": "Business Reports"
+        }
+      ]
+    }
+  ],
+  "setupSections": [
+    {
+      "id": "home",
+      "title": "Setup Home"
+    },
+    {
+      "id": "onboarding",
+      "title": "Go-live Readiness"
+    },
+    {
+      "id": "users",
+      "title": "User Management"
+    },
+    {
+      "id": "roles",
+      "title": "Roles & Hierarchy"
+    },
+    {
+      "id": "profiles",
+      "title": "Profiles"
+    },
+    {
+      "id": "permission-sets",
+      "title": "Permission Sets"
+    },
+    {
+      "id": "effective-access",
+      "title": "Effective Access Inspector"
+    },
+    {
+      "id": "company",
+      "title": "Company & Organization Settings"
+    },
+    {
+      "id": "security",
+      "title": "Security Center & Audit"
+    },
+    {
+      "id": "subscription",
+      "title": "Subscription & Licensing"
+    },
+    {
+      "id": "object-manager",
+      "title": "Object Manager"
+    },
+    {
+      "id": "page-layouts",
+      "title": "Page Layout Builder"
+    },
+    {
+      "id": "record-types-rules",
+      "title": "Record Types & Rules"
+    },
+    {
+      "id": "workflows",
+      "title": "Workflows & Flow Builder"
+    },
+    {
+      "id": "approvals",
+      "title": "Approval Processes"
+    },
+    {
+      "id": "app-manager",
+      "title": "Application Manager"
+    },
+    {
+      "id": "branding",
+      "title": "Branding & Theme Settings"
+    }
+  ],
+  "routes": [
+    {
+      "route": "dashboard",
+      "label": "Dashboard",
+      "group": "Workspace"
+    },
+    {
+      "route": "approvals",
+      "label": "My Approvals & Tasks",
+      "group": "Workspace"
+    },
+    {
+      "route": "products",
+      "label": "Products",
+      "group": "Master Data"
+    },
+    {
+      "route": "categories",
+      "label": "Product Categories",
+      "group": "Master Data"
+    },
+    {
+      "route": "brands",
+      "label": "Brands",
+      "group": "Master Data"
+    },
+    {
+      "route": "units",
+      "label": "Units of Measure",
+      "group": "Master Data"
+    },
+    {
+      "route": "customers",
+      "label": "Customers",
+      "group": "Master Data"
+    },
+    {
+      "route": "suppliers",
+      "label": "Suppliers",
+      "group": "Master Data"
+    },
+    {
+      "route": "price-lists",
+      "label": "Price Lists",
+      "group": "Master Data"
+    },
+    {
+      "route": "tax",
+      "label": "Tax Configuration",
+      "group": "Master Data"
+    },
+    {
+      "route": "sales-dashboard",
+      "label": "Sales Dashboard",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-delivery",
+      "label": "Delivery and Dispatch",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-pos",
+      "label": "POS Billing",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-held",
+      "label": "Held Carts",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-sessions",
+      "label": "POS Sessions",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-orders",
+      "label": "Sales Orders",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-invoices",
+      "label": "Sales Invoices",
+      "group": "Sales Management"
+    },
+    {
+      "route": "sales-returns",
+      "label": "Sales Returns",
+      "group": "Sales Management"
+    },
+    {
+      "route": "credit-notes",
+      "label": "Credit Notes",
+      "group": "Sales Management"
+    },
+    {
+      "route": "purchase-dashboard",
+      "label": "Purchase Dashboard",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "purchase-orders",
+      "label": "Purchase Orders",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "purchase-receipts",
+      "label": "Goods Receipts",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "purchase-invoices",
+      "label": "Purchase Invoices",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "purchase-returns",
+      "label": "Purchase Returns",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "debit-notes",
+      "label": "Debit Notes",
+      "group": "Purchase Management"
+    },
+    {
+      "route": "stock-overview",
+      "label": "Stock Overview",
+      "group": "Inventory"
+    },
+    {
+      "route": "stock-ledger",
+      "label": "Stock Ledger",
+      "group": "Inventory"
+    },
+    {
+      "route": "stock-adjustments",
+      "label": "Stock Adjustments",
+      "group": "Inventory"
+    },
+    {
+      "route": "stock-transfers",
+      "label": "Stock Transfers",
+      "group": "Inventory"
+    },
+    {
+      "route": "warehouse-management",
+      "label": "Warehouse Management",
+      "group": "Inventory"
+    },
+    {
+      "route": "accounting-dashboard",
+      "label": "Accounting Dashboard",
+      "group": "Accounting"
+    },
+    {
+      "route": "chart-of-accounts",
+      "label": "Chart of Accounts",
+      "group": "Accounting"
+    },
+    {
+      "route": "general-ledger",
+      "label": "General Ledger",
+      "group": "Accounting"
+    },
+    {
+      "route": "journal-entries",
+      "label": "Journal Entries",
+      "group": "Accounting"
+    },
+    {
+      "route": "receipt-vouchers",
+      "label": "Receipt Vouchers",
+      "group": "Accounting"
+    },
+    {
+      "route": "payment-vouchers",
+      "label": "Payment Vouchers",
+      "group": "Accounting"
+    },
+    {
+      "route": "contra-vouchers",
+      "label": "Contra Vouchers",
+      "group": "Accounting"
+    },
+    {
+      "route": "journal-vouchers",
+      "label": "Journal Vouchers",
+      "group": "Accounting"
+    },
+    {
+      "route": "expense-vouchers",
+      "label": "Expense Vouchers",
+      "group": "Accounting"
+    },
+    {
+      "route": "opening-balances",
+      "label": "Opening Balances",
+      "group": "Accounting"
+    },
+    {
+      "route": "pending-approvals",
+      "label": "Pending Approvals",
+      "group": "Accounting"
+    },
+    {
+      "route": "customer-ledger",
+      "label": "Customer Ledger",
+      "group": "Accounting"
+    },
+    {
+      "route": "supplier-ledger",
+      "label": "Supplier Ledger",
+      "group": "Accounting"
+    },
+    {
+      "route": "receivable-aging",
+      "label": "Receivable Aging",
+      "group": "Accounting"
+    },
+    {
+      "route": "payable-aging",
+      "label": "Payable Aging",
+      "group": "Accounting"
+    },
+    {
+      "route": "allocations",
+      "label": "Payment & Credit Allocations",
+      "group": "Accounting"
+    },
+    {
+      "route": "cash-book",
+      "label": "Cash Book",
+      "group": "Accounting"
+    },
+    {
+      "route": "bank-book",
+      "label": "Bank Book",
+      "group": "Accounting"
+    },
+    {
+      "route": "bank-accounts",
+      "label": "Bank Accounts",
+      "group": "Accounting"
+    },
+    {
+      "route": "bank-import",
+      "label": "Bank Statement Import",
+      "group": "Accounting"
+    },
+    {
+      "route": "bank-reconciliation",
+      "label": "Bank Reconciliation",
+      "group": "Accounting"
+    },
+    {
+      "route": "trial-balance",
+      "label": "Trial Balance",
+      "group": "Accounting"
+    },
+    {
+      "route": "profit-loss",
+      "label": "Profit & Loss",
+      "group": "Accounting"
+    },
+    {
+      "route": "balance-sheet",
+      "label": "Balance Sheet",
+      "group": "Accounting"
+    },
+    {
+      "route": "financial-periods",
+      "label": "Financial Periods",
+      "group": "Accounting"
+    },
+    {
+      "route": "accounting-events",
+      "label": "Accounting Event Monitor",
+      "group": "Accounting"
+    },
+    {
+      "route": "banking",
+      "label": "Banking",
+      "group": "Accounting"
+    },
+    {
+      "route": "payments",
+      "label": "Payments",
+      "group": "Accounting"
+    },
+    {
+      "route": "receipts",
+      "label": "Receipts",
+      "group": "Accounting"
+    },
+    {
+      "route": "outstanding",
+      "label": "Outstanding Balances",
+      "group": "Accounting"
+    },
+    {
+      "route": "distribution-dashboard",
+      "label": "Distribution Dashboard",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-territories",
+      "label": "Territories",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-routes",
+      "label": "Routes & Beats",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-stops",
+      "label": "Retailer Route Stops",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-orders",
+      "label": "Secondary Sales Orders",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-collections",
+      "label": "Collections",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-hierarchy",
+      "label": "Hierarchy",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-field-force",
+      "label": "Sales Force & Visits",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-schemes",
+      "label": "Schemes & Promotions",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-claims",
+      "label": "Claims & Settlements",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-targets",
+      "label": "Sales Targets",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-replenishment",
+      "label": "Stock Replenishment",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "distribution-reports",
+      "label": "Distribution Reports",
+      "group": "Distribution Management"
+    },
+    {
+      "route": "administration",
+      "label": "Client Setup & Security",
+      "group": "Administration"
+    },
+    {
+      "route": "reports",
+      "label": "Business Reports",
+      "group": "Reports"
+    }
+  ],
+  "components": [
+    {
+      "path": "apps/client-web/src/AdminConsole.tsx",
+      "lines": 615,
+      "controls": 47,
+      "apiCalls": [
+        "listTenantUsers",
+        "listInvitations",
+        "listOrganizations",
+        "listBranches",
+        "listWarehouses",
+        "listProfiles",
+        "listRoles",
+        "listPermissionSets",
+        "getPermissionCatalog",
+        "createInvitation",
+        "updateUserStatus",
+        "resendInvitation",
+        "revokeInvitation",
+        "createOrganization",
+        "createBranch",
+        "createWarehouse",
+        "createProfile",
+        "setProfilePermissions",
+        "createRole",
+        "linkRoleHierarchy",
+        "createPermissionSet",
+        "setPermissionSetPermissions",
+        "assignPermissionSet",
+        "updateUserAssignments"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/ClientPortalV2Preview.tsx",
+      "lines": 165,
+      "controls": 8,
+      "apiCalls": [
+        "listWarehouses",
+        "listBranches",
+        "listOrganizations",
+        "listProducts",
+        "listCustomers",
+        "listSalesDocuments",
+        "listInventoryBalances"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/RdmsWorkspace.tsx",
+      "lines": 1837,
+      "controls": 39,
+      "apiCalls": [
+        "updateWorkspacePreferences",
+        "listWorkspaceApps",
+        "getTenantBranding",
+        "getWorkspacePreferences",
+        "listOrganizations",
+        "listBranches",
+        "listWarehouses",
+        "listCustomTabs",
+        "probeSalesAccess",
+        "listInAppNotifications"
+      ],
+      "keyboardHandlers": 5,
+      "dirtySignals": 9
+    },
+    {
+      "path": "apps/client-web/src/SubscriptionConsole.tsx",
+      "lines": 231,
+      "controls": 9,
+      "apiCalls": [
+        "getTenantSubscriptionOverview",
+        "assignUserLicense",
+        "revokeUserLicense",
+        "transferUserLicense",
+        "submitUpgradeRequest"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/accounting/AccountingWorkspace.tsx",
+      "lines": 912,
+      "controls": 43,
+      "apiCalls": [
+        "listCustomers",
+        "listSuppliers",
+        "initializeAccounting",
+        "listAccountingAccounts",
+        "listAccountingJournals",
+        "accountingTrialBalance",
+        "accountingProfitAndLoss",
+        "accountingBalanceSheet",
+        "listAccountingOpenItems",
+        "accountingAging",
+        "listAccountingAllocations",
+        "accountingCashBook",
+        "accountingBankBook",
+        "accountingBankAccounts",
+        "listAccountingBankTransactions",
+        "listAccountingPeriods",
+        "listAccountingEvents",
+        "listAccountingVouchers",
+        "listAccountingBankReconciliations",
+        "createAccountingVoucher",
+        "reverseAccountingAllocation",
+        "approveAccountingVoucher",
+        "postAccountingVoucher",
+        "importAccountingBankStatement",
+        "createAccountingBankAccount",
+        "accountingPeriodAction",
+        "reconcileAccountingBank",
+        "reverseAccountingBankReconciliation",
+        "createAccountingAllocation"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/automation/ApprovalProcessPanel.tsx",
+      "lines": 338,
+      "controls": 21,
+      "apiCalls": [
+        "listApprovalProcesses",
+        "listCustomObjects",
+        "listTenantUsers",
+        "listRoles",
+        "createApprovalProcess",
+        "setUserManager",
+        "updateApprovalProcess"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/automation/MyApprovalsWorkspace.tsx",
+      "lines": 343,
+      "controls": 15,
+      "apiCalls": [
+        "listApprovalRequests",
+        "listWorkflowTasks",
+        "listInAppNotifications",
+        "listTenantUsers",
+        "decideApprovalStep",
+        "recallApprovalRequest",
+        "reassignApprovalStep",
+        "updateWorkflowTask",
+        "markNotificationRead"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/automation/VisualFlowBuilderPanel.tsx",
+      "lines": 667,
+      "controls": 27,
+      "apiCalls": [
+        "validateWorkflow",
+        "dryRunWorkflow"
+      ],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/automation/WorkflowManagerPanel.tsx",
+      "lines": 516,
+      "controls": 22,
+      "apiCalls": [
+        "listWorkflows",
+        "listCustomObjects",
+        "listApprovalProcesses",
+        "listWorkflowExecutions",
+        "listMessagingProviders",
+        "listWorkflowVersions",
+        "createWorkflow",
+        "getWorkflowExecution",
+        "triggerWorkerSweep",
+        "publishWorkflow",
+        "deactivateWorkflow",
+        "activateWorkflow",
+        "cloneWorkflow",
+        "runWorkflowManually",
+        "updateWorkflow",
+        "cancelWorkflowExecution"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/components/SmartImportCenter.tsx",
+      "lines": 844,
+      "controls": 19,
+      "apiCalls": [
+        "listM11ImportHistory",
+        "previewM11SmartImport",
+        "executeM11SmartImport",
+        "getM11SmartTemplate",
+        "resolveM11Dependencies",
+        "getM11ImportJob"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 9
+    },
+    {
+      "path": "apps/client-web/src/components/VyaparAiDrawer.tsx",
+      "lines": 549,
+      "controls": 20,
+      "apiCalls": [
+        "getM11Tours",
+        "getM11Help",
+        "getM11Practice",
+        "askVyaparAi",
+        "resetM11Practice",
+        "recordM11PracticeExercise"
+      ],
+      "keyboardHandlers": 1,
+      "dirtySignals": 1
+    },
+    {
+      "path": "apps/client-web/src/customization/DynamicObjectWorkspace.tsx",
+      "lines": 1012,
+      "controls": 39,
+      "apiCalls": [
+        "getDynamicObjectRuntime",
+        "listCustomObjects",
+        "listDynamicRecords",
+        "getDynamicRecord",
+        "getRecordInsights",
+        "createDynamicRecord",
+        "updateDynamicRecord",
+        "archiveDynamicRecord",
+        "restoreDynamicRecord",
+        "createDynamicView"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 4
+    },
+    {
+      "path": "apps/client-web/src/customization/ObjectManagerPanel.tsx",
+      "lines": 812,
+      "controls": 39,
+      "apiCalls": [
+        "listCustomObjects",
+        "listProfiles",
+        "listCustomTabs",
+        "listCustomFields",
+        "listObjectPermissions",
+        "listObjectVersions",
+        "syncStandardObjects",
+        "seedStandardMasterObjects",
+        "createCustomObject",
+        "updateCustomObject",
+        "publishCustomObject",
+        "archiveCustomObject",
+        "createCustomField",
+        "archiveCustomField",
+        "setObjectPermissions",
+        "upsertCustomTab"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/customization/PageLayoutBuilderPanel.tsx",
+      "lines": 605,
+      "controls": 26,
+      "apiCalls": [
+        "listCustomObjects",
+        "listProfiles",
+        "listCustomFields",
+        "listPageLayouts",
+        "listLayoutVersions",
+        "createPageLayout",
+        "updatePageLayout",
+        "publishPageLayout"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/customization/RecordTypesRulesPanel.tsx",
+      "lines": 593,
+      "controls": 23,
+      "apiCalls": [
+        "listCustomObjects",
+        "listProfiles",
+        "listCustomFields",
+        "listPageLayouts",
+        "listRecordTypes",
+        "listValidationRules",
+        "createRecordType",
+        "updateRecordType",
+        "createValidationRule",
+        "updateValidationRule"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/distribution/AdvancedDistributionWorkspace.tsx",
+      "lines": 254,
+      "controls": 38,
+      "apiCalls": [
+        "listDistributionHierarchyNodes",
+        "listDistributionBeatPlans",
+        "listDistributionSchemes",
+        "listDistributionClaims",
+        "listDistributionTargets",
+        "listDistributionStockPolicies",
+        "distributionReport",
+        "listDistributionHierarchyLevels",
+        "listDistributionReplenishments",
+        "listDistributionOutletVisits",
+        "listCustomers",
+        "listProducts",
+        "listSuppliers",
+        "listDistributionTerritories",
+        "listDistributionRoutes",
+        "listTenantUsers",
+        "listProductCategories",
+        "listBrands",
+        "listDistributionOrders",
+        "listDistributionCollections",
+        "transitionDistributionScheme",
+        "transitionDistributionClaim",
+        "createDistributionClaimSettlement",
+        "transitionDistributionTarget",
+        "suggestDistributionStock",
+        "createDistributionHierarchyLevel",
+        "createDistributionHierarchyNode",
+        "assignDistributionHierarchyNode",
+        "setDistributionHierarchyStatus",
+        "authorizeDistributionHierarchyProduct",
+        "assignDistributionSalesForce",
+        "createDistributionBeatPlan",
+        "transitionDistributionOutletVisit",
+        "reviewDistributionOutletVisit",
+        "createDistributionScheme",
+        "createDistributionClaim",
+        "initializeAccounting",
+        "distributionClaimDetail",
+        "transitionDistributionClaimSettlement",
+        "createDistributionTarget",
+        "createDistributionStockPolicy",
+        "transitionDistributionReplenishment"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/distribution/DistributionWorkspace.tsx",
+      "lines": 81,
+      "controls": 40,
+      "apiCalls": [
+        "distributionDashboard",
+        "listDistributionTerritories",
+        "listDistributionRoutes",
+        "listDistributionStops",
+        "listDistributionOrders",
+        "listDistributionCollections",
+        "listCustomers",
+        "listProducts",
+        "listUnits",
+        "listSalesDocuments",
+        "transitionDistributionOrder",
+        "approveDistributionCollection",
+        "postDistributionCollection",
+        "reverseDistributionCollection",
+        "createDistributionTerritory",
+        "createDistributionRoute",
+        "addDistributionStop",
+        "previewDistributionOrder",
+        "createDistributionOrder",
+        "createDistributionCollection"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/inventory/InventoryOperationsPanel.tsx",
+      "lines": 923,
+      "controls": 45,
+      "apiCalls": [
+        "listWarehouses",
+        "listProducts",
+        "listUnits",
+        "listWarehouseLocations",
+        "listStockLedger",
+        "listInventoryTransactions",
+        "listStockBatches",
+        "listStockSerials",
+        "listStockReservations",
+        "listPhysicalCounts",
+        "getInventoryTransaction",
+        "getSerialHistory",
+        "getPhysicalCount",
+        "createInventoryTransaction",
+        "submitInventoryTransaction",
+        "approveInventoryTransaction",
+        "postInventoryTransaction",
+        "cancelInventoryTransaction",
+        "reverseInventoryTransaction",
+        "createStockReservation",
+        "createPhysicalCount",
+        "recordPhysicalCountLines",
+        "expireStaleReservations",
+        "releaseStockReservation",
+        "approvePhysicalCount",
+        "postPhysicalCountAdjustment"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/inventory/InventoryOverviewPanel.tsx",
+      "lines": 539,
+      "controls": 17,
+      "apiCalls": [
+        "getInventoryDashboard",
+        "listInventoryBalances",
+        "getInventoryReconciliation",
+        "listInventoryCostLayers",
+        "listInventoryValuationHistory",
+        "updateInventorySettings",
+        "migrateInventoryValuation"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/inventory/StockTransfersPanel.tsx",
+      "lines": 466,
+      "controls": 22,
+      "apiCalls": [
+        "listWarehouses",
+        "listStockTransfers",
+        "listProducts",
+        "listUnits",
+        "listWarehouseLocations",
+        "listStockBatches",
+        "getStockTransfer",
+        "createStockTransfer",
+        "approveStockTransfer",
+        "dispatchStockTransfer",
+        "cancelStockTransfer",
+        "receiveStockTransfer",
+        "reverseStockTransfer"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/inventory/WarehouseLocationsPanel.tsx",
+      "lines": 273,
+      "controls": 12,
+      "apiCalls": [
+        "listWarehouses",
+        "listWarehouseLocations",
+        "createWarehouseLocation",
+        "updateWarehouseLocation"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/main.tsx",
+      "lines": 728,
+      "controls": 24,
+      "apiCalls": [
+        "getHealth",
+        "previewInvitation",
+        "listTenants",
+        "getTenantContext",
+        "registerFromInvitation",
+        "acceptInvitation",
+        "updatePreference"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/master-data/CatalogMastersPanel.tsx",
+      "lines": 1000,
+      "controls": 39,
+      "apiCalls": [
+        "listProductCategories",
+        "getStandardObjectMetadata",
+        "listBrands",
+        "listUnits",
+        "listProducts",
+        "listTaxRates",
+        "createProductCategory",
+        "updateProductCategory",
+        "createBrand",
+        "updateBrand",
+        "createUnit",
+        "updateUnit",
+        "createTaxRate",
+        "updateTaxRate",
+        "archiveProductCategory",
+        "restoreProductCategory",
+        "archiveBrand",
+        "restoreBrand",
+        "seedDefaultUnits",
+        "convertProductQuantity",
+        "calculateTax"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 12
+    },
+    {
+      "path": "apps/client-web/src/master-data/PartyMasterPanel.tsx",
+      "lines": 981,
+      "controls": 48,
+      "apiCalls": [
+        "listCustomers",
+        "listPriceBooks",
+        "getStandardObjectMetadata",
+        "listSuppliers",
+        "listProducts",
+        "getCustomer",
+        "getSupplier",
+        "createCustomer",
+        "updateCustomer",
+        "createSupplier",
+        "updateSupplier",
+        "archiveCustomer",
+        "restoreCustomer",
+        "archiveSupplier",
+        "restoreSupplier",
+        "addCustomerAddress",
+        "upsertSuppliedProduct",
+        "removeCustomerAddress",
+        "removeSuppliedProduct"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 10
+    },
+    {
+      "path": "apps/client-web/src/master-data/PriceBookPanel.tsx",
+      "lines": 832,
+      "controls": 40,
+      "apiCalls": [
+        "listPriceBooks",
+        "listProducts",
+        "listCustomers",
+        "listUnits",
+        "getStandardObjectMetadata",
+        "listPriceEntries",
+        "listPriceRevisions",
+        "clonePriceBook",
+        "createPriceBook",
+        "updatePriceBook",
+        "createPriceEntry",
+        "replaceEntryTiers",
+        "resolvePrice",
+        "archivePriceBook"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 8
+    },
+    {
+      "path": "apps/client-web/src/master-data/ProductMasterPanel.tsx",
+      "lines": 1210,
+      "controls": 54,
+      "apiCalls": [
+        "listProductCategories",
+        "listBrands",
+        "listUnits",
+        "listTaxRates",
+        "getStandardObjectMetadata",
+        "listProducts",
+        "getProduct",
+        "getProductStockSummary",
+        "cloneProduct",
+        "createProduct",
+        "updateProduct",
+        "lookupProductByBarcode",
+        "replaceProductUoms",
+        "replaceProductBarcodes",
+        "archiveProduct",
+        "restoreProduct"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 8
+    },
+    {
+      "path": "apps/client-web/src/master-data/masterDataShared.tsx",
+      "lines": 258,
+      "controls": 6,
+      "apiCalls": [],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/purchase/PurchaseOrderForm.tsx",
+      "lines": 540,
+      "controls": 23,
+      "apiCalls": [
+        "quotePurchase",
+        "listSuppliers",
+        "listProducts",
+        "getProduct",
+        "lookupProductByBarcode",
+        "postDirectPurchase",
+        "editPurchaseOrder",
+        "createPurchaseOrder"
+      ],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/purchase/PurchasePostingForm.tsx",
+      "lines": 383,
+      "controls": 19,
+      "apiCalls": [
+        "listWarehouseLocations",
+        "getPurchaseMatchPolicy",
+        "listPurchaseDocuments",
+        "getPurchaseDocument",
+        "postPurchaseReceipt",
+        "postPurchaseReturn",
+        "issueSupplierDebitNote"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/purchase/PurchaseWorkspace.tsx",
+      "lines": 489,
+      "controls": 25,
+      "apiCalls": [
+        "listPurchaseDocuments",
+        "getPurchaseDocument",
+        "postPurchaseInvoiceDraft",
+        "cancelPurchaseInvoiceDraft",
+        "reversePurchaseDocument",
+        "transitionPurchaseOrder"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/sales/SalesEntry.tsx",
+      "lines": 494,
+      "controls": 27,
+      "apiCalls": [
+        "getStandardObjectMetadata",
+        "listWarehouseLocations",
+        "listStockBatches",
+        "listProducts",
+        "listCustomers",
+        "getProduct",
+        "salesCommand",
+        "lookupProductByBarcode",
+        "quoteSale"
+      ],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/sales/SalesPrint.tsx",
+      "lines": 244,
+      "controls": 5,
+      "apiCalls": [],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/sales/SalesTracking.tsx",
+      "lines": 86,
+      "controls": 3,
+      "apiCalls": [
+        "listWarehouseLocations",
+        "listStockBatches"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/sales/SalesWorkspace.tsx",
+      "lines": 826,
+      "controls": 42,
+      "apiCalls": [
+        "listSalesDocuments",
+        "getSalesDocument",
+        "listPosRegisters",
+        "listPosSessions",
+        "listCreditAllocations",
+        "salesDashboard",
+        "salesExposure",
+        "salesCommand",
+        "getPosSession"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/CompanyOrgSettingsPanel.tsx",
+      "lines": 703,
+      "controls": 54,
+      "apiCalls": [
+        "getCompanyProfile",
+        "getSystemSettings",
+        "listOrganizations",
+        "listBranches",
+        "listWarehouses",
+        "listDepartments",
+        "listFinancialYears",
+        "listNumberSequences",
+        "updateCompanyProfile",
+        "updateSystemSettings",
+        "createOrganization",
+        "createBranch",
+        "createWarehouse",
+        "createDepartment",
+        "createFinancialYear",
+        "updateOrganization",
+        "updateBranch",
+        "updateWarehouse",
+        "createNumberSequence"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/EffectiveAccessPanel.tsx",
+      "lines": 216,
+      "controls": 3,
+      "apiCalls": [
+        "listTenantUsers",
+        "getUserEffectiveAccess"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/GettingStartedWizard.tsx",
+      "lines": 214,
+      "controls": 9,
+      "apiCalls": [
+        "getM11Wizard",
+        "updateM11Wizard"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/OnboardingReadinessPanel.tsx",
+      "lines": 853,
+      "controls": 25,
+      "apiCalls": [
+        "listOrganizations",
+        "listBranches",
+        "listWarehouses",
+        "listFinancialYears",
+        "getOnboardingReadiness",
+        "bootstrapOnboarding",
+        "getOnboardingImportTemplate",
+        "importOnboardingMasterData",
+        "importOnboardingOpeningStock"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 11
+    },
+    {
+      "path": "apps/client-web/src/setup/PermissionSetsPanel.tsx",
+      "lines": 340,
+      "controls": 15,
+      "apiCalls": [
+        "listPermissionSets",
+        "listTenantUsers",
+        "getPermissionCatalog",
+        "getPermissionSet",
+        "createPermissionSet",
+        "updatePermissionSet",
+        "clonePermissionSet",
+        "setPermissionSetPermissions",
+        "assignPermissionSet",
+        "unassignPermissionSet"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/ProfilesPanel.tsx",
+      "lines": 389,
+      "controls": 19,
+      "apiCalls": [
+        "listProfiles",
+        "getPermissionCatalog",
+        "getProfile",
+        "createProfile",
+        "deleteProfile",
+        "updateProfile",
+        "cloneProfile",
+        "setProfilePermissions",
+        "setFieldPermissions"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/RoleHierarchyPanel.tsx",
+      "lines": 267,
+      "controls": 14,
+      "apiCalls": [
+        "getRoleTree",
+        "createRole",
+        "moveRole",
+        "updateRole",
+        "deleteRole"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/SecurityCenterPanel.tsx",
+      "lines": 274,
+      "controls": 8,
+      "apiCalls": [
+        "listSecuritySessions",
+        "listSecurityAuthEvents",
+        "listSecurityAuditLogs",
+        "listTenantLicenseHistory",
+        "revokeSecuritySession"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/setup/SetupWorkspace.tsx",
+      "lines": 509,
+      "controls": 6,
+      "apiCalls": [
+        "listTenantUsers"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 6
+    },
+    {
+      "path": "apps/client-web/src/setup/UsersManagementPanel.tsx",
+      "lines": 561,
+      "controls": 26,
+      "apiCalls": [
+        "listTenantUsers",
+        "listInvitations",
+        "listProfiles",
+        "listRoles",
+        "listPermissionSets",
+        "listBranches",
+        "listWarehouses",
+        "getTenantSubscriptionOverview",
+        "getUserDetails",
+        "createInvitation",
+        "updateUserStatus",
+        "removeTenantUser",
+        "updateUserRole",
+        "updateUserAssignments",
+        "unassignPermissionSet",
+        "assignPermissionSet",
+        "assignUserLicense",
+        "revokeUserLicense",
+        "transferUserLicense",
+        "resendInvitation",
+        "revokeInvitation"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 2
+    },
+    {
+      "path": "apps/client-web/src/workspace/ApplicationManagerPanel.tsx",
+      "lines": 539,
+      "controls": 28,
+      "apiCalls": [
+        "listWorkspaceApps",
+        "listProfiles",
+        "listCustomObjects",
+        "listDashboards",
+        "seedStarterApps",
+        "createWorkspaceApp",
+        "updateWorkspaceApp",
+        "publishWorkspaceApp",
+        "cloneWorkspaceApp"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/workspace/BrandingPersonalizationPanel.tsx",
+      "lines": 219,
+      "controls": 11,
+      "apiCalls": [
+        "getTenantBranding",
+        "listDashboards",
+        "updateTenantBranding",
+        "resetWorkspacePreferences"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/workspace/DashboardBuilderPanel.tsx",
+      "lines": 757,
+      "controls": 29,
+      "apiCalls": [
+        "listDashboards",
+        "listCustomObjects",
+        "listProfiles",
+        "listCustomFields",
+        "executeDashboard",
+        "createDashboard",
+        "updateDashboard",
+        "publishDashboard"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/workspace/ResponsiveContext.tsx",
+      "lines": 46,
+      "controls": 1,
+      "apiCalls": [],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/workspace/UniversalSearchModal.tsx",
+      "lines": 231,
+      "controls": 4,
+      "apiCalls": [
+        "universalSearch"
+      ],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/client-web/src/workspace/WorkspaceTabs.tsx",
+      "lines": 160,
+      "controls": 3,
+      "apiCalls": [],
+      "keyboardHandlers": 1,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/platform-admin/src/OnboardingWizard.tsx",
+      "lines": 263,
+      "controls": 18,
+      "apiCalls": [
+        "onboardTenant"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/platform-admin/src/TenantAiSettings.tsx",
+      "lines": 147,
+      "controls": 5,
+      "apiCalls": [
+        "getPlatformTenantAiConfig",
+        "updatePlatformTenantAiConfig"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "apps/platform-admin/src/main.tsx",
+      "lines": 1534,
+      "controls": 74,
+      "apiCalls": [
+        "getHealth",
+        "getPlatformDashboard",
+        "listPlatformTenants",
+        "listSubscriptionPlans",
+        "listFeatureCatalog",
+        "listPlatformOperators",
+        "listPlatformAuditLogs",
+        "listLicenseTypes",
+        "listPlatformSubscriptions",
+        "listUpgradeRequests",
+        "getPlatformTenantDetail",
+        "listPlatformQuotas",
+        "listLicenseHistory",
+        "listPlatformTenantInvitations",
+        "resendPlatformTenantInvitation",
+        "transitionTenantStatus",
+        "updateTenantLicense",
+        "setTenantLicenseAllocation",
+        "updateTenantFeature",
+        "revokePlatformTenantInvitation",
+        "renewSubscription",
+        "changeSubscriptionPlan",
+        "updateSubscriptionStatus",
+        "reviewUpgradeRequest",
+        "createLicenseType",
+        "createSubscriptionPlan",
+        "updatePlatformOperator",
+        "createPlatformOperator"
+      ],
+      "keyboardHandlers": 0,
+      "dirtySignals": 3
+    },
+    {
+      "path": "packages/ui/src/EnterpriseControls.tsx",
+      "lines": 285,
+      "controls": 2,
+      "apiCalls": [],
+      "keyboardHandlers": 3,
+      "dirtySignals": 0
+    },
+    {
+      "path": "packages/ui/src/RecordViews.tsx",
+      "lines": 230,
+      "controls": 9,
+      "apiCalls": [],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    },
+    {
+      "path": "packages/ui/src/index.tsx",
+      "lines": 182,
+      "controls": 7,
+      "apiCalls": [],
+      "keyboardHandlers": 0,
+      "dirtySignals": 0
+    }
+  ]
+}
