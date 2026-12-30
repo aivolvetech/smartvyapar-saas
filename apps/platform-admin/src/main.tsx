@@ -915,6 +915,27 @@ function PlatformAdminApp() {
                       </button>
                     </div>
 
+                    <h3>Client MFA Policy</h3>
+                    <div className="actions" style={{ marginBottom: 14 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: 'auto' }}
+                          checked={selectedTenant.mfa_required_for_all ?? true}
+                          onChange={(e) => {
+                            const nextValue = e.target.checked;
+                            void run(async () => {
+                              await api.updateTenantMfaPolicy(selectedTenant.id, {
+                                mfaRequiredForAll: nextValue
+                              });
+                              await inspectTenant(selectedTenant.id);
+                            }, `Client MFA policy ${nextValue ? 'enabled' : 'disabled'} for ${selectedTenant.name}.`);
+                          }}
+                        />
+                        Require MFA (aal2) for all client users (uncheck to disable for non-admin staff; admin actions always enforce MFA)
+                      </label>
+                    </div>
+
                     <h3>Tenant Feature Entitlements</h3>
                     <div className="actions">
                       {features.map((f) => (

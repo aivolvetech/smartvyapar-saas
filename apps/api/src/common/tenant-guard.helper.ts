@@ -74,6 +74,22 @@ export type TenantEndpointPolicy =
       declaredChannel?: string;
     };
 
+export function resolveEffectiveMfaRequiredForAll(
+  sysMfaRequired: boolean | null | undefined,
+  sysUpdatedAt: string | null | undefined,
+  platformMfaRequired: boolean | null | undefined,
+  platformUpdatedAt: string | null | undefined
+): boolean {
+  if (platformMfaRequired !== null && platformMfaRequired !== undefined) {
+    const platformMs = platformUpdatedAt ? Date.parse(platformUpdatedAt) : NaN;
+    const sysMs = sysUpdatedAt ? Date.parse(sysUpdatedAt) : NaN;
+    if (Number.isFinite(platformMs) && (!Number.isFinite(sysMs) || platformMs > sysMs)) {
+      return platformMfaRequired;
+    }
+  }
+  return sysMfaRequired ?? platformMfaRequired ?? false;
+}
+
 const VALID_CHANNELS = new Set<string>(['WEB', 'API', 'DESKTOP', 'MOBILE']);
 
 /**
@@ -209,27 +225,49 @@ export async function verifyTenantContext(
 
   // Enforce stored tenant system security policies (session timeout & mandatory MFA apply to human interactive sessions;
   // authorized non-interactive worker execution is bound explicitly without fabricating synthetic aal2 MFA)
-  const sysSec = (
-    await client.query<{ session_timeout_minutes: number; mfa_required_for_all: boolean }>(
-      `SELECT session_timeout_minutes, mfa_required_for_all
-       FROM sv_data.system_settings
-       WHERE tenant_id = $1`,
-      [tenantId]
-    )
-  ).rows[0];
-  if (sysSec && !isWorkerDelegated) {
-    const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
-    if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
-      const activityMs = Date.parse(activityIso);
-      if (
-        Number.isFinite(activityMs) &&
-        Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000
-      ) {
-        throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
+  if (!isWorkerDelegated) {
+    const sysSec = (
+      await client.query<{
+        session_timeout_minutes: number;
+        mfa_required_for_all: boolean;
+        updated_at: string | null;
+        platform_mfa_required_for_all: boolean | null;
+        platform_mfa_policy_updated_at: string | null;
+      }>(
+        `SELECT ss.session_timeout_minutes,
+                ss.mfa_required_for_all,
+                ss.updated_at,
+                ts.mfa_required_for_all AS platform_mfa_required_for_all,
+                ts.mfa_policy_updated_at AS platform_mfa_policy_updated_at
+         FROM sv_control.tenant t
+         LEFT JOIN sv_data.system_settings ss ON ss.tenant_id = t.id
+         LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+         WHERE t.id = $1`,
+        [tenantId]
+      )
+    ).rows[0];
+    if (sysSec) {
+      const activityIso = identity.sessionUpdatedAt ?? identity.sessionCreatedAt;
+      if (activityIso && Number.isFinite(sysSec.session_timeout_minutes)) {
+        const activityMs = Date.parse(activityIso);
+        if (
+          Number.isFinite(activityMs) &&
+          Date.now() - activityMs > sysSec.session_timeout_minutes * 60_000
+        ) {
+          throw new UnauthorizedException('Session exceeded configured tenant idle timeout policy');
+        }
       }
-    }
-    if (sysSec.mfa_required_for_all && identity.aal !== 'aal2') {
-      throw new ForbiddenException('Tenant security policy requires verified MFA (aal2)');
+      if (
+        resolveEffectiveMfaRequiredForAll(
+          sysSec.mfa_required_for_all,
+          sysSec.updated_at,
+          sysSec.platform_mfa_required_for_all,
+          sysSec.platform_mfa_policy_updated_at
+        ) &&
+        identity.aal !== 'aal2'
+      ) {
+        throw new ForbiddenException('Tenant security policy requires verified MFA (aal2)');
+      }
     }
   }
 

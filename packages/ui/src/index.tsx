@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
 export { RecordList, RecordDetail, type ListRecord } from './RecordViews.js';
 
@@ -118,6 +119,30 @@ export function MfaPanel({
   onVerify,
   onCancel
 }: MfaPanelProps) {
+  const [generatedQr, setGeneratedQr] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (qrCode || !totpUri) {
+      setGeneratedQr('');
+      return () => {
+        active = false;
+      };
+    }
+    QRCode.toDataURL(totpUri, { width: 196, margin: 1, errorCorrectionLevel: 'M' })
+      .then((dataUrl) => {
+        if (active) setGeneratedQr(dataUrl);
+      })
+      .catch(() => {
+        if (active) setGeneratedQr('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrCode, totpUri]);
+
+  const resolvedQr = qrCode || generatedQr;
+
   return (
     <div className="panel">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
@@ -129,7 +154,17 @@ export function MfaPanel({
         )}
       </div>
       {subtitle && <p>{subtitle}</p>}
-      {qrCode && <img src={qrCode} alt="Authenticator enrollment QR" width={180} />}
+      {resolvedQr && (
+        <div style={{ margin: '8px 0 12px' }}>
+          <img
+            src={resolvedQr}
+            alt="Authenticator enrollment QR"
+            width={196}
+            height={196}
+            style={{ display: 'block', borderRadius: 8, border: '1px solid #dbe3eb', padding: 6, background: '#fff' }}
+          />
+        </div>
+      )}
       {(secret || totpUri) && (
         <div className="note" style={{ marginBottom: 14, wordBreak: 'break-all' }}>
           <p style={{ margin: '0 0 6px' }}>

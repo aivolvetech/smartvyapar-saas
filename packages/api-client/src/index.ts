@@ -330,6 +330,12 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         payload
       ),
+    updateTenantMfaPolicy: (tenantId: string, payload: { mfaRequiredForAll: boolean }) =>
+      request<{ ok: boolean; mfa_required_for_all: boolean }>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/mfa-policy`,
+        'PATCH',
+        payload
+      ),
     listTenantUsers: (tenantId: string) =>
       request<TenantUserDto[]>(`/tenants/${encodeURIComponent(tenantId)}/users`),
     updateUserStatus: (tenantId: string, userId: string, active: boolean) =>

@@ -257,6 +257,7 @@ export interface PlatformTenantDetailDto {
   timezone?: string;
   currency_code?: string;
   locale?: string;
+  mfa_required_for_all?: boolean | null;
 }
 
 export interface SubscriptionPlanDto {
@@ -326,6 +327,7 @@ export interface OnboardingRequestDto {
   initialOrgLegalName: string;
   adminName?: string;
   adminEmail: string;
+  mfaRequiredForAll?: boolean;
 }
 
 export interface LicenseTypeDto {

@@ -14,7 +14,11 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { assertAndConsumeQuota } from '../common/quota.helper.js';
-import { extractDeclaredChannel, verifyTenantContext } from '../common/tenant-guard.helper.js';
+import {
+  extractDeclaredChannel,
+  resolveEffectiveMfaRequiredForAll,
+  verifyTenantContext
+} from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 
@@ -1070,24 +1074,56 @@ export class OrganizationController {
         declaredChannel: extractDeclaredChannel(req)
       });
       const existing = (
-        await client.query<SystemSettingsDto>(
-          `SELECT tenant_id, date_format, time_format, number_format, default_locale,
-                  audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at
-           FROM sv_data.system_settings
-           WHERE tenant_id = $1`,
+        await client.query<
+          SystemSettingsDto & {
+            platform_mfa_required_for_all: boolean | null;
+            platform_mfa_policy_updated_at: string | null;
+          }
+        >(
+          `SELECT ss.tenant_id, ss.date_format, ss.time_format, ss.number_format, ss.default_locale,
+                  ss.audit_retention_days, ss.session_timeout_minutes, ss.mfa_required_for_all, ss.updated_at,
+                  ts.mfa_required_for_all AS platform_mfa_required_for_all,
+                  ts.mfa_policy_updated_at AS platform_mfa_policy_updated_at
+           FROM sv_data.system_settings ss
+           LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = ss.tenant_id
+           WHERE ss.tenant_id = $1`,
           [tenantId]
         )
       ).rows[0];
       if (existing) {
-        return existing;
+        const {
+          platform_mfa_required_for_all,
+          platform_mfa_policy_updated_at,
+          ...rest
+        } = existing;
+        return {
+          ...rest,
+          mfa_required_for_all: resolveEffectiveMfaRequiredForAll(
+            rest.mfa_required_for_all,
+            rest.updated_at,
+            platform_mfa_required_for_all,
+            platform_mfa_policy_updated_at
+          )
+        };
       }
+      const platformSetting = (
+        await client.query<{
+          mfa_required_for_all: boolean | null;
+          mfa_policy_updated_at: string | null;
+        }>(
+          `SELECT mfa_required_for_all, mfa_policy_updated_at
+           FROM sv_control.tenant_settings
+           WHERE tenant_id = $1`,
+          [tenantId]
+        )
+      ).rows[0];
       return (
         await client.query<SystemSettingsDto>(
-          `INSERT INTO sv_data.system_settings (tenant_id) VALUES ($1)
+          `INSERT INTO sv_data.system_settings (tenant_id, mfa_required_for_all) VALUES ($1, $2)
            ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
            RETURNING tenant_id, date_format, time_format, number_format, default_locale,
                      audit_retention_days, session_timeout_minutes, mfa_required_for_all, updated_at`,
-          [tenantId]
+          [tenantId, platformSetting?.mfa_required_for_all ?? false]
         )
       ).rows[0]!;
     });
