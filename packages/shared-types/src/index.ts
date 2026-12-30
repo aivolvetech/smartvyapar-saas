@@ -44,14 +44,28 @@ export type AuthAssuranceLevel = 'aal1' | 'aal2';
 
 export type ClientChannel = 'WEB' | 'API' | 'DESKTOP' | 'MOBILE';
 
+export type AuthPortalScope = 'CLIENT' | 'PLATFORM';
+
 export interface AuthenticatedIdentity {
   id: string;
   aal: AuthAssuranceLevel;
   email?: string;
   authMethod?: 'cookie' | 'bearer';
+  portalScope?: AuthPortalScope;
   sessionId?: string;
   sessionCreatedAt?: string;
   sessionUpdatedAt?: string;
+}
+
+export interface PlatformAuthSessionDto {
+  authenticated: boolean;
+  operatorAuthorized: boolean;
+  mfaVerified: boolean;
+  aal: AuthAssuranceLevel;
+  portalScope: AuthPortalScope;
+  userId: string;
+  email?: string;
+  role: PlatformRole;
 }
 
 export interface TenantSummary {

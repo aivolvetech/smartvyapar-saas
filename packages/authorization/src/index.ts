@@ -161,7 +161,8 @@ export function canDelegate(input: DelegationInput): boolean {
 }
 
 /**
- * Platform administration requires an active platform operator record AND MFA (aal2).
+ * Platform administration requires a PLATFORM-scoped session (never a client portal session),
+ * an active platform operator record, AND MFA (aal2).
  */
 export function canPlatformAdmin(
   identity: AuthenticatedIdentity | null,
@@ -169,6 +170,7 @@ export function canPlatformAdmin(
 ): boolean {
   return (
     Boolean(identity?.id) &&
+    identity?.portalScope !== 'CLIENT' &&
     identity?.aal === 'aal2' &&
     operator?.active === true &&
     operator.userId === identity?.id

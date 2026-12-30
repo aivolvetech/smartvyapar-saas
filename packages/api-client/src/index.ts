@@ -112,6 +112,7 @@ import type {
   PageQuickActionKey,
   PermissionSetDetailDto,
   PermissionSetDto,
+  PlatformAuthSessionDto,
   PlatformDashboardDto,
   PlatformOperatorDto,
   PlatformRole,
@@ -504,6 +505,7 @@ export function createApiClient(config: ApiClientConfig) {
         'PUT',
         { userId }
       ),
+    getPlatformAuthSession: () => request<PlatformAuthSessionDto>('/platform/auth/session'),
     getPlatformDashboard: () => request<PlatformDashboardDto>('/platform/dashboard'),
     getPlatformTenantDetail: (tenantId: string) =>
       request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
