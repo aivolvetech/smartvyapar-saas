@@ -2,6 +2,7 @@ import './components/m11.css';
 import { SalesWorkspace } from './sales/SalesWorkspace.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import type { AuthClient } from '@sv/auth-client';
 import type {
   BranchDto,
   BrandingConfig,
@@ -570,6 +571,7 @@ export function RdmsWorkspace({
   tenants,
   ctx,
   api,
+  authClient,
   userEmail,
   branding,
   onMessage,
@@ -584,6 +586,7 @@ export function RdmsWorkspace({
   tenants: TenantSummary[];
   ctx: TenantContext;
   api: ApiClient;
+  authClient: AuthClient;
   userEmail: string;
   branding: BrandingConfig;
   onMessage: (message: string, kind?: 'success' | 'error') => void;
@@ -1505,6 +1508,7 @@ export function RdmsWorkspace({
                     <SetupWorkspace
                       tenantId={tenantId}
                       api={api}
+                      authClient={authClient}
                       initialSection={setupSectionOverride}
                       navigationRevision={setupNavigationRevision}
                       onDirtyChange={(dirty) => setDirtyTabs(previous => Boolean(previous[tab.id]) === dirty ? previous : { ...previous, [tab.id]: dirty })}
