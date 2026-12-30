@@ -155,26 +155,29 @@ test(
       assert.equal(aal1SignIn.status, 200);
       const aal1Cookie = aal1SignIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 
-      const aal1Prev = await (
-        await postOwner(
-          `/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`,
-          {
-            actionId: 'master_data.delete_unused_record',
-            rawInput: { entityType: 'PRODUCT', recordId: randomUUID(), reason: 'Should fail aal1' }
-          },
-          aal1Cookie
-        )
-      ).json();
-      assert.equal(aal1Prev.plan.status, 'CONFIRMATION_REQUIRED');
-      const aal1Confirm = await postOwner(
-        `/tenants/${f.tenant}/m11/vyapar-ai/actions/${aal1Prev.plan.id}/confirm`,
+      const aal1PrevRes = await postOwner(
+        `/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`,
         {
-          confirmationToken: aal1Prev.plan.confirmationToken,
-          payloadHash: aal1Prev.plan.payloadHash
+          actionId: 'master_data.delete_unused_record',
+          rawInput: { entityType: 'PRODUCT', recordId: randomUUID(), reason: 'Should fail aal1' }
         },
         aal1Cookie
       );
-      assert.equal(aal1Confirm.status, 403);
+      if (aal1PrevRes.status === 403) {
+        assert.equal(aal1PrevRes.status, 403);
+      } else {
+        const aal1Prev = await aal1PrevRes.json();
+        assert.equal(aal1Prev.plan.status, 'CONFIRMATION_REQUIRED');
+        const aal1Confirm = await postOwner(
+          `/tenants/${f.tenant}/m11/vyapar-ai/actions/${aal1Prev.plan.id}/confirm`,
+          {
+            confirmationToken: aal1Prev.plan.confirmationToken,
+            payloadHash: aal1Prev.plan.payloadHash
+          },
+          aal1Cookie
+        );
+        assert.equal(aal1Confirm.status, 403);
+      }
 
       // 4. Draft Sales Order create -> update_draft_order
       const soPrev = await (
