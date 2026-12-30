@@ -2,7 +2,7 @@
 
 - **Hotfix Branch:** `feature/p0-auth-portal-isolation`
 - **Baseline:** `integration/m11-premium-enterprise-v3` (`df6faff03f86785ee32ffb2efd8ae7d23b3d41b7`, including M11 Gate 5 fixes and Premium Enterprise UI V3)
-- **Additive Migration:** `packages/database/migrations/053_p0_auth_portal_isolation.sql`
+- **Additive Migration:** `packages/database/migrations/056_p0_auth_portal_isolation.sql`
 
 ---
 
@@ -25,7 +25,7 @@ Investigated `OrganizationController.createBranch` (`POST /v1/tenants/:id/branch
 
 ## 2. Implemented Security Controls
 
-1. **Database Schema & Lookup (`053_p0_auth_portal_isolation.sql`):**
+1. **Database Schema & Lookup (`056_p0_auth_portal_isolation.sql`):**
    - Added `"portalScope" text NOT NULL DEFAULT 'CLIENT' CHECK ("portalScope" IN ('CLIENT', 'PLATFORM'))` on `sv_auth.ba_session`.
    - Added `SECURITY DEFINER` function `sv_control.get_active_platform_operator(uuid)` checking active `sv_control.operator`, valid `PlatformRole`, and `sv_auth.is_user_active(...)`, granted strictly to `sv_auth_api` and `sv_platform_api`.
 2. **Portal-Isolated Better Auth Instances (`better-auth.server.ts`, `main.ts`):**
@@ -46,6 +46,6 @@ Investigated `OrganizationController.createBranch` (`POST /v1/tenants/:id/branch
 ---
 
 ## 3. Deployment & Migration Notes
-- **Additive Migration:** Apply `053_p0_auth_portal_isolation.sql` via `npm run db:migrate` (as `sv_migrator` / migration owner) before or alongside deploying the updated API build.
+- **Additive Migration:** Apply `056_p0_auth_portal_isolation.sql` via `npm run db:migrate` (as `sv_migrator` / migration owner) after migrations `053`–`055` and before or alongside deploying the updated API build.
 - **No Existing Data / Credentials Mutated:** Existing `sv_auth.ba_session` rows safely default `"portalScope"` to `'CLIENT'`. Active platform operators re-authenticate cleanly on `/api/platform-auth`.
-- **Integration Alignment (`feature/enterprise-saas-foundation`):** Reconcile PR #29 (`481a9bc` on `052`), PR #30 (`df6faff`), PR #32 (`Tenant MFA Policy`), and PR #33 (`M11.2`) migration numbers (`052` -> `053`/`054`/`055`) before merging into `feature/enterprise-saas-foundation`.
+- **Integration Alignment:** This branch reserves `053` for M11.2 BI, `054` for M11.3 action agent, `055` for tenant MFA policy and `056` for P0 portal isolation. Existing migration files and checksums remain unchanged.

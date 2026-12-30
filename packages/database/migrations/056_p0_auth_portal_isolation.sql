@@ -1,11 +1,9 @@
 -- Smart Vyapar RDMS — P0 Security Hotfix: Client and Platform Admin Authentication Isolation
--- Additive migration preserving checksums 000..052 cleanly.
+-- Additive migration after 052 M11, 053 M11.2 BI, 054 M11.3 action agent, and 055 tenant MFA policy.
 -- Execute as migration owner (sv_migrator / neondb_owner).
 
 BEGIN;
 
--- 1. Stamp every Better Auth session with server-authoritative portal scope.
--- Defaults safely to 'CLIENT' so existing client sessions can never access Platform Admin endpoints.
 ALTER TABLE sv_auth.ba_session
   ADD COLUMN IF NOT EXISTS "portalScope" text NOT NULL DEFAULT 'CLIENT'
     CHECK ("portalScope" IN ('CLIENT', 'PLATFORM'));
@@ -13,8 +11,6 @@ ALTER TABLE sv_auth.ba_session
 CREATE INDEX IF NOT EXISTS ba_session_user_portal_idx
   ON sv_auth.ba_session ("userId", "portalScope");
 
--- 2. Narrow SECURITY DEFINER lookup for Better Auth and Platform Admin session validation.
--- Returns an active, authorized operator row ONLY when both sv_control.operator and sv_auth user status are active.
 CREATE OR REPLACE FUNCTION sv_control.get_active_platform_operator(
   p_user_id uuid
 ) RETURNS TABLE(user_id uuid, role text)

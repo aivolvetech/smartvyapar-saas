@@ -229,7 +229,7 @@ export class PlatformController {
     @Req() req: Request,
     @Param('id') rawId: string
   ): Promise<TenantMfaPolicyDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
@@ -278,7 +278,7 @@ export class PlatformController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<TenantMfaPolicyDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(mfaPolicyUpdateSchema, body);
     const mfaRequiredForAll = data.mfaPolicy === 'REQUIRED';
