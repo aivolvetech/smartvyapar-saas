@@ -216,11 +216,24 @@ SET allowed_modules = (
 )
 WHERE code IN ('full_business_user', 'admin_user');
 
+-- Forced RLS remains enabled. Authorize only the three M11 feature inserts
+-- for the migration owner, and remove the policy in the same transaction.
+CREATE POLICY m11_entitlement_seed_read ON sv_control.entitlement
+  FOR SELECT TO CURRENT_USER
+  USING (feature_code IN ('smart_onboarding', 'smart_import', 'vyapar_ai_assistant'));
+
+CREATE POLICY m11_entitlement_seed ON sv_control.entitlement
+  FOR INSERT TO CURRENT_USER
+  WITH CHECK (feature_code IN ('smart_onboarding', 'smart_import', 'vyapar_ai_assistant') AND enabled = true);
+
 INSERT INTO sv_control.entitlement (tenant_id, feature_code, enabled)
 SELECT t.id, f.code, true
 FROM sv_control.tenant t
 CROSS JOIN (VALUES ('smart_onboarding'), ('smart_import'), ('vyapar_ai_assistant')) AS f(code)
 ON CONFLICT (tenant_id, feature_code) DO NOTHING;
+
+DROP POLICY m11_entitlement_seed ON sv_control.entitlement;
+DROP POLICY m11_entitlement_seed_read ON sv_control.entitlement;
 
 INSERT INTO sv_control.permission (code, object_name, action, description)
 VALUES
