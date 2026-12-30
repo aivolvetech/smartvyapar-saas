@@ -50,6 +50,8 @@ import { SmartImportService } from './onboarding-readiness/smart-import.service.
 import { VyaparAiService } from './onboarding-readiness/vyapar-ai.service.js';
 import { BiToolRegistryService } from './onboarding-readiness/bi-tool-registry.service.js';
 import { AiProviderAdapterService } from './onboarding-readiness/ai-provider-adapter.service.js';
+import { BusinessActionRegistryService } from './onboarding-readiness/business-action-registry.service.js';
+import { ActionWorkflowEngineService } from './onboarding-readiness/action-workflow-engine.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -134,6 +136,8 @@ import { DistributionReportService } from './distribution/distribution-report.se
     SmartImportService,
     BiToolRegistryService,
     AiProviderAdapterService,
+    BusinessActionRegistryService,
+    ActionWorkflowEngineService,
     VyaparAiService
   ]
 })

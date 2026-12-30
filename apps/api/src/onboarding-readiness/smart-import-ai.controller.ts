@@ -82,6 +82,14 @@ const askAiSchema = z.object({
 
 const platformAiConfigSchema = z.object({
   aiEnabled: z.boolean(),
+  biEnabled: z.boolean().optional(),
+  actionAgentEnabled: z.boolean().optional(),
+  multiStepWorkflowEnabled: z.boolean().optional(),
+  allowedActionCategories: z.array(z.string().trim().min(1).max(40)).optional(),
+  restrictedActionCategories: z.array(z.string().trim().min(1).max(40)).optional(),
+  maxWorkflowSteps: z.number().int().min(1).max(20).optional(),
+  maxBulkActionSize: z.number().int().min(1).max(200).optional(),
+  dailyActionLimit: z.number().int().min(0).max(5000).optional(),
   providerMode: z.enum(['DETERMINISTIC', 'OPENAI_COMPATIBLE', 'GEMINI', 'DISABLED']),
   monthlyRequestQuota: z.number().int().min(0).max(1000000).optional(),
   dailyRateLimit: z.number().int().min(0).max(10000).optional(),
@@ -91,6 +99,54 @@ const platformAiConfigSchema = z.object({
   concurrentLimit: z.number().int().min(1).max(20).optional(),
   inputCostPer1kUsd: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/).optional(),
   outputCostPer1kUsd: z.string().regex(/^\d{1,6}(\.\d{1,6})?$/).optional()
+});
+
+const actionPreviewSchema = z.object({
+  actionId: z.string().trim().min(3).max(120),
+  rawInput: z.record(z.string(), z.unknown()).default({}),
+  language: z.enum(['en', 'hi', 'hinglish']).optional(),
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional(),
+  conversationId: uuidSchema.nullable().optional(),
+  idempotencyKey: z.string().trim().min(4).max(160).optional()
+});
+
+const actionConfirmSchema = z.object({
+  confirmationToken: z.string().trim().min(10).max(200),
+  payloadHash: z.string().trim().length(64),
+  language: z.enum(['en', 'hi', 'hinglish']).optional(),
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional()
+});
+
+const workflowPreviewSchema = z.object({
+  title: z.string().trim().min(1).max(180),
+  goalSummary: z.string().trim().min(1).max(500),
+  steps: z.array(
+    z.object({
+      actionId: z.string().trim().min(3).max(120),
+      title: z.string().trim().max(180).optional(),
+      rawInput: z.record(z.string(), z.unknown()).default({}),
+      dependsOnStepNumbers: z.array(z.number().int().min(1)).optional(),
+      inputBindings: z
+        .record(
+          z.string(),
+          z.object({
+            fromStepNumber: z.number().int().min(1),
+            field: z.string().trim().min(1).max(80)
+          })
+        )
+        .optional()
+    })
+  ).min(1).max(20),
+  language: z.enum(['en', 'hi', 'hinglish']).optional(),
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional(),
+  conversationId: uuidSchema.nullable().optional(),
+  idempotencyKey: z.string().trim().min(4).max(160).optional()
 });
 
 @Controller()
@@ -512,6 +568,185 @@ export class SmartImportAiController {
         declaredChannel: extractDeclaredChannel(req)
       });
       return this.vyaparAi.deleteConversation(client, ctx, conversationId);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/actions/capabilities')
+  async listActionCapabilities(@Req() req: Request, @Param('id') rawId: string) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.listActionCapabilities(client, ctx);
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/actions/preview')
+  async previewAiAction(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(actionPreviewSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'ai.action.use',
+        targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.previewAction(client, ctx, { ...data, actorAal: identity.aal });
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/actions/:planId/confirm')
+  async confirmAiAction(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('planId') rawPlanId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const planId = validateInput(uuidSchema, rawPlanId);
+    const data = validateInput(actionConfirmSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.action.use',
+        targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.confirmAction(client, ctx, planId, { ...data, actorAal: identity.aal });
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/actions/:planId/cancel')
+  async cancelAiAction(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('planId') rawPlanId: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const planId = validateInput(uuidSchema, rawPlanId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.action.use',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.cancelAction(client, ctx, planId);
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/workflows/preview')
+  async previewAiWorkflow(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(workflowPreviewSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'ai.workflow.execute',
+        targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.previewWorkflow(client, ctx, { ...data, actorAal: identity.aal });
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/workflows/:workflowId/confirm')
+  async confirmAiWorkflow(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('workflowId') rawWorkflowId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const workflowId = validateInput(uuidSchema, rawWorkflowId);
+    const data = validateInput(actionConfirmSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.workflow.execute',
+        targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.confirmWorkflow(client, ctx, workflowId, { ...data, actorAal: identity.aal });
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/workflows/:workflowId/cancel')
+  async cancelAiWorkflow(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('workflowId') rawWorkflowId: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const workflowId = validateInput(uuidSchema, rawWorkflowId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.workflow.execute',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.cancelWorkflow(client, ctx, workflowId);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/actions/history')
+  async listAiActionHistory(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query('limit') rawLimit?: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const limit = rawLimit ? Math.min(100, Math.max(1, Number(rawLimit) || 50)) : 50;
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.listActionHistory(client, ctx, limit);
     });
   }
 

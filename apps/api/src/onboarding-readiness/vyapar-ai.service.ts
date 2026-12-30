@@ -10,12 +10,14 @@ import {
 } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type {
+  VyaparAiActionPlanDto,
   VyaparAiConversationMessageDto,
   VyaparAiConversationSummaryDto,
   VyaparAiLanguage,
   VyaparAiProviderMode,
   VyaparAiProviderStatusDto,
-  VyaparAiStructuredAnswer
+  VyaparAiStructuredAnswer,
+  VyaparAiWorkflowPlanDto
 } from '@sv/shared-types';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
 import {
@@ -47,6 +49,12 @@ import {
   resolveDateRangeFromText,
   sanitizeBusinessTextForPrompt
 } from './bi-date-scope.helper.js';
+import { BusinessActionRegistryService } from './business-action-registry.service.js';
+import {
+  ActionWorkflowEngineService,
+  type ProposedWorkflowStepInput
+} from './action-workflow-engine.service.js';
+import { planActionIntentDeterministically } from './action-nlp-planner.helper.js';
 
 const DEMO_PRODUCTS = [
   { code: 'DEMO001', name: 'Demo Biscuit', uom: 'PCS', price: '20.00' },
@@ -61,7 +69,9 @@ export class VyaparAiService {
   constructor(
     @Inject(OnboardingReadinessService) private readonly readiness: OnboardingReadinessService,
     @Optional() @Inject(BiToolRegistryService) private readonly biTools?: BiToolRegistryService,
-    @Optional() @Inject(AiProviderAdapterService) private readonly providerAdapter?: AiProviderAdapterService
+    @Optional() @Inject(AiProviderAdapterService) private readonly providerAdapter?: AiProviderAdapterService,
+    @Optional() @Inject(BusinessActionRegistryService) private readonly actionRegistry?: BusinessActionRegistryService,
+    @Optional() @Inject(ActionWorkflowEngineService) private readonly actionWorkflowEngine?: ActionWorkflowEngineService
   ) {}
 
   async getWizardState(client: PoolClient, ctx: VerifiedTenantContext, organizationId?: string | null) {
@@ -306,7 +316,9 @@ export class VyaparAiService {
 
   async getProviderStatus(client: PoolClient, ctx: VerifiedTenantContext): Promise<VyaparAiProviderStatusDto> {
     const res = await client.query<TenantAiConfigRecord>(
-      `SELECT tenant_id, ai_enabled, provider_mode, monthly_request_quota, requests_this_month,
+      `SELECT tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
+              allowed_action_categories, restricted_action_categories, max_workflow_steps,
+              max_bulk_action_size, daily_action_limit, provider_mode, monthly_request_quota, requests_this_month,
               daily_rate_limit, retention_days, estimated_cost_usd::text, provider_model,
               allow_external_data_sharing, concurrent_limit,
               input_cost_per_1k_usd::text, output_cost_per_1k_usd::text
@@ -475,7 +487,9 @@ export class VyaparAiService {
     });
 
     const aiCfgRes = await client.query<TenantAiConfigRecord>(
-      `SELECT tenant_id, ai_enabled, provider_mode, monthly_request_quota, requests_this_month,
+      `SELECT tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
+              allowed_action_categories, restricted_action_categories, max_workflow_steps,
+              max_bulk_action_size, daily_action_limit, provider_mode, monthly_request_quota, requests_this_month,
               daily_rate_limit, retention_days, estimated_cost_usd::text, provider_model,
               allow_external_data_sharing, concurrent_limit,
               input_cost_per_1k_usd::text, output_cost_per_1k_usd::text
@@ -818,50 +832,315 @@ export class VyaparAiService {
           }
         }
       } else if (planned.kind === 'MUTATION_REFUSED') {
-        const msg = planned.mutationRefusalMessage!;
-        response = {
-          assistantName: 'Vyapar AI Assistant',
-          providerMode: 'DETERMINISTIC',
-          requestedProviderMode,
-          conversationId: convId,
-          messageId: 'pending',
-          language,
-          routeContext,
-          responseType: 'PERMISSION_DENIED',
-          intentKey: 'read_only_refusal',
-          answer: msg,
-          provenance: {
-            metricDefinition: 'Read-only AI boundary enforcement',
-            dateRange: null,
-            scope: {
-              organizationId: baseScope.organizationId,
-              organizationName: baseScope.organizationName,
-              branchId: baseScope.branchId,
-              branchName: baseScope.branchName,
-              warehouseId: baseScope.warehouseId,
-              warehouseName: baseScope.warehouseName
-            },
-            currencyOrUnit: calendar.currencyCode,
-            includedStatuses: [],
-            returnsIncluded: null,
-            retrievedAt,
-            sourceReports: []
-          },
-          kpis: [],
-          table: null,
-          chart: null,
-          comparison: null,
-          recordReferences: [],
-          followUpSuggestions: buildFollowUpSuggestions(undefined, language),
-          toolsExecuted: [],
-          usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
-          businessType: wizard.businessType,
-          completionPercent: readiness.completionPercent,
-          summary: msg,
-          nextSteps: [],
-          navigationLinks: [],
-          suggestedQuestions: buildFollowUpSuggestions(undefined, language)
+        const actionPlan = planActionIntentDeterministically(redacted);
+        const normalizedCfg: TenantAiConfigRecord = aiCfg ?? {
+          tenant_id: ctx.tenantId,
+          ai_enabled: true,
+          bi_enabled: true,
+          action_agent_enabled: false,
+          multi_step_workflow_enabled: false,
+          allowed_action_categories: [],
+          restricted_action_categories: [],
+          max_workflow_steps: 6,
+          max_bulk_action_size: 25,
+          daily_action_limit: 100,
+          provider_mode: 'DETERMINISTIC',
+          monthly_request_quota: 500,
+          requests_this_month: 0,
+          daily_rate_limit: 60,
+          retention_days: 30,
+          estimated_cost_usd: '0.0000',
+          provider_model: null,
+          allow_external_data_sharing: false,
+          concurrent_limit: 3,
+          input_cost_per_1k_usd: '0.000150',
+          output_cost_per_1k_usd: '0.000600'
         };
+
+        if (
+          actionPlan.kind === 'UNAVAILABLE_OR_UNSAFE' ||
+          !this.actionWorkflowEngine ||
+          !this.actionRegistry ||
+          !normalizedCfg.action_agent_enabled
+        ) {
+          const msg =
+            actionPlan.kind === 'UNAVAILABLE_OR_UNSAFE'
+              ? actionPlan.message
+              : !normalizedCfg.action_agent_enabled
+                ? 'Vyapar AI Business Action Agent is disabled for this tenant. Ask a Platform Admin to enable action_agent_enabled.'
+                : planned.mutationRefusalMessage!;
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: 'DETERMINISTIC',
+            requestedProviderMode,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'PERMISSION_DENIED',
+            intentKey: actionPlan.kind === 'UNAVAILABLE_OR_UNSAFE' ? 'unsafe_action_blocked' : 'action_agent_disabled',
+            answer: msg,
+            provenance: {
+              metricDefinition: 'AI Business Action policy & safety enforcement',
+              dateRange: null,
+              scope: {
+                organizationId: baseScope.organizationId,
+                organizationName: baseScope.organizationName,
+                branchId: baseScope.branchId,
+                branchName: baseScope.branchName,
+                warehouseId: baseScope.warehouseId,
+                warehouseName: baseScope.warehouseName
+              },
+              currencyOrUnit: calendar.currencyCode,
+              includedStatuses: [],
+              returnsIncluded: null,
+              retrievedAt,
+              sourceReports: []
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            followUpSuggestions: buildFollowUpSuggestions(undefined, language),
+            toolsExecuted: [],
+            usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: msg,
+            nextSteps: [],
+            navigationLinks: [],
+            suggestedQuestions: buildFollowUpSuggestions(undefined, language)
+          };
+        } else if (actionPlan.kind === 'SINGLE_ACTION') {
+          try {
+            const createdPlan = await this.actionWorkflowEngine.createSingleActionPlan(
+              client,
+              ctx,
+              normalizedCfg,
+              {
+                conversationId: convId,
+                actionId: actionPlan.actionId,
+                rawInput: actionPlan.rawInput,
+                actorAal: 'aal1',
+                language,
+                organizationId: baseScope.organizationId,
+                branchId: baseScope.branchId,
+                warehouseId: baseScope.warehouseId,
+                providerUsed: usedProviderMode,
+                idempotencyKey: `ask:${convId}:${Date.now()}`
+              }
+            );
+            const isClarification = Boolean(createdPlan.clarificationPrompt);
+            const answerText = isClarification
+              ? createdPlan.clarificationPrompt!
+              : `Preview ready for ${createdPlan.plan.preview?.title ?? createdPlan.plan.actionId}: ${createdPlan.plan.preview?.summary ?? ''}`;
+            response = {
+              assistantName: 'Vyapar AI Assistant',
+              providerMode: usedProviderMode,
+              requestedProviderMode,
+              fallbackUsed,
+              fallbackReason,
+              conversationId: convId,
+              messageId: 'pending',
+              language,
+              routeContext,
+              responseType: isClarification ? 'CLARIFICATION' : 'ACTION_PREVIEW',
+              intentKey: `action:${actionPlan.actionId}`,
+              answer: answerText,
+              provenance: {
+                metricDefinition: 'Server-authoritative Business Action preview (uncommitted until confirmed)',
+                dateRange: null,
+                scope: {
+                  organizationId: baseScope.organizationId,
+                  organizationName: baseScope.organizationName,
+                  branchId: baseScope.branchId,
+                  branchName: baseScope.branchName,
+                  warehouseId: baseScope.warehouseId,
+                  warehouseName: baseScope.warehouseName
+                },
+                currencyOrUnit: calendar.currencyCode,
+                includedStatuses: [],
+                returnsIncluded: null,
+                retrievedAt,
+                sourceReports: []
+              },
+              kpis: [],
+              table: null,
+              chart: null,
+              comparison: null,
+              recordReferences: [],
+              clarificationOptions: createdPlan.clarificationOptions ?? [],
+              actionPlan: createdPlan.plan,
+              actionPreview: createdPlan.plan.preview,
+              followUpSuggestions: [],
+              toolsExecuted: [{ toolName: actionPlan.actionId, status: isClarification ? 'DENIED' : 'SUCCESS', durationMs: 0 }],
+              usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+              businessType: wizard.businessType,
+              completionPercent: readiness.completionPercent,
+              summary: answerText,
+              nextSteps: [],
+              navigationLinks: [],
+              suggestedQuestions: []
+            };
+          } catch (err) {
+            if (err instanceof ForbiddenException) {
+              response = {
+                assistantName: 'Vyapar AI Assistant',
+                providerMode: usedProviderMode,
+                requestedProviderMode,
+                conversationId: convId,
+                messageId: 'pending',
+                language,
+                routeContext,
+                responseType: 'PERMISSION_DENIED',
+                intentKey: `denied:${actionPlan.actionId}`,
+                answer: err.message,
+                provenance: {
+                  metricDefinition: 'Action authorization check',
+                  dateRange: null,
+                  scope: {
+                    organizationId: baseScope.organizationId,
+                    organizationName: baseScope.organizationName,
+                    branchId: baseScope.branchId,
+                    branchName: baseScope.branchName,
+                    warehouseId: baseScope.warehouseId,
+                    warehouseName: baseScope.warehouseName
+                  },
+                  currencyOrUnit: calendar.currencyCode,
+                  includedStatuses: [],
+                  returnsIncluded: null,
+                  retrievedAt,
+                  sourceReports: []
+                },
+                kpis: [],
+                table: null,
+                chart: null,
+                comparison: null,
+                recordReferences: [],
+                followUpSuggestions: [],
+                toolsExecuted: [{ toolName: actionPlan.actionId, status: 'DENIED', durationMs: 0 }],
+                usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
+                businessType: wizard.businessType,
+                completionPercent: readiness.completionPercent,
+                summary: err.message,
+                nextSteps: [],
+                navigationLinks: [],
+                suggestedQuestions: []
+              };
+            } else {
+              throw err;
+            }
+          }
+        } else if (actionPlan.kind === 'WORKFLOW') {
+          const wfPlan = await this.actionWorkflowEngine.createWorkflowPlan(
+            client,
+            ctx,
+            normalizedCfg,
+            {
+              conversationId: convId,
+              title: actionPlan.title,
+              goalSummary: actionPlan.goalSummary,
+              steps: actionPlan.steps,
+              actorAal: 'aal1',
+              language,
+              organizationId: baseScope.organizationId,
+              branchId: baseScope.branchId,
+              warehouseId: baseScope.warehouseId,
+              idempotencyKey: `ask-wf:${convId}:${Date.now()}`
+            }
+          );
+          const wfAnswer = `Multi-step workflow preview ready (${wfPlan.stepCount} steps). Review and confirm to execute.`;
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'WORKFLOW_PLAN',
+            intentKey: 'workflow:multi_step',
+            answer: wfAnswer,
+            provenance: {
+              metricDefinition: 'Server-authoritative Multi-step Workflow preview',
+              dateRange: null,
+              scope: {
+                organizationId: baseScope.organizationId,
+                organizationName: baseScope.organizationName,
+                branchId: baseScope.branchId,
+                branchName: baseScope.branchName,
+                warehouseId: baseScope.warehouseId,
+                warehouseName: baseScope.warehouseName
+              },
+              currencyOrUnit: calendar.currencyCode,
+              includedStatuses: [],
+              returnsIncluded: null,
+              retrievedAt,
+              sourceReports: []
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            workflowPlan: wfPlan,
+            followUpSuggestions: [],
+            toolsExecuted: [],
+            usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: wfAnswer,
+            nextSteps: [],
+            navigationLinks: [],
+            suggestedQuestions: []
+          };
+        } else {
+          const msg = planned.mutationRefusalMessage!;
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: 'DETERMINISTIC',
+            requestedProviderMode,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'PERMISSION_DENIED',
+            intentKey: 'read_only_refusal',
+            answer: msg,
+            provenance: {
+              metricDefinition: 'Read-only AI boundary enforcement',
+              dateRange: null,
+              scope: {
+                organizationId: baseScope.organizationId,
+                organizationName: baseScope.organizationName,
+                branchId: baseScope.branchId,
+                branchName: baseScope.branchName,
+                warehouseId: baseScope.warehouseId,
+                warehouseName: baseScope.warehouseName
+              },
+              currencyOrUnit: calendar.currencyCode,
+              includedStatuses: [],
+              returnsIncluded: null,
+              retrievedAt,
+              sourceReports: []
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            followUpSuggestions: buildFollowUpSuggestions(undefined, language),
+            toolsExecuted: [],
+            usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: msg,
+            nextSteps: [],
+            navigationLinks: [],
+            suggestedQuestions: buildFollowUpSuggestions(undefined, language)
+          };
+        }
       } else if (planned.kind === 'CLARIFICATION') {
         const prompt = planned.clarificationPrompt!;
         const options = planned.clarificationOptions ?? [];
@@ -1081,9 +1360,217 @@ export class VyaparAiService {
     }
   }
 
+  private toEngineConfig(cfg: TenantAiConfigRecord): TenantAiConfigRecord & {
+    actionAgentEnabled: boolean;
+    multiStepWorkflowEnabled: boolean;
+    allowedActionCategories: string[];
+    restrictedActionCategories: string[];
+    maxWorkflowSteps: number;
+    maxBulkActionSize: number;
+    dailyActionLimit: number;
+  } {
+    return {
+      ...cfg,
+      actionAgentEnabled: Boolean(cfg.action_agent_enabled),
+      multiStepWorkflowEnabled: Boolean(cfg.multi_step_workflow_enabled),
+      allowedActionCategories: Array.isArray(cfg.allowed_action_categories) ? cfg.allowed_action_categories : [],
+      restrictedActionCategories: Array.isArray(cfg.restricted_action_categories) ? cfg.restricted_action_categories : [],
+      maxWorkflowSteps: Number(cfg.max_workflow_steps ?? 6),
+      maxBulkActionSize: Number(cfg.max_bulk_action_size ?? 25),
+      dailyActionLimit: Number(cfg.daily_action_limit ?? 100)
+    };
+  }
+
+  private async loadTenantAiConfigOrDefault(client: PoolClient, tenantId: string): Promise<TenantAiConfigRecord> {
+    const res = await client.query<TenantAiConfigRecord>(
+      `SELECT tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
+              allowed_action_categories, restricted_action_categories, max_workflow_steps,
+              max_bulk_action_size, daily_action_limit, provider_mode, monthly_request_quota, requests_this_month,
+              daily_rate_limit, retention_days, estimated_cost_usd::text, provider_model,
+              allow_external_data_sharing, concurrent_limit,
+              input_cost_per_1k_usd::text, output_cost_per_1k_usd::text
+       FROM sv_control.ai_tenant_config WHERE tenant_id = $1`,
+      [tenantId]
+    );
+    return (
+      res.rows[0] ?? {
+        tenant_id: tenantId,
+        ai_enabled: false,
+        bi_enabled: true,
+        action_agent_enabled: false,
+        multi_step_workflow_enabled: false,
+        allowed_action_categories: [],
+        restricted_action_categories: [],
+        max_workflow_steps: 6,
+        max_bulk_action_size: 25,
+        daily_action_limit: 100,
+        provider_mode: 'DETERMINISTIC',
+        monthly_request_quota: 500,
+        requests_this_month: 0,
+        daily_rate_limit: 60,
+        retention_days: 30,
+        estimated_cost_usd: '0.0000',
+        provider_model: null,
+        allow_external_data_sharing: false,
+        concurrent_limit: 3,
+        input_cost_per_1k_usd: '0.000150',
+        output_cost_per_1k_usd: '0.000600'
+      }
+    );
+  }
+
+  async listActionCapabilities(client: PoolClient, ctx: VerifiedTenantContext) {
+    if (!this.actionRegistry) {
+      return { capabilities: [], deferredCapabilities: [] };
+    }
+    const cfg = await this.loadTenantAiConfigOrDefault(client, ctx.tenantId);
+    return {
+      actionAgentEnabled: Boolean(cfg.action_agent_enabled),
+      multiStepWorkflowEnabled: Boolean(cfg.multi_step_workflow_enabled),
+      capabilities: this.actionRegistry.listCapabilitiesForContext(ctx, cfg),
+      deferredCapabilities: this.actionRegistry.listDeferredCapabilities()
+    };
+  }
+
+  async previewAction(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: {
+      actionId: string;
+      rawInput: Record<string, unknown>;
+      actorAal?: 'aal1' | 'aal2';
+      language?: VyaparAiLanguage;
+      organizationId?: string | null;
+      branchId?: string | null;
+      warehouseId?: string | null;
+      conversationId?: string | null;
+      idempotencyKey?: string;
+    }
+  ) {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Action engine unavailable.');
+    const cfg = await this.loadTenantAiConfigOrDefault(client, ctx.tenantId);
+    return this.actionWorkflowEngine.createSingleActionPlan(client, ctx, cfg, {
+      conversationId: input.conversationId,
+      actionId: input.actionId,
+      rawInput: input.rawInput,
+      actorAal: input.actorAal,
+      language: input.language ?? 'en',
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      warehouseId: input.warehouseId,
+      providerUsed: 'DETERMINISTIC',
+      idempotencyKey: input.idempotencyKey ?? `preview:${ctx.userId}:${Date.now()}`
+    });
+  }
+
+  async confirmAction(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    actionPlanId: string,
+    input: {
+      confirmationToken: string;
+      payloadHash: string;
+      actorAal?: 'aal1' | 'aal2';
+      language?: VyaparAiLanguage;
+      organizationId?: string | null;
+      branchId?: string | null;
+      warehouseId?: string | null;
+    }
+  ): Promise<VyaparAiActionPlanDto> {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Action engine unavailable.');
+    const cfg = await this.loadTenantAiConfigOrDefault(client, ctx.tenantId);
+    return this.actionWorkflowEngine.confirmAndExecuteActionPlan(client, ctx, cfg, {
+      actionPlanId,
+      confirmationToken: input.confirmationToken,
+      payloadHash: input.payloadHash,
+      actorAal: input.actorAal,
+      language: input.language ?? 'en',
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      warehouseId: input.warehouseId
+    });
+  }
+
+  async cancelAction(client: PoolClient, ctx: VerifiedTenantContext, actionPlanId: string) {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Action engine unavailable.');
+    return this.actionWorkflowEngine.cancelActionPlan(client, ctx, actionPlanId);
+  }
+
+  async previewWorkflow(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: {
+      title: string;
+      goalSummary: string;
+      steps: ProposedWorkflowStepInput[];
+      actorAal?: 'aal1' | 'aal2';
+      language?: VyaparAiLanguage;
+      organizationId?: string | null;
+      branchId?: string | null;
+      warehouseId?: string | null;
+      conversationId?: string | null;
+      idempotencyKey?: string;
+    }
+  ): Promise<VyaparAiWorkflowPlanDto> {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Workflow engine unavailable.');
+    const cfg = await this.loadTenantAiConfigOrDefault(client, ctx.tenantId);
+    return this.actionWorkflowEngine.createWorkflowPlan(client, ctx, cfg, {
+      conversationId: input.conversationId,
+      title: input.title,
+      goalSummary: input.goalSummary,
+      steps: input.steps,
+      actorAal: input.actorAal,
+      language: input.language ?? 'en',
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      warehouseId: input.warehouseId,
+      idempotencyKey: input.idempotencyKey ?? `wf-preview:${ctx.userId}:${Date.now()}`
+    });
+  }
+
+  async confirmWorkflow(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    workflowPlanId: string,
+    input: {
+      confirmationToken: string;
+      payloadHash: string;
+      actorAal?: 'aal1' | 'aal2';
+      language?: VyaparAiLanguage;
+      organizationId?: string | null;
+      branchId?: string | null;
+      warehouseId?: string | null;
+    }
+  ): Promise<VyaparAiWorkflowPlanDto> {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Workflow engine unavailable.');
+    const cfg = await this.loadTenantAiConfigOrDefault(client, ctx.tenantId);
+    return this.actionWorkflowEngine.confirmAndExecuteWorkflowPlan(client, ctx, cfg, {
+      workflowPlanId,
+      confirmationToken: input.confirmationToken,
+      payloadHash: input.payloadHash,
+      actorAal: input.actorAal,
+      language: input.language ?? 'en',
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      warehouseId: input.warehouseId
+    });
+  }
+
+  async cancelWorkflow(client: PoolClient, ctx: VerifiedTenantContext, workflowPlanId: string) {
+    if (!this.actionWorkflowEngine) throw new BadRequestException('Workflow engine unavailable.');
+    return this.actionWorkflowEngine.cancelWorkflowPlan(client, ctx, workflowPlanId);
+  }
+
+  async listActionHistory(client: PoolClient, ctx: VerifiedTenantContext, limit = 50) {
+    if (!this.actionWorkflowEngine) return { actions: [], workflows: [], audits: [] };
+    return this.actionWorkflowEngine.listActionHistory(client, ctx, limit);
+  }
+
   async getPlatformAiConfig(client: PoolClient, tenantId: string) {
     const res = await client.query(
-      `SELECT tenant_id, ai_enabled, provider_mode, monthly_request_quota, requests_this_month, daily_rate_limit,
+      `SELECT tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
+              allowed_action_categories, restricted_action_categories, max_workflow_steps,
+              max_bulk_action_size, daily_action_limit, provider_mode, monthly_request_quota, requests_this_month, daily_rate_limit,
               retention_days, estimated_cost_usd, provider_model, allow_external_data_sharing, concurrent_limit,
               input_cost_per_1k_usd, output_cost_per_1k_usd, updated_at
        FROM sv_control.ai_tenant_config WHERE tenant_id = $1`,
@@ -1093,6 +1580,14 @@ export class VyaparAiService {
       res.rows[0] ?? {
         tenant_id: tenantId,
         ai_enabled: false,
+        bi_enabled: true,
+        action_agent_enabled: false,
+        multi_step_workflow_enabled: false,
+        allowed_action_categories: [],
+        restricted_action_categories: [],
+        max_workflow_steps: 6,
+        max_bulk_action_size: 25,
+        daily_action_limit: 100,
         provider_mode: 'DETERMINISTIC',
         monthly_request_quota: 500,
         requests_this_month: 0,
@@ -1114,6 +1609,14 @@ export class VyaparAiService {
     actorId: string,
     input: {
       aiEnabled: boolean;
+      biEnabled?: boolean;
+      actionAgentEnabled?: boolean;
+      multiStepWorkflowEnabled?: boolean;
+      allowedActionCategories?: string[];
+      restrictedActionCategories?: string[];
+      maxWorkflowSteps?: number;
+      maxBulkActionSize?: number;
+      dailyActionLimit?: number;
       providerMode: VyaparAiProviderMode;
       monthlyRequestQuota?: number;
       dailyRateLimit?: number;
@@ -1127,11 +1630,21 @@ export class VyaparAiService {
   ) {
     const res = await client.query(
       `INSERT INTO sv_control.ai_tenant_config
-         (tenant_id, ai_enabled, provider_mode, monthly_request_quota, daily_rate_limit, retention_days,
+         (tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
+          allowed_action_categories, restricted_action_categories, max_workflow_steps,
+          max_bulk_action_size, daily_action_limit, provider_mode, monthly_request_quota, daily_rate_limit, retention_days,
           provider_model, allow_external_data_sharing, concurrent_limit, input_cost_per_1k_usd, output_cost_per_1k_usd, updated_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::numeric, $11::numeric, $12, now())
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19::numeric, $20, now())
        ON CONFLICT (tenant_id) DO UPDATE SET
          ai_enabled = EXCLUDED.ai_enabled,
+         bi_enabled = EXCLUDED.bi_enabled,
+         action_agent_enabled = EXCLUDED.action_agent_enabled,
+         multi_step_workflow_enabled = EXCLUDED.multi_step_workflow_enabled,
+         allowed_action_categories = EXCLUDED.allowed_action_categories,
+         restricted_action_categories = EXCLUDED.restricted_action_categories,
+         max_workflow_steps = EXCLUDED.max_workflow_steps,
+         max_bulk_action_size = EXCLUDED.max_bulk_action_size,
+         daily_action_limit = EXCLUDED.daily_action_limit,
          provider_mode = EXCLUDED.provider_mode,
          monthly_request_quota = EXCLUDED.monthly_request_quota,
          daily_rate_limit = EXCLUDED.daily_rate_limit,
@@ -1147,6 +1660,14 @@ export class VyaparAiService {
       [
         tenantId,
         input.aiEnabled,
+        input.biEnabled ?? true,
+        input.actionAgentEnabled ?? false,
+        input.multiStepWorkflowEnabled ?? false,
+        input.allowedActionCategories ?? [],
+        input.restrictedActionCategories ?? [],
+        input.maxWorkflowSteps ?? 6,
+        input.maxBulkActionSize ?? 25,
+        input.dailyActionLimit ?? 100,
         input.providerMode,
         input.monthlyRequestQuota ?? 500,
         input.dailyRateLimit ?? 60,

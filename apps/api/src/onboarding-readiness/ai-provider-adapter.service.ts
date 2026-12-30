@@ -13,6 +13,14 @@ import { sanitizeBusinessTextForPrompt } from './bi-date-scope.helper.js';
 export interface TenantAiConfigRecord {
   tenant_id: string;
   ai_enabled: boolean;
+  bi_enabled?: boolean;
+  action_agent_enabled?: boolean;
+  multi_step_workflow_enabled?: boolean;
+  allowed_action_categories?: string[];
+  restricted_action_categories?: string[];
+  max_workflow_steps?: number;
+  max_bulk_action_size?: number;
+  daily_action_limit?: number;
   provider_mode: VyaparAiProviderMode;
   monthly_request_quota: number;
   requests_this_month: number;
@@ -70,6 +78,182 @@ export class AiProviderAdapterService {
     const outRate = Number(outputPer1k) || 0;
     const cost = (tokensIn / 1000) * inRate + (tokensOut / 1000) * outRate;
     return cost.toFixed(6);
+  }
+
+  buildActionSystemInstruction(language: VyaparAiLanguage, allowedActionIds: string[]): string {
+    const langHint =
+      language === 'hi'
+        ? 'Respond in Devanagari Hindi.'
+        : language === 'hinglish'
+          ? 'Respond in natural Hinglish.'
+          : 'Respond in clear business English.';
+    return [
+      'You are Vyapar AI Business Action Planner for Smart Vyapar RDMS.',
+      langHint,
+      `Allowed actionIds: ${allowedActionIds.join(', ')}.`,
+      'Propose ONLY an allowlisted actionId and structured arguments. Never execute mutations directly, never invent IDs or totals, and never bypass confirmation or MFA.'
+    ].join(' ');
+  }
+
+  async proposeActionWithExternalProvider(
+    cfg: TenantAiConfigRecord,
+    redactedQuestion: string,
+    language: VyaparAiLanguage,
+    allowedActionIds: string[]
+  ): Promise<{
+    providerUsed: VyaparAiProviderMode;
+    fallbackUsed: boolean;
+    fallbackReason?: string;
+    actionId?: string;
+    rawInput?: Record<string, unknown>;
+    tokensIn: number;
+    tokensOut: number;
+  }> {
+    if (!cfg.allow_external_data_sharing || cfg.provider_mode === 'DETERMINISTIC' || cfg.provider_mode === 'DISABLED') {
+      return { providerUsed: 'DETERMINISTIC', fallbackUsed: false, tokensIn: 0, tokensOut: 0 };
+    }
+    if (cfg.provider_mode === 'GEMINI' && !this.isGeminiConfigured()) {
+      return {
+        providerUsed: 'DETERMINISTIC',
+        fallbackUsed: true,
+        fallbackReason: 'GEMINI_API_KEY is not configured; using deterministic action planner.',
+        tokensIn: 0,
+        tokensOut: 0
+      };
+    }
+    if (cfg.provider_mode === 'OPENAI_COMPATIBLE' && !this.isOpenAiCompatibleConfigured()) {
+      return {
+        providerUsed: 'DETERMINISTIC',
+        fallbackUsed: true,
+        fallbackReason: 'OpenAI-compatible provider is not configured; using deterministic action planner.',
+        tokensIn: 0,
+        tokensOut: 0
+      };
+    }
+
+    const toolSpec = {
+      name: 'propose_business_action',
+      description: 'Propose a single allowlisted Smart Vyapar business action for server-side validation and user confirmation.',
+      parameters: {
+        type: 'object',
+        properties: {
+          actionId: { type: 'string', enum: allowedActionIds },
+          rawInput: { type: 'object' }
+        },
+        required: ['actionId', 'rawInput']
+      }
+    };
+
+    try {
+      if (cfg.provider_mode === 'GEMINI') {
+        const model = cfg.provider_model || this.env.GEMINI_MODEL;
+        const url = `${this.env.GEMINI_API_BASE_URL.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.env.GEMINI_API_KEY!)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(this.env.AI_PROVIDER_TIMEOUT_MS),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: this.buildActionSystemInstruction(language, allowedActionIds) }] },
+            contents: [{ role: 'user', parts: [{ text: redactedQuestion }] }],
+            tools: [{ functionDeclarations: [toolSpec] }],
+            generationConfig: { temperature: 0 }
+          })
+        });
+        if (!res.ok) {
+          return {
+            providerUsed: 'DETERMINISTIC',
+            fallbackUsed: true,
+            fallbackReason: `Gemini HTTP ${res.status}; fell back to deterministic action planner.`,
+            tokensIn: 0,
+            tokensOut: 0
+          };
+        }
+        const json = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ functionCall?: { name?: string; args?: Record<string, unknown> } }>;
+            };
+          }>;
+          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        };
+        const fc = json.candidates?.[0]?.content?.parts?.find((p) => p.functionCall)?.functionCall;
+        const tokensIn = json.usageMetadata?.promptTokenCount ?? 0;
+        const tokensOut = json.usageMetadata?.candidatesTokenCount ?? 0;
+        if (fc?.name === 'propose_business_action' && typeof fc.args?.actionId === 'string' && allowedActionIds.includes(fc.args.actionId)) {
+          return {
+            providerUsed: 'GEMINI',
+            fallbackUsed: false,
+            actionId: fc.args.actionId,
+            rawInput: (fc.args.rawInput ?? {}) as Record<string, unknown>,
+            tokensIn,
+            tokensOut
+          };
+        }
+        return { providerUsed: 'GEMINI', fallbackUsed: false, tokensIn, tokensOut };
+      }
+
+      const model = cfg.provider_model || this.env.OPENAI_COMPATIBLE_MODEL;
+      const base = this.env.OPENAI_COMPATIBLE_BASE_URL!.replace(/\/+$/, '');
+      const res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.env.OPENAI_COMPATIBLE_API_KEY!}`
+        },
+        signal: AbortSignal.timeout(this.env.AI_PROVIDER_TIMEOUT_MS),
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          messages: [
+            { role: 'system', content: this.buildActionSystemInstruction(language, allowedActionIds) },
+            { role: 'user', content: redactedQuestion }
+          ],
+          tools: [{ type: 'function', function: toolSpec }]
+        })
+      });
+      if (!res.ok) {
+        return {
+          providerUsed: 'DETERMINISTIC',
+          fallbackUsed: true,
+          fallbackReason: `OpenAI-compatible HTTP ${res.status}; fell back to deterministic action planner.`,
+          tokensIn: 0,
+          tokensOut: 0
+        };
+      }
+      const json = (await res.json()) as {
+        choices?: Array<{
+          message?: {
+            tool_calls?: Array<{ function?: { name?: string; arguments?: string } }>;
+          };
+        }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const tc = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
+      const tokensIn = json.usage?.prompt_tokens ?? 0;
+      const tokensOut = json.usage?.completion_tokens ?? 0;
+      if (tc?.name === 'propose_business_action') {
+        const parsedArgs = JSON.parse(tc.arguments || '{}');
+        if (typeof parsedArgs.actionId === 'string' && allowedActionIds.includes(parsedArgs.actionId)) {
+          return {
+            providerUsed: 'OPENAI_COMPATIBLE',
+            fallbackUsed: false,
+            actionId: parsedArgs.actionId,
+            rawInput: (parsedArgs.rawInput ?? {}) as Record<string, unknown>,
+            tokensIn,
+            tokensOut
+          };
+        }
+      }
+      return { providerUsed: 'OPENAI_COMPATIBLE', fallbackUsed: false, tokensIn, tokensOut };
+    } catch (err) {
+      return {
+        providerUsed: 'DETERMINISTIC',
+        fallbackUsed: true,
+        fallbackReason: err instanceof Error ? err.message : 'External provider error; fell back to deterministic planner.',
+        tokensIn: 0,
+        tokensOut: 0
+      };
+    }
   }
 
   private buildSystemInstruction(language: VyaparAiLanguage): string {

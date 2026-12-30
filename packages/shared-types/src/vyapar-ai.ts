@@ -12,7 +12,162 @@ export type VyaparAiResponseType =
   | 'CLARIFICATION'
   | 'PERMISSION_DENIED'
   | 'NO_DATA'
-  | 'PROVIDER_UNAVAILABLE';
+  | 'PROVIDER_UNAVAILABLE'
+  | 'ACTION_PREVIEW'
+  | 'CONFIRMATION_REQUIRED'
+  | 'ACTION_SUCCESS'
+  | 'ACTION_FAILURE'
+  | 'WORKFLOW_PLAN'
+  | 'WORKFLOW_PROGRESS'
+  | 'VALIDATION_ERROR'
+  | 'APPROVAL_REQUIRED'
+  | 'MFA_REQUIRED';
+
+export type VyaparAiActionCategory =
+  | 'MASTER_DATA'
+  | 'ORGANIZATION'
+  | 'SALES'
+  | 'PURCHASE'
+  | 'INVENTORY'
+  | 'ACCOUNTING'
+  | 'DISTRIBUTION'
+  | 'IMPORT_REPORTS';
+
+export type VyaparAiActionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type VyaparAiActionLifecycleState =
+  | 'INTENT_RECEIVED'
+  | 'CLARIFICATION_REQUIRED'
+  | 'VALIDATED'
+  | 'PREVIEW_READY'
+  | 'CONFIRMATION_REQUIRED'
+  | 'CONFIRMED'
+  | 'EXECUTING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+export interface VyaparAiActionCapabilityDto {
+  actionId: string;
+  version: string;
+  category: VyaparAiActionCategory;
+  title: string;
+  description: string;
+  riskLevel: VyaparAiActionRiskLevel;
+  requiredPermissions: string[];
+  requiredFeature: string | null;
+  requiredModule: string | null;
+  requiresConfirmation: boolean;
+  requiresMfa: boolean;
+  supportsApprovalWorkflow: boolean;
+  supportsReversal: boolean;
+  reversalActionId: string | null;
+  requiredFields: string[];
+  authorizedForUser: boolean;
+  enabledForTenant: boolean;
+}
+
+export interface VyaparAiActionPreviewDto {
+  actionId: string;
+  actionVersion: string;
+  category: VyaparAiActionCategory;
+  riskLevel: VyaparAiActionRiskLevel;
+  title: string;
+  summary: string;
+  resolvedRecords: VyaparAiRecordReference[];
+  beforeValues?: Record<string, unknown>;
+  afterValues?: Record<string, unknown>;
+  lineItems?: Array<Record<string, unknown>>;
+  financialImpact?: {
+    currency: string;
+    subtotal?: string;
+    taxAmount?: string;
+    discountAmount?: string;
+    totalAmount?: string;
+    accountingImpactNote?: string;
+  };
+  stockImpact?: Array<{
+    productCode: string;
+    productName: string;
+    warehouseName: string;
+    quantityDelta: string;
+    uomCode: string;
+  }>;
+  requiredApprovals: string[];
+  warnings: string[];
+  dependencies: string[];
+  requiresMfa: boolean;
+  expiresAt: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface VyaparAiActionPlanDto {
+  id: string;
+  conversationId: string | null;
+  actionId: string;
+  actionVersion: string;
+  category: VyaparAiActionCategory;
+  riskLevel: VyaparAiActionRiskLevel;
+  status: VyaparAiActionLifecycleState;
+  payloadHash: string;
+  confirmationToken?: string | null;
+  preview: VyaparAiActionPreviewDto | null;
+  clarification: { prompt: string; missingFields: string[]; options?: string[] } | null;
+  result: Record<string, unknown> | null;
+  errorMessage: string | null;
+  requiresMfa: boolean;
+  requiresApproval: boolean;
+  expiresAt: string;
+  confirmedAt: string | null;
+  executedAt: string | null;
+  createdAt: string;
+}
+
+export interface VyaparAiWorkflowStepDto {
+  id: string;
+  stepIndex: number;
+  stepKey: string;
+  dependsOnSteps: string[];
+  actionId: string;
+  actionVersion: string;
+  status: 'PENDING' | 'VALIDATED' | 'EXECUTING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'COMPENSATED';
+  preview: VyaparAiActionPreviewDto | null;
+  result: Record<string, unknown> | null;
+  errorMessage: string | null;
+  compensationActionId: string | null;
+  compensationStatus: string | null;
+  retryCount: number;
+}
+
+export interface VyaparAiWorkflowPlanDto {
+  id: string;
+  conversationId: string | null;
+  title: string;
+  status: VyaparAiActionLifecycleState;
+  stepCount: number;
+  currentStepIndex: number;
+  payloadHash: string;
+  confirmationToken?: string | null;
+  expiresAt: string;
+  confirmedAt: string | null;
+  completedAt: string | null;
+  steps: VyaparAiWorkflowStepDto[];
+  createdAt: string;
+}
+
+export interface VyaparAiActionAuditDto {
+  id: string;
+  action_plan_id: string | null;
+  workflow_plan_id: string | null;
+  action_id: string;
+  event_type: string;
+  actor_aal: 'aal1' | 'aal2';
+  outcome: 'SUCCESS' | 'DENIED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+  record_refs_json: VyaparAiRecordReference[];
+  details_json: Record<string, unknown>;
+  created_at: string;
+}
 
 export interface VyaparAiMetricProvenance {
   metricDefinition: string;
@@ -118,6 +273,9 @@ export interface VyaparAiStructuredAnswer {
   clarificationOptions?: string[];
   followUpSuggestions: string[];
   toolsExecuted: VyaparAiToolExecutionSummary[];
+  actionPlan?: VyaparAiActionPlanDto | null;
+  workflowPlan?: VyaparAiWorkflowPlanDto | null;
+  actionPreview?: VyaparAiActionPreviewDto | null;
   usage: {
     tokensIn: number;
     tokensOut: number;
@@ -161,6 +319,14 @@ export interface VyaparAiConversationMessageDto {
 
 export interface VyaparAiProviderStatusDto {
   aiEnabled: boolean;
+  biEnabled?: boolean;
+  actionAgentEnabled?: boolean;
+  multiStepWorkflowEnabled?: boolean;
+  allowedActionCategories?: VyaparAiActionCategory[];
+  restrictedActionCategories?: VyaparAiActionCategory[];
+  maxWorkflowSteps?: number;
+  maxBulkActionSize?: number;
+  dailyActionLimit?: number;
   configuredProviderMode: VyaparAiProviderMode;
   effectiveProviderMode: VyaparAiProviderMode;
   geminiConfiguredOnServer: boolean;

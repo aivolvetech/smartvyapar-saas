@@ -3820,6 +3820,109 @@ export function createApiClient(config: ApiClientConfig) {
         `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations/${encodeURIComponent(conversationId)}`,
         'DELETE'
       ),
+    listAiActionCapabilities: (tenantId: string) =>
+      request<{
+        actionAgentEnabled: boolean;
+        multiStepWorkflowEnabled: boolean;
+        capabilities: import('@sv/shared-types').VyaparAiActionCapabilityDto[];
+        deferredCapabilities: Array<{ capability: string; category: string; status: string; reason: string }>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/capabilities`),
+    previewAiAction: (
+      tenantId: string,
+      body: {
+        actionId: string;
+        rawInput: Record<string, unknown>;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<{
+        plan: import('@sv/shared-types').VyaparAiActionPlanDto;
+        clarificationPrompt?: string;
+        clarificationOptions?: string[];
+        missingFields?: string[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/preview`, 'POST', body),
+    confirmAiAction: (
+      tenantId: string,
+      planId: string,
+      body: {
+        confirmationToken: string;
+        payloadHash: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiActionPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/${encodeURIComponent(planId)}/confirm`,
+        'POST',
+        body
+      ),
+    cancelAiAction: (tenantId: string, planId: string) =>
+      request<import('@sv/shared-types').VyaparAiActionPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/${encodeURIComponent(planId)}/cancel`,
+        'POST',
+        {}
+      ),
+    previewAiWorkflow: (
+      tenantId: string,
+      body: {
+        title: string;
+        goalSummary: string;
+        steps: Array<{
+          actionId: string;
+          title?: string;
+          rawInput: Record<string, unknown>;
+          dependsOnStepNumbers?: number[];
+          inputBindings?: Record<string, { fromStepNumber: number; field: string }>;
+        }>;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/preview`,
+        'POST',
+        body
+      ),
+    confirmAiWorkflow: (
+      tenantId: string,
+      workflowId: string,
+      body: {
+        confirmationToken: string;
+        payloadHash: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/${encodeURIComponent(workflowId)}/confirm`,
+        'POST',
+        body
+      ),
+    cancelAiWorkflow: (tenantId: string, workflowId: string) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/${encodeURIComponent(workflowId)}/cancel`,
+        'POST',
+        {}
+      ),
+    listAiActionHistory: (tenantId: string, limit = 50) =>
+      request<{
+        actions: import('@sv/shared-types').VyaparAiActionPlanDto[];
+        workflows: import('@sv/shared-types').VyaparAiWorkflowPlanDto[];
+        audits: import('@sv/shared-types').VyaparAiActionAuditDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/history?limit=${limit}`),
     getPlatformTenantAiConfig: (tenantId: string) =>
       request<Record<string, unknown>>(`/platform/tenants/${encodeURIComponent(tenantId)}/ai-config`),
     updatePlatformTenantAiConfig: (tenantId: string, body: Record<string, unknown>) =>
