@@ -49,6 +49,7 @@ export interface AuthClient {
 export interface CreateAuthClientOptions {
   provider?: AuthProviderKind;
   betterAuthUrl?: string;
+  authBasePath?: string;
   supabaseUrl?: string;
   supabasePublishableKey?: string;
 }
@@ -92,7 +93,7 @@ function createUnconfiguredAuthClient(): AuthClient {
 export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
   const provider = options.provider ?? 'better_auth';
   if (provider === 'better_auth' && isNonPlaceholder(options.betterAuthUrl)) {
-    return createBetterAuthAdapter(options.betterAuthUrl);
+    return createBetterAuthAdapter(options.betterAuthUrl, options.authBasePath);
   }
   if (
     provider === 'supabase' &&

@@ -1,5 +1,16 @@
 # Engineering Memory
 
+## P0 Security Hotfix — Client & Platform Admin Authentication Isolation (2026-12-30)
+
+- **Implemented**: Created isolated hotfix branch `feature/p0-auth-portal-isolation` from `integration/m11-premium-enterprise-v3` (`df6faff03f86785ee32ffb2efd8ae7d23b3d41b7`, preserving M11 backend Gate 5 fixes and Premium Enterprise UI V3).
+- **Root Causes Closed**:
+  - Added additive migration `packages/database/migrations/053_p0_auth_portal_isolation.sql` (`sv_auth.ba_session."portalScope"` defaulting `'CLIENT'`, plus `SECURITY DEFINER` `sv_control.get_active_platform_operator(uuid)` granted strictly to `sv_auth_api` and `sv_platform_api`).
+  - Mounted isolated Better Auth handler `/api/platform-auth/*` (`cookiePrefix: 'sv-platform-auth'`, `trustedOrigins: [PLATFORM_ADMIN_ORIGIN]`) alongside `/api/auth/*` (`apps/api/src/auth/better-auth.server.ts`, `apps/api/src/main.ts`), rejecting non-operators/suspended operators with `403` inside `databaseHooks.session.create.before` (after credential check, before session/2FA challenge creation) and invalidating suspended operators on `/get-session`.
+  - Updated `AuthService.verifyPlatformRequest`, `AuthService.verifyRequest`, `BetterAuthIdentityProvider`, `packages/authorization` (`canPlatformAdmin`), `platform-guard.helper.ts`, and all `/v1/platform/*` controllers so `CLIENT`-scoped cookies/bearer tokens cannot access Platform Admin endpoints and `PLATFORM`-scoped sessions cannot access tenant endpoints, while dual-role accounts keep independent portal sessions.
+  - Added `GET /v1/platform/auth/session` and updated `packages/auth-client` (`authBasePath`), `packages/api-client`, and `apps/platform-admin/src/main.tsx` so client accounts never see `"Verified operator"`, MFA enrollment, or the Admin workspace shell, and `aal1` operators only see the MFA verification gate until `aal2` completes.
+  - Investigated separate `OWNER` branch-creation `403` failure: confirmed `OrganizationController.createBranch` legitimately enforces `admin: true` (`aal2` MFA) + `admin.organization` (`026` + `031`/`034`/`036` grants = 91 <= 500 `max_permissions`), and Client Portal permits `aal1` `OWNER` navigation into Setup -> Create Branch; preserved controls without weakening security.
+- **Documentation**: Recorded full analysis, regression scope, and deployment notes in [P0 Auth Portal Isolation Report](qa/P0-AUTH-PORTAL-ISOLATION-REPORT.md).
+
 ## Controlled Enterprise Integration: M11 Backend + M11 Frontend + Premium Enterprise UI V3 (2026-12-29)
 
 - **Implemented**: Created isolated integration branch `integration/m11-premium-enterprise-v3` from `feature/enterprise-saas-foundation` (`c7af70143e65daec12c75c37f53224be31b1a76d`), merging PR #26 (`8a2abaa66b34e05acd40eeb11e14c9a6d8a34662`) and PR #28 (`e8f9be6a47f883cdb5aa1d9bafc56f58d9c3d212`, inclusive of PR #27 `91e685e891eb72eec3bd91871485c3c2f2207b8c`) with zero merge conflicts in code.

@@ -65,7 +65,17 @@ test('V3 does not change backend, migrations, typed API clients, auth packages o
         '--',
         ...protectedPaths,
         ':(exclude)apps/api/src/onboarding-readiness',
-        ':(exclude)packages/database/migrations/052_m11_intelligent_onboarding_ai_guide.sql'
+        ':(exclude)packages/database/migrations/052_m11_intelligent_onboarding_ai_guide.sql',
+        ':(exclude)packages/database/migrations/053_p0_auth_portal_isolation.sql',
+        ':(exclude)apps/api/src/auth',
+        ':(exclude)apps/api/src/main.ts',
+        ':(exclude)apps/api/src/platform',
+        ':(exclude)apps/api/src/licensing/platform-licensing.controller.ts',
+        ':(exclude)apps/platform-admin/src/main.tsx',
+        ':(exclude)packages/api-client/src/index.ts',
+        ':(exclude)packages/auth-client/src',
+        ':(exclude)packages/authorization/src/index.ts',
+        ':(exclude)packages/shared-types/src/index.ts'
       ],
       { encoding: 'utf8' }
     );

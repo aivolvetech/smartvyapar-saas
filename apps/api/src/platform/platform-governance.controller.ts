@@ -119,7 +119,7 @@ export class PlatformGovernanceController {
   @Post('tenants/onboard')
   @ApiOperation({ summary: 'Atomic idempotent 7-step tenant onboarding' })
   async onboardTenant(@Req() req: Request, @Body() body: unknown) {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const data = validateInput(onboardSchema, body);
     const resolvedAdminName = (data.adminName ?? data.contactPerson).trim();
 
@@ -356,7 +356,7 @@ export class PlatformGovernanceController {
     @Req() req: Request,
     @Param('id') rawId: string
   ): Promise<InvitationDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
 
     return this.databaseService.withPlatform(async (client) => {
@@ -386,7 +386,7 @@ export class PlatformGovernanceController {
     @Param('id') rawId: string,
     @Param('invitationId') rawInvId: string
   ): Promise<{ id: string; expiresAt: string; emailDelivery: EmailDeliveryResult }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const invitationId = validateInput(uuidSchema, rawInvId);
 
@@ -481,7 +481,7 @@ export class PlatformGovernanceController {
     @Param('id') rawId: string,
     @Param('invitationId') rawInvId: string
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const invitationId = validateInput(uuidSchema, rawInvId);
 
@@ -512,7 +512,7 @@ export class PlatformGovernanceController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(transitionStatusSchema, body);
 
@@ -563,7 +563,7 @@ export class PlatformGovernanceController {
   @Get('plans')
   @ApiOperation({ summary: 'List subscription plans' })
   async listPlans(@Req() req: Request): Promise<SubscriptionPlanDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -582,7 +582,7 @@ export class PlatformGovernanceController {
   @Post('plans')
   @ApiOperation({ summary: 'Create subscription plan' })
   async createPlan(@Req() req: Request, @Body() body: unknown): Promise<SubscriptionPlanDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const data = validateInput(createPlanSchema, body);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'BILLING_ADMIN']);
@@ -612,7 +612,7 @@ export class PlatformGovernanceController {
   @Get('features')
   @ApiOperation({ summary: 'List central commercial feature catalog' })
   async listFeatures(@Req() req: Request): Promise<FeatureCatalogDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -628,7 +628,7 @@ export class PlatformGovernanceController {
   @Get('operators')
   @ApiOperation({ summary: 'List platform operators' })
   async listOperators(@Req() req: Request): Promise<PlatformOperatorDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -644,7 +644,7 @@ export class PlatformGovernanceController {
   @Post('operators')
   @ApiOperation({ summary: 'Register platform operator (SUPER_ADMIN only)' })
   async createOperator(@Req() req: Request, @Body() body: unknown): Promise<PlatformOperatorDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const data = validateInput(createOperatorSchema, body);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN']);
@@ -672,7 +672,7 @@ export class PlatformGovernanceController {
     @Param('userId') rawUserId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const targetUserId = validateInput(uuidSchema, rawUserId);
     const data = validateInput(updateOperatorSchema, body);
 

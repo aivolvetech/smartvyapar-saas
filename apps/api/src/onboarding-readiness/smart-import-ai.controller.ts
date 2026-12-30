@@ -431,7 +431,7 @@ export class SmartImportAiController {
 
   @Get('v1/platform/tenants/:id/ai-config')
   async getPlatformAiConfig(@Req() req: Request, @Param('id') rawId: string) {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
@@ -445,7 +445,7 @@ export class SmartImportAiController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ) {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(platformAiConfigSchema, body);
     return this.databaseService.withPlatform(async (client) => {
