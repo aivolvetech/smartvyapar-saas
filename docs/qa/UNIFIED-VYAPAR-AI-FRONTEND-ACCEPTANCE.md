@@ -10,11 +10,20 @@
 ## Verification boundary
 
 - Passed: `npm run build -w @sv/shared-types`, `@sv/api-client`, `@sv/ui`, `@sv/auth-client`, `@sv/client-web`, and `@sv/platform-admin`.
-- Not performed: authenticated Chromium acceptance, hosted staging acceptance, live PostgreSQL tests, or the 22 requested browser screenshots. No screenshot evidence is claimed.
+- Passed: `npm run test:unit` with loopback access: **137/137**, 0 failed, 0 skipped.
+- Passed: `tests/m11-premium-browser.mjs`: 12 synthetic M11 regression screenshots/checks.
+- Passed: `tests/unified-vyapar-ai-browser.mjs`: 17 component-level Chromium screenshots/checks at 1920, 1366, 768, and 390 widths. These use synthetic intercepted API responses and are not authenticated backend acceptance.
+- Not performed: authenticated Chromium acceptance, hosted staging acceptance, and live PostgreSQL tests. No live business action or customer record was touched.
 - Known warning: the client production bundle remains above Vite's 500 kB advisory threshold; no new UI framework was added.
+
+## Screenshot evidence
+
+Component-level evidence is under `docs/qa/evidence/unified-vyapar-ai/`: `welcome-{desktop,laptop,tablet,mobile}.png`, `kpi-response.png`, `table-response.png`, `trend-response.png`, `comparison-response.png`, `product-preview.png`, `action-success.png`, `sales-order-preview.png`, `action-cancelled.png`, `workflow-plan.png`, `workflow-success.png`, `permission-denied.png`, `capabilities.png`, and `action-history.png`.
+
+The M11 regression evidence is under `docs/qa/evidence/unified-vyapar-ai/m11-premium/`.
 
 ## Release blockers
 
-- Run authenticated browser acceptance with synthetic tenant data and capture the required evidence under `docs/qa/evidence/unified-vyapar-ai/`.
+- Run authenticated browser acceptance with synthetic tenant data for the full 22-screen matrix; current evidence is component-level synthetic only.
 - Verify MFA-required actions through the existing secure MFA flow and verify unknown timeout outcomes against the action history endpoint.
 - Integrate and verify the latest P0 authentication isolation baseline before release acceptance.

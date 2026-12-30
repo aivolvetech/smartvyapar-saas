@@ -12,3 +12,7 @@
 ## Verification boundary
 
 Static TypeScript and production builds passed. Cross-tenant, MFA, replay, tampered hash, timeout, permission revocation, and Platform Admin isolation tests require authenticated API/browser execution and remain release gates. No security acceptance beyond the local build is claimed.
+
+## QA result
+
+The SMTP unit failure was reproduced at `tests/m10-10-invitation-email.test.mjs:139`. In the restricted sandbox the exact result was `FAILED` with `connect EACCES 127.0.0.1:<ephemeral-port>` because the test's disposable localhost SMTP server could not accept loopback connections. With approved loopback access the same test passed, and the full suite passed **137/137**. No email-service code was changed.
