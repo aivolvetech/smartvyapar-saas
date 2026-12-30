@@ -1,0 +1,128 @@
+{
+  "baseline": "e8f9be6a47f883cdb5aa1d9bafc56f58d9c3d212",
+  "environment": "Local Chromium with intercepted synthetic APIs; no authenticated tenant or persistence",
+  "started": "2026-12-30T05:46:02.448Z",
+  "browser": "159.0.8154.113",
+  "scenarios": [
+    {
+      "name": "100 unknown barcode plus immediate Enter iterations",
+      "status": "PASS",
+      "iterations": 100,
+      "incorrectAdditions": 0
+    },
+    {
+      "name": "known leading-zero barcode and intentional repeat",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1",
+        "2. Synthetic product 1"
+      ]
+    },
+    {
+      "name": "unknown after valid barcode preserves only valid line",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1"
+      ]
+    },
+    {
+      "name": "valid after unknown barcode adds only the valid product",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 2"
+      ]
+    },
+    {
+      "name": "out-of-order responses ignore stale first scan",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 2"
+      ]
+    },
+    {
+      "name": "slow network and repeated Enter while pending add once",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1"
+      ]
+    },
+    {
+      "name": "API failure, duplicate mapping and empty input never add",
+      "status": "PASS",
+      "lines": 0
+    },
+    {
+      "name": "manual product selection still works",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1"
+      ]
+    },
+    {
+      "name": "invoice entry and scanner-style keyboard input preserve line fields",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1"
+      ],
+      "inputMethod": "keyboard events at scanner speed"
+    },
+    {
+      "name": "POS scanner and mobile viewport",
+      "status": "PASS",
+      "lines": [
+        "1. Synthetic product 1"
+      ]
+    },
+    {
+      "name": "purchase barcode lookup never uses stale response",
+      "status": "PASS",
+      "selected": "product-2"
+    },
+    {
+      "name": "purchase unknown immediate Enter then valid barcode",
+      "status": "PASS",
+      "selected": "product-2"
+    },
+    {
+      "name": "unsaved sales and purchase tabs retain drafts on canceled close",
+      "status": "PASS",
+      "dialogs": 4
+    },
+    {
+      "name": "mobile context and Setup menus stay inside viewport",
+      "status": "PASS",
+      "widths": [
+        390,
+        360
+      ]
+    },
+    {
+      "name": "Universal Search contains focus and returns to trigger",
+      "status": "PASS",
+      "focusContained": true,
+      "escapeRestored": true
+    },
+    {
+      "name": "document-level quote edits hide and reject stale preview",
+      "status": "PASS",
+      "stalePreviewVisible": false
+    },
+    {
+      "name": "pinned Dashboard survives 20-tab pressure",
+      "status": "PASS",
+      "tabs": 20,
+      "dashboardPinned": true
+    },
+    {
+      "name": "dirty sales draft survives 20-tab pressure",
+      "status": "PASS",
+      "tabs": 20,
+      "dirtySalesRetained": true
+    }
+  ],
+  "raceIterations": 100,
+  "incorrectAdditions": 0,
+  "pageErrors": [],
+  "finished": "2026-12-30T05:46:42.309Z",
+  "status": "PASS"
+}

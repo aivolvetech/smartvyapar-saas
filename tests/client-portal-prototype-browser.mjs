@@ -27,6 +27,15 @@ let credentials, browser;
 const web = spawn(process.execPath, ['../../node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort'], { cwd: 'apps/client-web', env: { ...process.env, VITE_API_URL: `${baseUrl}/v1`, VITE_BETTER_AUTH_URL: baseUrl, VITE_AUTH_PROVIDER: 'better_auth' }, stdio: 'ignore' });
 try {
   const f = await fixture(db, auth, c => { credentials = c; });
+  await db.query(
+    `INSERT INTO sv_data.product_barcode (tenant_id, product_id, uom_id, barcode, normalized_barcode, is_primary)
+     VALUES ($1, $2, $3, '000123', '000123', true)`,
+    [f.tenant, f.product, f.uom]
+  );
+  await db.query(
+    `UPDATE sv_data.product SET primary_barcode = '000123' WHERE tenant_id = $1 AND id = $2`,
+    [f.tenant, f.product]
+  );
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage(), errors = [];
@@ -79,9 +88,37 @@ try {
   assert.equal(detail.status,200); const doc=await detail.json();
   assert.equal(doc.status,'DRAFT'); assert.equal(Number(doc.total),20); assert.equal(Number(doc.lines[0].quantity),2);
   await capture('saved-order');
+  await sales.getByRole('button', { name: 'New draft', exact: true }).click();
+  const barcode = sales.getByLabel('Search products / barcode', { exact: true });
+  await sales.locator('.sales-product-grid button').filter({ hasText: 'QA product' }).waitFor();
+  let incorrectProductAdditions = 0;
+  for (let index = 0; index < 100; index++) {
+    const unknown = `UNKNOWN-QA-${String(index).padStart(3, '0')}`;
+    await barcode.fill(unknown);
+    const lookup = page.waitForResponse(r => r.url().includes(`/products/barcode/${unknown}`));
+    await barcode.press('Enter');
+    assert.equal((await lookup).status(), 404);
+    await sales.getByRole('status').filter({ hasText: `Product not found for barcode ${unknown}` }).waitFor();
+    if (await sales.locator('.sales-entry fieldset').count()) incorrectProductAdditions++;
+  }
+  assert.equal(incorrectProductAdditions, 0, '100 unknown immediate-Enter scans must not add a product');
+  await capture('unknown-barcode-no-line');
+  await barcode.fill('000123');
+  const knownLookup = page.waitForResponse(r => r.url().includes('/products/barcode/000123'));
+  await barcode.press('Enter');
+  assert.equal((await knownLookup).status(), 200);
+  await sales.locator('.sales-entry fieldset legend').filter({ hasText: 'QA product' }).waitFor();
+  assert.equal(await sales.locator('.sales-entry fieldset').count(), 1);
+  await barcode.fill('UNKNOWN-AFTER-VALID');
+  const laterLookup = page.waitForResponse(r => r.url().includes('/products/barcode/UNKNOWN-AFTER-VALID'));
+  await barcode.press('Enter');
+  assert.equal((await laterLookup).status(), 404);
+  await sales.getByRole('status').filter({ hasText: 'Product not found for barcode UNKNOWN-AFTER-VALID' }).waitFor();
+  assert.equal(await sales.locator('.sales-entry fieldset').count(), 1);
+  await capture('known-then-unknown-barcode');
   assert.deepEqual(errors,[]);
-  fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({ authenticatedLogin:true, totpMfa:true, orderStatus:doc.status, orderTotal:doc.total, quantity:doc.lines[0].quantity, errors },null,2));
-  console.info('PASS: real sign-in + TOTP, product search, server quote, persisted sales order and responsive screenshots');
+  fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({ authenticatedLogin:true, totpMfa:true, isolatedQaTenant:true, orderStatus:doc.status, orderTotal:doc.total, quantity:doc.lines[0].quantity, scanRaceIterations:100, incorrectProductAdditions, knownBarcodeAdded:true, unknownAfterKnownDidNotAdd:true, errors },null,2));
+  console.info('PASS: real sign-in + TOTP, disposable QA order, and 100 authenticated unknown-barcode scans with zero incorrect additions');
 } finally {
   await browser?.close(); web.kill(); await db.end(); await auth.pool?.end(); await stopApi(api);
 }

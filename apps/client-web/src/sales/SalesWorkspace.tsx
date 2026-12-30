@@ -29,7 +29,8 @@ export function SalesWorkspace({
   pos = false,
   dashboard = false,
   held = false,
-  onMessage
+  onMessage,
+  onDirtyChange
 }: {
   api: Api;
   tenantId: string;
@@ -40,7 +41,18 @@ export function SalesWorkspace({
   dashboard?: boolean;
   held?: boolean;
   onMessage: (s: string, k: 'success' | 'error') => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const [entryDirty, setEntryDirty] = useState(false);
+  const markEntryDirty = (dirty: boolean) => {
+    setEntryDirty(dirty);
+    onDirtyChange?.(dirty);
+  };
+  const discardEntry = () => {
+    if (entryDirty && !window.confirm('Discard unsaved sales changes?')) return false;
+    markEntryDirty(false);
+    return true;
+  };
   const [kind, setKind] = useState(initialKind),
     [warehouseId, setWarehouse] = useState(warehouses[0]?.id ?? ''),
     [search, setSearch] = useState(''),
@@ -185,6 +197,7 @@ export function SalesWorkspace({
     }
   }
   const saved = (id: string) => {
+    markEntryDirty(false);
     setSelection(id);
     setKind(pos ? 'INVOICE' : kind);
     setEntry(false);
@@ -413,6 +426,7 @@ export function SalesWorkspace({
             aria-pressed={kind === k}
             key={k}
             onClick={() => {
+              if (!discardEntry()) return;
               setKind(k as SalesDocumentKind);
               setSelection('');
               setEntry(false);
@@ -425,6 +439,7 @@ export function SalesWorkspace({
         <button
           type="button"
           onClick={() => {
+            if (!discardEntry()) return;
             setEditing(undefined);
             setEntry(true);
             setSelection('');
@@ -446,6 +461,7 @@ export function SalesWorkspace({
           sessionId={session}
           onSaved={saved}
           onError={fail}
+          onDirtyChange={markEntryDirty}
         />
       )}
       <div className="sales-fields">
@@ -510,6 +526,7 @@ export function SalesWorkspace({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!discardEntry()) return;
                       setSelection(d.id);
                       setEntry(false);
                     }}

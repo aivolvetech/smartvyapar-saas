@@ -1,6 +1,6 @@
 import './components/m11.css';
 import { SalesWorkspace } from './sales/SalesWorkspace.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import type {
   BranchDto,
@@ -667,7 +667,25 @@ export function RdmsWorkspace({
   const [openTabs, setOpenTabs] = useState<WorkspaceTabDescriptorDto[]>([DEFAULT_DASHBOARD_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>(DEFAULT_DASHBOARD_TAB.id);
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!Object.values(dirtyTabs).some(Boolean)) return;
+    const protectDrafts = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', protectDrafts);
+    return () => window.removeEventListener('beforeunload', protectDrafts);
+  }, [dirtyTabs]);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const searchOrigin = useRef<HTMLElement | null>(null);
+  const openUniversalSearch = useCallback(() => {
+    searchOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSearchModalOpen(true);
+  }, []);
+  const closeUniversalSearch = useCallback(() => {
+    setSearchModalOpen(false);
+    requestAnimationFrame(() => searchOrigin.current?.focus());
+  }, []);
   const [setupSectionOverride, setSetupSectionOverride] = useState<SetupSectionId | undefined>(
     undefined
   );
@@ -713,12 +731,13 @@ export function RdmsWorkspace({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.altKey || e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setSearchModalOpen((open) => !open);
+        if (searchModalOpen) closeUniversalSearch();
+        else openUniversalSearch();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [searchModalOpen, openUniversalSearch, closeUniversalSearch]);
 
   const persistWorkspacePrefs = useCallback(
     (patch: Parameters<ApiClient['updateWorkspacePreferences']>[1]) => {
@@ -851,11 +870,23 @@ export function RdmsWorkspace({
   }
 
   function openWorkspaceTab(tab: WorkspaceTabDescriptorDto) {
+    const existing = openTabs.find(
+      (item) => item.id === tab.id || (tab.recordId && item.recordId === tab.recordId)
+    );
+    if (existing) {
+      setActiveTabId(existing.id);
+      setRoute(existing.route as Route);
+      return;
+    }
+    const evict = openTabs.length >= 20
+      ? openTabs.find((item) => !item.pinned && !dirtyTabs[item.id] && item.id !== activeTabId)
+      : undefined;
+    if (openTabs.length >= 20 && !evict) {
+      onMessage('Close an unpinned tab without unsaved changes before opening another.', 'error');
+      return;
+    }
     setOpenTabs((prev) => {
-      const existing = prev.find(
-        (t) => t.id === tab.id || (tab.recordId && t.recordId === tab.recordId)
-      );
-      const next = existing ? prev : [...prev.slice(-19), tab];
+      const next = [...prev.filter((item) => item.id !== evict?.id), tab];
       const sorted = [...next.filter((t) => t.pinned), ...next.filter((t) => !t.pinned)];
       persistWorkspacePrefs({ openTabsJson: sorted });
       return sorted;
@@ -918,6 +949,7 @@ export function RdmsWorkspace({
     if (dirtyOthers && !window.confirm('Discard unsaved edits in other unpinned tabs?')) return;
     setOpenTabs((prev) => {
       const next = prev.filter((t) => t.id === keepId || t.pinned);
+      setDirtyTabs((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => next.some((tab) => tab.id === id))));
       persistWorkspacePrefs({ openTabsJson: next });
       return next;
     });
@@ -929,6 +961,7 @@ export function RdmsWorkspace({
     setOpenTabs((prev) => {
       const pinned = prev.filter((t) => t.pinned);
       const next = pinned.length > 0 ? pinned : [DEFAULT_DASHBOARD_TAB];
+      setDirtyTabs((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => next.some((tab) => tab.id === id))));
       setActiveTabId(next[0]!.id);
       setRoute(next[0]!.route as Route);
       persistWorkspacePrefs({ openTabsJson: next });
@@ -1136,7 +1169,7 @@ export function RdmsWorkspace({
             />
             <button
               type="button"
-              onClick={() => setSearchModalOpen(true)}
+              onClick={openUniversalSearch}
               title="Universal Search (Alt+K)"
               style={{ marginLeft: 4, padding: '2px 8px', fontSize: 11 }}
             >
@@ -1515,6 +1548,7 @@ export function RdmsWorkspace({
                         setTheme(p.theme);
                         setDensity(p.density);
                         setOpenTabs([DEFAULT_DASHBOARD_TAB]);
+                        setDirtyTabs({});
                         setActiveTabId(DEFAULT_DASHBOARD_TAB.id);
                       }}
                       onOpenRoute={navigateGuidance}
@@ -1602,6 +1636,9 @@ export function RdmsWorkspace({
                     tenantId={tenantId}
                     warehouses={visibleWarehouses}
                     onMessage={onMessage}
+                    onDirtyChange={(dirty) => setDirtyTabs((previous) =>
+                      Boolean(previous[tab.id]) === dirty ? previous : { ...previous, [tab.id]: dirty }
+                    )}
                     initialDocumentId={tab.recordId}
                     dashboard={tab.route === 'sales-dashboard'}
                     held={tab.route === 'sales-held'}
@@ -1639,6 +1676,9 @@ export function RdmsWorkspace({
                     tenantId={tenantId}
                     warehouses={visibleWarehouses}
                     onMessage={onMessage}
+                    onDirtyChange={(dirty) => setDirtyTabs((previous) =>
+                      Boolean(previous[tab.id]) === dirty ? previous : { ...previous, [tab.id]: dirty }
+                    )}
                     initialDocumentId={tab.recordId}
                     dashboard={tab.route === 'purchase-dashboard'}
                     initialKind={
@@ -1759,7 +1799,7 @@ export function RdmsWorkspace({
           tenantId={tenantId}
           api={api}
           recentSearches={workspacePrefs?.recent_searches ?? []}
-          onClose={() => setSearchModalOpen(false)}
+          onClose={closeUniversalSearch}
           onUpdateRecentSearches={(searches) => persistWorkspacePrefs({ recentSearches: searches })}
           onSelectTarget={(target: UniversalSearchTarget) => {
             if (target.kind === 'APP') {

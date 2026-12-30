@@ -32,7 +32,8 @@ export function PurchaseWorkspace({
   initialKind,
   initialDocumentId,
   dashboard,
-  onMessage
+  onMessage,
+  onDirtyChange
 }: {
   api: ReturnType<typeof createApiClient>;
   tenantId: string;
@@ -41,7 +42,22 @@ export function PurchaseWorkspace({
   initialDocumentId?: string;
   dashboard?: boolean;
   onMessage: (message: string, kind: 'success' | 'error') => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const [formDirty, setFormDirty] = useState(false);
+  const markFormDirty = (dirty: boolean) => {
+    setFormDirty(dirty);
+    onDirtyChange?.(dirty);
+  };
+  const discardForm = () => {
+    if (formDirty && !window.confirm('Discard unsaved purchase changes?')) return false;
+    markFormDirty(false);
+    return true;
+  };
+  const openForm = (next: PostingAction | 'new' | 'edit' | 'direct' | null) => {
+    if (!discardForm()) return;
+    setForm(next);
+  };
   const [kind, setKind] = useState(initialKind);
   const [warehouseId, setWarehouseId] = useState('');
   const [search, setSearch] = useState('');
@@ -118,7 +134,8 @@ export function PurchaseWorkspace({
     };
   }, [api, tenantId, kind, selection, refresh]);
 
-  function changeKind(next: PurchaseDocumentKind, nextStatus = '', unbilled = false) {
+  function changeKind(next: PurchaseDocumentKind, nextStatus = '', unbilled = false, savedChange = false) {
+    if (!savedChange && !discardForm()) return;
     setKind(next);
     setStatus(nextStatus);
     setNeedsInvoiceMatching(unbilled);
@@ -129,7 +146,8 @@ export function PurchaseWorkspace({
   }
 
   function saved(destination: PurchaseDocumentKind, id: string) {
-    changeKind(destination);
+    markFormDirty(false);
+    changeKind(destination, '', false, true);
     setSelection(id);
     setRefresh((value) => value + 1);
     onMessage('Purchase document saved.', 'success');
@@ -261,12 +279,12 @@ export function PurchaseWorkspace({
         </div>
         <div className="actions">
           {kind === 'ORDER' && (
-            <button type="button" onClick={() => setForm('new')}>
+            <button type="button" onClick={() => openForm('new')}>
               New purchase order
             </button>
           )}
           {kind === 'INVOICE' && (
-            <button type="button" onClick={() => setForm('direct')}>
+            <button type="button" onClick={() => openForm('direct')}>
               Direct purchase
             </button>
           )}
@@ -288,6 +306,7 @@ export function PurchaseWorkspace({
           editing={form === 'edit' ? (current ?? undefined) : undefined}
           onSaved={(id) => saved(form === 'direct' ? 'INVOICE' : 'ORDER', id)}
           onError={(message) => onMessage(message, 'error')}
+          onDirtyChange={markFormDirty}
         />
       )}
       {current &&
@@ -315,7 +334,7 @@ export function PurchaseWorkspace({
         )}
       {form && (
         <div className="actions">
-          <button type="button" onClick={() => setForm(null)}>
+          <button type="button" onClick={() => openForm(null)}>
             Close form
           </button>
         </div>
@@ -329,6 +348,7 @@ export function PurchaseWorkspace({
           }))}
           loading={loading}
           onOpen={(item) => {
+            if (!discardForm()) return;
             if (selection !== item.id) setCurrent(null);
             setSelection(item.id);
             setForm(null);
@@ -374,7 +394,7 @@ export function PurchaseWorkspace({
               <div className="actions">
                 {current.kind === 'ORDER' && current.status === 'DRAFT' && (
                   <>
-                    <button type="button" onClick={() => setForm('edit')}>
+                    <button type="button" onClick={() => openForm('edit')}>
                       Edit draft
                     </button>
                     <button type="button" disabled={busy} onClick={() => void transition('SUBMIT')}>
@@ -400,11 +420,11 @@ export function PurchaseWorkspace({
                 {showOrderFlow && (
                   <>
                     {['CONFIRMED', 'PARTIALLY_RECEIVED'].includes(current.status) && (
-                      <button type="button" onClick={() => setForm('receive')}>
+                      <button type="button" onClick={() => openForm('receive')}>
                         Receive stock
                       </button>
                     )}
-                    <button type="button" onClick={() => setForm('invoice')}>
+                    <button type="button" onClick={() => openForm('invoice')}>
                       Match invoice
                     </button>
                   </>
@@ -415,12 +435,12 @@ export function PurchaseWorkspace({
                   </button>
                 )}
                 {current.status === 'POSTED' && current.kind === 'RECEIPT' && (
-                  <button type="button" onClick={() => setForm('return')}>
+                  <button type="button" onClick={() => openForm('return')}>
                     Return stock
                   </button>
                 )}
                 {current.status === 'POSTED' && current.kind === 'RETURN' && (
-                  <button type="button" onClick={() => setForm('debit')}>
+                  <button type="button" onClick={() => openForm('debit')}>
                     Issue buyer debit note
                   </button>
                 )}

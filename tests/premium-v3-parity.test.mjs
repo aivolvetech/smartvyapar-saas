@@ -22,13 +22,15 @@ test('V3 preserves the complete standard route registry and master-to-record map
     );
   }
 });
-test('V3 keeps tab close/draft confirmation, pinning, reorder and persistence handlers unchanged', () => {
-  const extract = (source) =>
-    source.slice(
-      source.indexOf('  function closeWorkspaceTab('),
-      source.indexOf('  function visit(')
-    );
-  assert.equal(extract(current), extract(original));
+test('V3 keeps explicit tab close, pinning and reorder handlers while cleaning discarded dirty state', () => {
+  const extract = (source, start, end) =>
+    source.slice(source.indexOf(start), source.indexOf(end));
+  assert.equal(extract(current, '  function closeWorkspaceTab(', '  function closeOtherTabs('),
+    extract(original, '  function closeWorkspaceTab(', '  function closeOtherTabs('));
+  assert.equal(extract(current, '  function togglePinTab(', '  function visit('),
+    extract(original, '  function togglePinTab(', '  function visit('));
+  assert.match(current, /function closeOtherTabs[\s\S]*?setDirtyTabs/);
+  assert.match(current, /function closeAllTabs[\s\S]*?setDirtyTabs/);
 });
 test('V3 does not change backend, migrations, typed API clients, auth packages or Platform Admin', () => {
   const diff = execFileSync(
@@ -61,7 +63,7 @@ test('V3 keeps ClientApp authentication/session/MFA and invitation handlers unch
     );
   assert.equal(handlers(source), handlers(baseline));
 });
-test('V3 keeps all baseline domain forms, validations and calculations byte-identical', () => {
+test('V3 keeps all other baseline domain forms, validations and calculations byte-identical', () => {
   const inventory = JSON.parse(
     readFileSync('docs/qa/evidence/premium-v3/baseline-inventory.json', 'utf8')
   );
@@ -70,7 +72,15 @@ test('V3 keeps all baseline domain forms, validations and calculations byte-iden
     'apps/client-web/src/main.tsx',
     'apps/client-web/src/workspace/DashboardBuilderPanel.tsx',
     'apps/client-web/src/setup/SetupWorkspace.tsx',
-    'packages/ui/src/index.tsx'
+    'packages/ui/src/index.tsx',
+    // Audited UX-001/002/004/015 release fixes. Their behavior is covered by
+    // tests/ux-audit/release-blockers.mjs; financial APIs and calculations remain server-owned.
+    'apps/client-web/src/master-data/ProductMasterPanel.tsx',
+    'apps/client-web/src/purchase/PurchaseOrderForm.tsx',
+    'apps/client-web/src/purchase/PurchaseWorkspace.tsx',
+    'apps/client-web/src/sales/SalesEntry.tsx',
+    'apps/client-web/src/sales/SalesWorkspace.tsx',
+    'apps/client-web/src/workspace/UniversalSearchModal.tsx'
   ];
   for (const entry of inventory.files.filter((file) => !changedPresentation.includes(file.path))) {
     const normalized = readFileSync(entry.path, 'utf8').replace(/\r\n/g, '\n');

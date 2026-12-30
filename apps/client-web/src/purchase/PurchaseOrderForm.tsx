@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { createApiClient } from '@sv/api-client';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ApiClientError, type createApiClient } from '@sv/api-client';
 import {
   formatScaledDecimal,
   parseDecimalScaled,
@@ -39,7 +39,8 @@ export function PurchaseOrderForm({
   editing,
   direct,
   onSaved,
-  onError
+  onError,
+  onDirtyChange
 }: {
   api: Api;
   tenantId: string;
@@ -48,6 +49,7 @@ export function PurchaseOrderForm({
   editing?: PurchaseDocumentDetail;
   onSaved: (id: string) => void;
   onError: (message: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [supplierId, setSupplierId] = useState(editing?.supplier_id ?? '');
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
@@ -80,6 +82,13 @@ export function PurchaseOrderForm({
   const [busy, setBusy] = useState(false);
   const [catalogError, setCatalogError] = useState('');
   const [quote, setQuote] = useState<{ currency: string; tax: string; total: string } | null>(null);
+  const draftSnapshot = JSON.stringify({
+    supplierId, date, delivery, reference, terms, remarks, freight, charges, lines
+  });
+  const savedSnapshot = useRef(draftSnapshot);
+  useEffect(() => {
+    onDirtyChange?.(draftSnapshot !== savedSnapshot.current);
+  }, [draftSnapshot, onDirtyChange]);
   const quoteInput = useMemo(
     () => ({
       organizationId: warehouse.organization_id,
@@ -209,9 +218,23 @@ export function PurchaseOrderForm({
   }
 
   const [barcode, setBarcode] = useState('');
-  async function addByBarcode() {
+  const barcodeRef = useRef('');
+  const barcodeRevision = useRef(0);
+  const pendingBarcode = useRef<{ barcode: string; revision: number } | null>(null);
+  const [barcodeMessage, setBarcodeMessage] = useState('');
+  async function addByBarcode(rawBarcode: string) {
+    const scanned = rawBarcode.trim();
+    if (!scanned) {
+      setBarcodeMessage('Enter or scan a barcode first.');
+      return;
+    }
+    const revision = barcodeRevision.current;
+    if (pendingBarcode.current?.barcode === scanned && pendingBarcode.current.revision === revision) return;
+    pendingBarcode.current = { barcode: scanned, revision };
+    setBarcodeMessage('Looking up barcode…');
     try {
-      const product = await api.lookupProductByBarcode(tenantId, barcode.trim());
+      const product = await api.lookupProductByBarcode(tenantId, scanned);
+      if (barcodeRevision.current !== revision || barcodeRef.current.trim() !== scanned) return;
       loadPurchaseUnits(product);
       setProducts((previous) =>
         previous.some((item) => item.id === product.id) ? previous : [product, ...previous]
@@ -225,9 +248,19 @@ export function PurchaseOrderForm({
       setLines((previous) =>
         previous.length === 1 && !previous[0]?.productId ? [line] : [...previous, line]
       );
+      barcodeRef.current = '';
+      barcodeRevision.current += 1;
       setBarcode('');
+      setBarcodeMessage(`${product.name} added.`);
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
+      if (barcodeRevision.current !== revision || barcodeRef.current.trim() !== scanned) return;
+      setBarcodeMessage(
+        error instanceof ApiClientError && error.status === 404
+          ? `Product not found for barcode ${scanned}. No item was added.`
+          : `Barcode lookup failed for ${scanned}. No item was added; retry the scan.`
+      );
+    } finally {
+      if (pendingBarcode.current?.revision === revision) pendingBarcode.current = null;
     }
   }
 
@@ -270,6 +303,8 @@ export function PurchaseOrderForm({
               .filter(Boolean)
           }))
         });
+        savedSnapshot.current = draftSnapshot;
+        onDirtyChange?.(false);
         onSaved(id);
       } else {
         const input = { ...document, expectedDeliveryDate: delivery || undefined, lines: lineData };
@@ -279,6 +314,8 @@ export function PurchaseOrderForm({
               version: editing.version
             })
           : await api.createPurchaseOrder(tenantId, { ...input, idempotencyKey });
+        savedSnapshot.current = draftSnapshot;
+        onDirtyChange?.(false);
         onSaved(id);
       }
     } catch (error) {
@@ -374,19 +411,26 @@ export function PurchaseOrderForm({
           Scan or enter barcode
           <input
             value={barcode}
-            onChange={(event) => setBarcode(event.target.value)}
+            onChange={(event) => {
+              barcodeRef.current = event.target.value;
+              barcodeRevision.current += 1;
+              pendingBarcode.current = null;
+              setBarcode(event.target.value);
+              setBarcodeMessage('');
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                void addByBarcode();
+                if (!event.repeat) void addByBarcode(event.currentTarget.value);
               }
             }}
           />
         </label>
-        <button type="button" disabled={!barcode.trim()} onClick={() => void addByBarcode()}>
+        <button type="button" disabled={!barcode.trim()} onClick={() => void addByBarcode(barcodeRef.current)}>
           Add barcode
         </button>
       </div>
+      {barcodeMessage && <p role="status" aria-live="polite">{barcodeMessage}</p>}
       {lines.map((line, index) => {
         const product = products.find((item) => item.id === line.productId);
         const units = product
