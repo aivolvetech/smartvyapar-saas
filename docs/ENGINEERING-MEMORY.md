@@ -1,5 +1,12 @@
 # Engineering Memory
 
+## Unified Vyapar AI frontend integration (2026-12-30)
+
+- **Implemented**: On isolated branch `feature/ui-unified-vyapar-ai-enterprise` from verified M11.3 `670ec3d`, added an additive expanded Vyapar AI workspace with Guide/Analyze/Execute/Automate presentation, conversation history, typed BI response cards, capability discovery, explicit action/workflow confirmation and cancellation, action history, scope/provider context, responsive layouts, and extended Platform Admin AI settings using the actual backend contract.
+- **Security boundary**: Confirmation tokens and payload hashes remain in component memory and are forwarded verbatim only to typed confirmation endpoints. The frontend does not authorize tenants, invent financial values, retry mutations, expose provider secrets, or present unsupported actions as executable.
+- **Verified**: Workspace package builds passed for shared types, API client, UI, auth client, client web, and Platform Admin. Authenticated browser acceptance, live database tests, hosted staging, screenshots, and P0 authentication isolation integration remain pending and are documented as release blockers.
+- **Planned**: Capture the 22 requested authenticated browser screenshots, run mutation/MFA/timeout/replay/cross-tenant regression scenarios, integrate the latest P0 auth baseline, and complete Antigravity handoff verification.
+
 ## M11.2 Vyapar AI Business Intelligence Assistant (2026-12-30)
 
 - **Implemented**: Created isolated `feature/m11-2-vyapar-ai-business-intelligence` from verified PR #30 head `df6faff03f86785ee32ffb2efd8ae7d23b3d41b7` (leaving PR #30, #31, #32 untouched).
