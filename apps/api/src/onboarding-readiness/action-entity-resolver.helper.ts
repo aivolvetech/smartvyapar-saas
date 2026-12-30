@@ -398,5 +398,14 @@ export async function resolveUomId(
     ).rows[0];
     return r ?? null;
   }
+  if (!uomRef) {
+    const def = (
+      await client.query<{ id: string; code: string }>(
+        `SELECT id, code FROM sv_data.unit_of_measure WHERE tenant_id = $1 AND active = true ORDER BY created_at ASC LIMIT 1`,
+        [tenantId]
+      )
+    ).rows[0];
+    return def ?? null;
+  }
   return null;
 }

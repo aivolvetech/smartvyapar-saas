@@ -111,7 +111,7 @@ test(
       const prodName = `AI Action Biscuit ${randomUUID().slice(0, 6)}`;
       const prevRes = await postOwner(`/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
         actionId: 'master_data.create_product',
-        rawInput: { name: prodName, sellingPrice: '45', uom: 'PCS' }
+        rawInput: { name: prodName, sellingPrice: '45' }
       });
       assert.equal(prevRes.status, 201);
       const prevBody = await prevRes.json();
@@ -166,7 +166,7 @@ test(
           },
           {
             actionId: 'master_data.create_product',
-            rawInput: { name: wfProdName, sellingPrice: '120', uom: 'PCS' }
+            rawInput: { name: wfProdName, sellingPrice: '120' }
           },
           {
             actionId: 'sales.create_order',

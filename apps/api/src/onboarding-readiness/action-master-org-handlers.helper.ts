@@ -189,7 +189,7 @@ export function buildMasterOrgActionDefinitions(deps: MasterOrgHandlerDeps): Bus
             clarificationPrompt: 'Please provide the product name (and optionally selling price, purchase price, or UOM).'
           };
         }
-        const uom = await resolveUomId(runtime.client, runtime.ctx.tenantId, d.baseUomId ?? d.uom ?? 'PCS');
+        const uom = await resolveUomId(runtime.client, runtime.ctx.tenantId, d.baseUomId ?? d.uom);
         if (!uom) {
           return { valid: false, missingFields: ['uom'], clarificationPrompt: 'Could not resolve a valid active Unit of Measure (e.g. PCS, KG, BOX).' };
         }
