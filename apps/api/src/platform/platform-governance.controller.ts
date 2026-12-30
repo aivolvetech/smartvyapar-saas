@@ -52,7 +52,8 @@ const onboardSchema = z
     initialOrgName: z.string().trim().min(1).max(160),
     initialOrgLegalName: z.string().trim().min(1).max(200),
     adminName: z.string().trim().min(1).max(120).optional(),
-    adminEmail: z.email().max(320)
+    adminEmail: z.email().max(320),
+    mfaRequiredForAll: z.boolean().default(true)
   })
   .strict();
 
@@ -197,8 +198,10 @@ export class PlatformGovernanceController {
       ).rows[0]!;
 
       await client.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, timezone, currency_code) VALUES ($1, $2, $3)`,
-        [tenant.id, data.timezone, data.currencyCode]
+        `INSERT INTO sv_control.tenant_settings
+           (tenant_id, timezone, currency_code, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, $2, $3, $4, now())`,
+        [tenant.id, data.timezone, data.currencyCode, data.mfaRequiredForAll]
       );
 
       const subRow = (

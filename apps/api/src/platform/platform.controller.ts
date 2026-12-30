@@ -40,6 +40,12 @@ const featureUpdateSchema = z
   })
   .strict();
 
+const mfaPolicyUpdateSchema = z
+  .object({
+    mfaRequiredForAll: z.boolean()
+  })
+  .strict();
+
 const supportSessionSchema = z
   .object({
     tenantId: z.uuid(),
@@ -170,7 +176,7 @@ export class PlatformController {
                   t.trial_ends_at, t.created_at,
                   l.status AS license_status, l.seats, l.expires_at,
                   (SELECT count(*)::int FROM sv_control.membership m WHERE m.tenant_id = t.id AND m.active) AS assigned_seats,
-                  ts.timezone, ts.currency_code, ts.locale
+                  ts.timezone, ts.currency_code, ts.locale, ts.mfa_required_for_all
            FROM sv_control.tenant t
            LEFT JOIN sv_control.license l ON l.tenant_id = t.id
            LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
@@ -286,6 +292,43 @@ export class PlatformController {
       );
 
       return { ok: true };
+    });
+  }
+
+  @Patch('tenants/:id/mfa-policy')
+  @ApiOperation({ summary: 'Update tenant-wide MFA requirement policy on behalf of client' })
+  async updateTenantMfaPolicy(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<{ ok: boolean; mfa_required_for_all: boolean }> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(mfaPolicyUpdateSchema, body);
+
+    return this.databaseService.withPlatform(async (client) => {
+      await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'PLATFORM_ADMIN']);
+      const tenant = await client.query('SELECT id FROM sv_control.tenant WHERE id = $1', [tenantId]);
+      if (!tenant.rowCount) {
+        throw new BadRequestException('Unknown tenant');
+      }
+
+      await client.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, $2, now())
+         ON CONFLICT (tenant_id)
+         DO UPDATE SET mfa_required_for_all = excluded.mfa_required_for_all,
+                       mfa_policy_updated_at = now()`,
+        [tenantId, data.mfaRequiredForAll]
+      );
+
+      await client.query(
+        `INSERT INTO sv_control.audit(tenant_id, actor, action, entity_type, entity_id, outcome, after_state)
+         VALUES ($1, $2, 'TENANT_MFA_POLICY_UPDATED', 'tenant_settings', $1, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify(data)]
+      );
+
+      return { ok: true, mfa_required_for_all: data.mfaRequiredForAll };
     });
   }
 

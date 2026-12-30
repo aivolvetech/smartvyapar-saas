@@ -338,7 +338,7 @@ export function CompanyOrgSettingsPanel({
               checked={mfaAll}
               onChange={(e) => setMfaAll(e.target.checked)}
             />
-            Require TOTP MFA enrollment policy across all tenant operators
+            Require TOTP MFA (aal2) for all tenant users (uncheck to allow non-admin staff without MFA; admin actions always enforce MFA)
           </label>
           <div className="actions">
             <button type="submit" className="primary">

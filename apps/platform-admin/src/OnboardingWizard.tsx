@@ -56,6 +56,7 @@ export function OnboardingWizard({
   const [orgLegalName, setOrgLegalName] = useState('');
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
+  const [mfaRequiredForAll, setMfaRequiredForAll] = useState(true);
 
   useEffect(() => {
     if (!planId && plans[0]?.id) {
@@ -121,7 +122,8 @@ export function OnboardingWizard({
         initialOrgName: (orgName || companyName).trim(),
         initialOrgLegalName: (orgLegalName || companyName).trim(),
         adminName: resolvedAdminName,
-        adminEmail: resolvedAdminEmail
+        adminEmail: resolvedAdminEmail,
+        mfaRequiredForAll
       });
       onComplete({
         message: `Tenant "${tenantName}" provisioned cleanly (ID: ${res.tenantId}).`,
@@ -229,6 +231,15 @@ export function OnboardingWizard({
               placeholder={contactEmail}
             />
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={mfaRequiredForAll}
+              onChange={(e) => setMfaRequiredForAll(e.target.checked)}
+            />
+            Require MFA (aal2) for all client users (default ON; can be disabled for non-admin staff)
+          </label>
         </div>
       )}
 
@@ -239,6 +250,7 @@ export function OnboardingWizard({
           <p><strong>Features:</strong> {selectedFeatures.join(', ') || 'None'}</p>
           <p><strong>Initial Org:</strong> {orgCode.toUpperCase()} — {orgName || companyName}</p>
           <p><strong>Admin Invite:</strong> {adminName || contactPerson} &lt;{adminEmail || contactEmail}&gt;</p>
+          <p><strong>Client MFA Policy:</strong> {mfaRequiredForAll ? 'Required for all users' : 'Optional for non-admin staff'}</p>
         </div>
       )}
       </div>
