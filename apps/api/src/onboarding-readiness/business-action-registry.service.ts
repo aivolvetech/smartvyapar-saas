@@ -12,8 +12,10 @@ import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
 import { DistributionService } from '../distribution/distribution.service.js';
 import { InventoryOperationsService } from '../inventory/inventory-operations.service.js';
 import { InventoryTransactionService } from '../inventory/inventory-transaction.service.js';
+import { DynamicRecordsService } from '../customization/dynamic-records.service.js';
 import { MasterDataCatalogService } from '../master-data/master-data-catalog.service.js';
 import { MasterDataPartyService } from '../master-data/master-data-party.service.js';
+import { PricingService } from '../master-data/pricing.service.js';
 import { PurchaseOrderService } from '../purchase/purchase-order.service.js';
 import { PurchasePostingService } from '../purchase/purchase-posting.service.js';
 import { PurchaseReceiptService } from '../purchase/purchase-receipt.service.js';
@@ -21,6 +23,9 @@ import { SalesDocumentService } from '../sales/sales-document.service.js';
 import { SalesPostingService } from '../sales/sales-posting.service.js';
 import { SalesSettlementService } from '../sales/sales-settlement.service.js';
 import { OnboardingReadinessService } from './onboarding-readiness.service.js';
+import { SmartImportService } from './smart-import.service.js';
+import { buildAdminAccountingDistCustomActionDefinitions } from './action-admin-accounting-dist-custom-handlers.helper.js';
+import { buildExtendedDomainActionDefinitions } from './action-extended-domain-handlers.helper.js';
 import { buildInventoryAccountingDistActionDefinitions } from './action-inventory-accounting-dist-handlers.helper.js';
 import { buildMasterOrgActionDefinitions } from './action-master-org-handlers.helper.js';
 import { buildSalesPurchaseActionDefinitions } from './action-sales-purchase-handlers.helper.js';
@@ -40,7 +45,10 @@ export class BusinessActionRegistryService {
   constructor(
     @Inject(MasterDataCatalogService) catalog: MasterDataCatalogService,
     @Inject(MasterDataPartyService) party: MasterDataPartyService,
+    @Inject(PricingService) pricing: PricingService,
     @Inject(OnboardingReadinessService) onboarding: OnboardingReadinessService,
+    @Inject(SmartImportService) smartImport: SmartImportService,
+    @Inject(DynamicRecordsService) dynamicRecords: DynamicRecordsService,
     @Inject(SalesDocumentService) salesDocs: SalesDocumentService,
     @Inject(SalesPostingService) salesPosting: SalesPostingService,
     @Inject(SalesSettlementService) salesSettlement: SalesSettlementService,
@@ -67,6 +75,24 @@ export class BusinessActionRegistryService {
         inventoryOps,
         accounting,
         distribution
+      }),
+      ...buildExtendedDomainActionDefinitions({
+        catalog,
+        party,
+        pricing,
+        salesDocs,
+        salesPosting,
+        salesSettlement,
+        purchaseOrders,
+        purchasePosting,
+        inventoryTx,
+        inventoryOps
+      }),
+      ...buildAdminAccountingDistCustomActionDefinitions({
+        accounting,
+        distribution,
+        dynamicRecords,
+        smartImport
       })
     ];
     this.definitions = new Map(all.map((def) => [def.actionId, def]));
@@ -155,7 +181,8 @@ export class BusinessActionRegistryService {
         `Tenant license/subscription does not include module: ${def.requiredModule}`
       );
     }
-    if (options.requireMfaNow && def.requiresMfa && options.actorAal !== 'aal2') {
+    const requiresMfa = def.requiresMfa || def.riskLevel === 'HIGH' || def.riskLevel === 'CRITICAL';
+    if (options.requireMfaNow && requiresMfa && options.actorAal !== 'aal2') {
       throw new ForbiddenException(
         `Action ${def.actionId} (${def.riskLevel}) requires MFA verification (aal2).`
       );
@@ -181,7 +208,7 @@ export class BusinessActionRegistryService {
         requiredFeature: def.requiredFeature,
         requiredModule: def.requiredModule,
         requiresConfirmation: def.requiresConfirmation,
-        requiresMfa: def.requiresMfa,
+        requiresMfa: def.requiresMfa || def.riskLevel === 'HIGH' || def.riskLevel === 'CRITICAL',
         supportsApprovalWorkflow: def.supportsApprovalWorkflow,
         supportsReversal: def.supportsReversal,
         reversalActionId: def.reversalActionId,

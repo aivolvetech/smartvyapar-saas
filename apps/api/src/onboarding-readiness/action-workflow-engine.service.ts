@@ -366,10 +366,16 @@ export class ActionWorkflowEngineService {
 
     await this.checkAndConsumeDailyActionLimit(client, ctx.tenantId, config.daily_action_limit ?? 100);
 
-    await client.query(
-      `UPDATE sv_data.ai_action_confirmation SET consumed_at = now() WHERE tenant_id = $1 AND id = $2`,
-      [ctx.tenantId, conf.id]
+    const consumed = await client.query<{ id: string }>(
+      `UPDATE sv_data.ai_action_confirmation
+       SET consumed_at = now(), confirmed_aal = $3
+       WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+       RETURNING id`,
+      [ctx.tenantId, conf.id, params.actorAal ?? 'aal1']
     );
+    if (!consumed.rowCount) {
+      throw new ConflictException('Action confirmation token was already consumed, revoked, or expired.');
+    }
     await client.query(
       `UPDATE sv_data.ai_action_plan SET status = 'EXECUTING', confirmed_at = now(), updated_at = now() WHERE tenant_id = $1 AND id = $2`,
       [ctx.tenantId, plan.id]
@@ -378,9 +384,9 @@ export class ActionWorkflowEngineService {
     const runtime = buildActionRuntime(client, ctx, {
       actorAal: params.actorAal,
       language: params.language,
-      organizationId: params.organizationId,
-      branchId: params.branchId,
-      warehouseId: params.warehouseId,
+      organizationId: params.organizationId ?? plan.organization_id ?? null,
+      branchId: params.branchId ?? plan.branch_id ?? null,
+      warehouseId: params.warehouseId ?? plan.warehouse_id ?? null,
       idempotencyKey: `ai-action:${plan.id}`
     });
 
@@ -685,10 +691,16 @@ export class ActionWorkflowEngineService {
 
     await this.checkAndConsumeDailyActionLimit(client, ctx.tenantId, config.daily_action_limit ?? 100);
 
-    await client.query(
-      `UPDATE sv_data.ai_action_confirmation SET consumed_at = now() WHERE tenant_id = $1 AND id = $2`,
-      [ctx.tenantId, conf.id]
+    const wfConsumed = await client.query<{ id: string }>(
+      `UPDATE sv_data.ai_action_confirmation
+       SET consumed_at = now(), confirmed_aal = $3
+       WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+       RETURNING id`,
+      [ctx.tenantId, conf.id, params.actorAal ?? 'aal1']
     );
+    if (!wfConsumed.rowCount) {
+      throw new ConflictException('Workflow confirmation token was already consumed, revoked, or expired.');
+    }
     await client.query(
       `UPDATE sv_data.ai_workflow_plan SET status = 'EXECUTING', confirmed_at = now(), updated_at = now() WHERE tenant_id = $1 AND id = $2`,
       [ctx.tenantId, wf.id]

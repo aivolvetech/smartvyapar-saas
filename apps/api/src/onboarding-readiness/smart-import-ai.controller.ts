@@ -493,7 +493,7 @@ export class SmartImportAiController {
         targetWarehouseId: data.warehouseId ?? null,
         declaredChannel: extractDeclaredChannel(req)
       });
-      return this.vyaparAi.askAssistant(client, ctx, data);
+      return this.vyaparAi.askAssistant(client, ctx, { ...data, actorAal: identity.aal });
     });
   }
 

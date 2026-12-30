@@ -461,6 +461,7 @@ export class VyaparAiService {
       conversationId?: string | null;
       requestedTool?: string | null;
       requestedToolArgs?: Record<string, unknown>;
+      actorAal?: 'aal1' | 'aal2';
     }
   ): Promise<VyaparAiStructuredAnswer> {
     const rawQuestion = (input.question || '').trim();
@@ -922,7 +923,7 @@ export class VyaparAiService {
                 conversationId: convId,
                 actionId: actionPlan.actionId,
                 rawInput: actionPlan.rawInput,
-                actorAal: 'aal1',
+                actorAal: input.actorAal ?? 'aal1',
                 language,
                 organizationId: baseScope.organizationId,
                 branchId: baseScope.branchId,
@@ -1042,7 +1043,7 @@ export class VyaparAiService {
               title: actionPlan.title,
               goalSummary: actionPlan.goalSummary,
               steps: actionPlan.steps,
-              actorAal: 'aal1',
+              actorAal: input.actorAal ?? 'aal1',
               language,
               organizationId: baseScope.organizationId,
               branchId: baseScope.branchId,

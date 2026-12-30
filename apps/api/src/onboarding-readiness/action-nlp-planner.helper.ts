@@ -133,6 +133,55 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
     }
   }
 
+  // Extended Sales & Purchase & Custom Object intents
+  if (/(update|edit|change)\s+(?:draft\s+)?sales\s*order/i.test(lower)) {
+    const docNum = text.match(/\b(SO[-A-Z0-9]+)\b/i)?.[1];
+    const { quantity, productRef } = extractQuantityAndProduct(text);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'sales.update_draft_order',
+      rawInput: {
+        documentNumber: docNum,
+        lines: productRef && quantity ? [{ productRef, quantity }] : []
+      }
+    };
+  }
+
+  if (/(sales\s*return|return\s+(?:against\s+)?invoice)/i.test(lower)) {
+    const invNum = text.match(/\b(INV[-A-Z0-9]+)\b/i)?.[1];
+    const { quantity, productRef } = extractQuantityAndProduct(text);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'sales.create_return',
+      rawInput: {
+        invoiceNumber: invNum,
+        lines: [{ productRef, quantity: quantity ?? '1' }]
+      }
+    };
+  }
+
+  if (/(purchase\s*invoice|create\s+pi\b)/i.test(lower)) {
+    const poNum = text.match(/\b(PO[-A-Z0-9]+)\b/i)?.[1];
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'purchase.create_invoice',
+      rawInput: { orderNumber: poNum }
+    };
+  }
+
+  if (/create\s+record\s+in\s+([a-zA-Z0-9_]+)/i.test(lower)) {
+    const objName = text.match(/create\s+record\s+in\s+([a-zA-Z0-9_]+)/i)?.[1];
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'custom_object.create_record',
+      rawInput: { objectApiName: objName }
+    };
+  }
+
   // Sales Order / Quotation / Invoice
   if (/(create|book|make|generate|banao)\s+(?:a\s+)?(?:sales\s+)?quotation|quotation\s+banao/i.test(lower)) {
     const { quantity, productRef } = extractQuantityAndProduct(text);
