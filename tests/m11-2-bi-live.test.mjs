@@ -92,8 +92,8 @@ test(
       const ordGwl = randomUUID();
       await admin.query(
         `INSERT INTO sv_data.sales_document(id, tenant_id, kind, number, status, organization_id, branch_id, warehouse_id, customer_id, financial_year_id, document_date, currency, total, owner_user_id) VALUES
-         ($1,$2,'INVOICE','SI-GWL-001','POSTED',$3,$4,$5,$6,$7,$8::date,'INR',1180.0000,$9),
-         ($10,$2,'INVOICE','SI-IDR-001','POSTED',$3,$11,$12,$6,$7,$8::date,'INR',590.0000,$9),
+         ($1,$2,'INVOICE','SI-GWL-001','DRAFT',$3,$4,$5,$6,$7,$8::date,'INR',1180.0000,$9),
+         ($10,$2,'INVOICE','SI-IDR-001','DRAFT',$3,$11,$12,$6,$7,$8::date,'INR',590.0000,$9),
          ($13,$2,'ORDER','SO-GWL-001','APPROVED',$3,$4,$5,$6,$7,$8::date,'INR',2000.0000,$9)`,
         [invGwl, f.tenant, f.organization, brGwalior, whGwalior, custGwl, fyId, today, f.owner.id, invBranch, f.branch, f.secondWarehouse, ordGwl]
       );
@@ -102,6 +102,10 @@ test(
          ($1,$2,1,$3,$4,10,10,100,0,1180.0000,'{"taxable_amount":"1000.0000","total_tax_amount":"180.0000","gross_amount":"1180.0000"}'::jsonb),
          ($1,$5,1,$6,$4,2.5,2.5,200,0,590.0000,'{"taxable_amount":"500.0000","total_tax_amount":"90.0000","gross_amount":"590.0000"}'::jsonb)`,
         [f.tenant, invGwl, f.product, f.uom, invBranch, prodB]
+      );
+      await admin.query(
+        `UPDATE sv_data.sales_document SET status = 'POSTED' WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+        [f.tenant, [invGwl, invBranch]]
       );
 
       // Purchase: 1 Approved PO (500.00), 1 Posted GRN (400.00), 1 Posted Invoice (400.00), 1 Posted Return (50.00)
@@ -155,7 +159,7 @@ test(
         [f.tenant, accAr, bookId, grpAsset, accCash, accSales, grpIncome]
       );
       const jId = randomUUID();
-      await admin.query(`INSERT INTO sv_data.journal_entry(tenant_id, id, book_id, organization_id, period_id, journal_number, entry_date, source_type, status, owner_user_id) VALUES ($1,$2,$3,$4,$5,'JE-BI-001',$6::date,'MANUAL','POSTED',$7)`, [f.tenant, jId, bookId, f.organization, periodId, today, f.owner.id]);
+      await admin.query(`INSERT INTO sv_data.journal_entry(tenant_id, id, book_id, organization_id, period_id, journal_number, entry_date, source_type, status, owner_user_id) VALUES ($1,$2,$3,$4,$5,'JE-BI-001',$6::date,'MANUAL','DRAFT',$7)`, [f.tenant, jId, bookId, f.organization, periodId, today, f.owner.id]);
       const jlAr = randomUUID();
       await admin.query(
         `INSERT INTO sv_data.journal_entry_line(tenant_id, id, journal_id, line_number, account_id, debit, credit, party_type, party_id) VALUES
@@ -164,6 +168,7 @@ test(
          ($1,$8,$3,3,$9,0,1500,NULL,NULL)`,
         [f.tenant, jlAr, jId, accAr, custGwl, randomUUID(), accCash, randomUUID(), accSales]
       );
+      await admin.query(`UPDATE sv_data.journal_entry SET status = 'POSTED' WHERE tenant_id = $1 AND id = $2`, [f.tenant, jId]);
       await admin.query(`INSERT INTO sv_data.accounting_open_item(tenant_id, book_id, organization_id, party_type, party_id, journal_line_id, document_type, original_amount, due_date, status) VALUES ($1,$2,$3,'CUSTOMER',$4,$5,'INVOICE_POSTED',1000,current_date-5,'OPEN')`, [f.tenant, bookId, f.organization, custGwl, jlAr]);
 
       const ask = async (actor, body, targetTenant = f.tenant) => {
