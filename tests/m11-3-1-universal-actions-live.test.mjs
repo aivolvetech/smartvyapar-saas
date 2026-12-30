@@ -142,8 +142,8 @@ test(
         [f.tenant, aal1User.id]
       );
       await admin.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status)
-         SELECT tenant_id, $2, license_type_id, 'ACTIVE'
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, assigned_by)
+         SELECT tenant_id, $2, license_type_id, 'ACTIVE', $3
          FROM sv_control.license_assignment WHERE tenant_id = $1 AND user_id = $3 LIMIT 1`,
         [f.tenant, aal1User.id, f.owner.id]
       );
