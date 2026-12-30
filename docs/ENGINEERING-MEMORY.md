@@ -1,5 +1,11 @@
 # Engineering Memory
 
+## Approved client MFA policy revision (2026-12-31)
+
+- **Implemented documentation:** Product Owner superseded unconditional tenant-admin MFA. REQUIRED mandates client MFA for all users; OPTIONAL honors secure personal preference; DISABLED removes mandatory MFA challenges from every otherwise authorized client operation. Platform MFA remains mandatory. AGENTS.md and the MFA backend handoff record the approved semantics and Antigravity acceptance requirements.
+- **Verified baseline:** Installing dependencies inside the frontend worktree fixes parent-checkout package resolution. Full build passes; unit suite passes 137/137 with no skips when the local SMTP listener is allowed outside the sandbox. No M11 DTO source change was needed for this observed failure.
+- **Pending implementation:** P0 integration, additive migration reconciliation, authoritative tri-state policy/login enforcement, safe personal MFA preference changes, Account Takeover Protection, 66-action live acceptance and financial regression. No direct Antigravity connector or isolated PostgreSQL environment is currently available; handoff delivery/live coordination is not claimed.
+
 ## Tenant-Wise MFA Control & Client Self-Service Security (frontend handoff)
 
 - **Implemented:** On branch `feature/ui-tenant-mfa-self-service`, Client Setup Security Center now has a My Security panel that reads the existing tenant MFA boolean, shows the effective supported state, and reuses Better Auth password-protected TOTP enrollment and verification. No localStorage MFA state or frontend authorization bypass was introduced.

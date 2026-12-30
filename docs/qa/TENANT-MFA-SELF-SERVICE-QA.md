@@ -22,3 +22,20 @@
 | Live authenticated Chromium acceptance   | Pending          | No authorized synthetic credentials/environment supplied for this branch |
 
 No customer or shared staging data was modified.
+
+## Baseline revalidation (2026-12-31)
+
+- Installed dependencies in this worktree with `npm ci --ignore-scripts`. Previously, module resolution reached the parent checkout's workspace packages. The earlier claim of an inherent M11 DTO incompatibility was not supported: local installation resolves the observed errors without DTO source changes.
+- `npm run build`: PASS, including API, shared types, API client and both portals.
+- `npm run test:unit`: 137 passed, 0 failed, 0 skipped with sandbox escalation for the local SMTP listener. The sandboxed run failed the SMTP assertion (`FAILED !== SENT`, test line 139); the same source passes outside those restrictions.
+- P0 branch `4f9865f` is not an ancestor of this frontend branch. Its migration prefix 053 conflicts with existing M11 BI migration 053; the earlier MFA branch also uses occupied prefix 052. Integration must use an additive, reconciled migration sequence without modifying applied files.
+- Docker and local PostgreSQL command-line tools were not found in this environment. No live acceptance or financial reconciliation result is claimed.
+- Product/security decision resolved by the Product Owner on 2026-12-31: DISABLED suppresses all mandatory client MFA challenges, including administrative/financial/AI/workflow operations. Preserve factors needed for other memberships and independent platform MFA. AGENTS.md now records this explicit revision; backend implementation and live evidence remain pending.
+- Backend implementation, account takeover protection, 66-action live acceptance and final integration handoff remain outstanding.
+
+## Policy documentation commit checks (2026-12-31)
+
+- Secret scan, repository ESLint, workspace typecheck, production dependency audit (0 vulnerabilities), and Prisma schema validation passed. Prisma validation used a placeholder localhost URL and did not migrate a database.
+- Unit rerun with authorized local SMTP access: 137 passed, 0 failed, 0 skipped.
+- Live suite invocation: 45 tests, 0 passed, 0 failed, 45 skipped because isolated PostgreSQL/API credentials are unavailable. This is BLOCKED acceptance, not a passing live regression run. No test was disabled or edited.
+- The approved policy documentation does not certify runtime policy enforcement. The unchanged unit baseline still includes the old unconditional tenant-admin MFA assertion; policy implementation must update that coverage with the approved policy matrix and retain platform MFA denials.
