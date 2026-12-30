@@ -50,7 +50,9 @@ function extractTopLimit(text: string): number | undefined {
 }
 
 function extractBranchHint(text: string): string | undefined {
-  const m1 = text.match(/\bwhat\s+about\s+([a-zA-Z0-9\s-]{2,40}?)(?:\?|$|\b(?:this|last|today|month|week))/i);
+  const m1 = text.match(
+    /\bwhat\s+about\s+([a-zA-Z0-9\s-]{2,40}?)(?:\s+(?:branch|shakh|sales|purchase)\b.*|\?|$|\b(?:this|last|today|month|week))/i
+  );
   if (m1?.[1]) return m1[1].trim();
   const m2 = text.match(/\b(?:for|in|at)\s+([a-zA-Z0-9\s-]{2,35}?)\s+branch\b/i);
   if (m2?.[1]) return m2[1].trim();
@@ -179,10 +181,18 @@ export function planBiIntentDeterministically(
       : /\b(purchase|kharid)\b/i.test(lower) || prevContext.lastDomain === 'purchase'
         ? 'purchase'
         : 'sales';
+    // When user says "Compare with last month / yesterday / last week", "last month" is the baseline;
+    // keep the active current period (prevContext.lastDateRange or current period) as `from`/`to`.
+    const baselineComparison = /\b(?:with|against|than|versus|vs|se)\s+(last\s+month|previous\s+month|yesterday|last\s+week)\b/i.test(
+      lower
+    );
+    const compareDates = baselineComparison && prevContext.lastDateRange
+      ? { from: prevContext.lastDateRange.from, to: prevContext.lastDateRange.to }
+      : carryDate;
     return {
       kind: 'BI_TOOL',
       toolName: 'compare_business_periods',
-      args: { domain, ...carryDate, ...carryBranch },
+      args: { domain, ...compareDates, ...carryBranch },
       detectedLanguage
     };
   }

@@ -41,7 +41,7 @@ test('M11.2 unit: multilingual NLP planner handles English, Hindi, Hinglish, and
   assert.equal(t3.args?.branchHint, 'Gwalior');
   assert.equal(t3.args?.from, '2026-12-01');
 
-  // Turn 4 follow-up comparison ("Compare with last month.") keeping Gwalior context
+  // Turn 4 follow-up comparison ("Compare with last month.") keeping Gwalior & December context
   const t4 = planBiIntentDeterministically('Compare with last month.', 'en', {
     ...ctx2,
     lastBranchHint: 'Gwalior'
@@ -49,6 +49,10 @@ test('M11.2 unit: multilingual NLP planner handles English, Hindi, Hinglish, and
   assert.equal(t4.toolName, 'compare_business_periods');
   assert.equal(t4.args?.domain, 'sales');
   assert.equal(t4.args?.branchHint, 'Gwalior');
+  assert.equal(t4.args?.from, '2026-12-01');
+
+  const gwaliorExplicit = planBiIntentDeterministically('What about Gwalior branch sales?', 'en', {});
+  assert.equal(gwaliorExplicit.args?.branchHint, 'Gwalior');
 
   // Turn 5 follow-up ("Show top five products.")
   const t5 = planBiIntentDeterministically('Show top five products.', 'en', ctx2);
