@@ -115,21 +115,54 @@ test(
       assert.equal(delExec.status, 'SUCCEEDED');
       assert.equal(delExec.result.data.deleted, true);
 
-      // Grant outsider aal1 permissions to preview, then confirm must fail with 403 (MFA aal2 required)
+      // Create a genuine aal1 session (without TOTP) to verify MFA (aal2) enforcement on HIGH/CRITICAL actions
+      const baCtx = await auth.auth.$context;
+      const aal1Email = `m1131-aal1-${randomUUID().slice(0, 8)}@test.invalid`;
+      const aal1Pwd = `Pass!${randomUUID()}99`;
+      const aal1User = await baCtx.internalAdapter.createUser({
+        email: aal1Email,
+        name: 'AAL1 Operator',
+        emailVerified: true
+      });
+      await baCtx.internalAdapter.linkAccount({
+        userId: aal1User.id,
+        providerId: 'credential',
+        accountId: aal1User.id,
+        password: await baCtx.password.hash(aal1Pwd)
+      });
       await admin.query(
-        `UPDATE sv_control.membership
-         SET grants = ARRAY['core.context.read','ai.action.use','master_data.products.update']::text[]
-         WHERE tenant_id = $1 AND user_id = $2`,
-        [f.tenant, f.outsider.id]
+        `INSERT INTO sv_auth.user (id, email, display_name, status, mfa_enabled)
+         VALUES ($1, $2, 'AAL1 Operator', 'ACTIVE', false)
+         ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE', mfa_enabled = false`,
+        [aal1User.id, aal1Email]
       );
+      await admin.query(
+        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+         VALUES ($1, $2, 'OPERATOR', true, ARRAY['core.context.read','ai.action.use','master_data.products.update']::text[])`,
+        [f.tenant, aal1User.id]
+      );
+      await admin.query(
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status)
+         SELECT tenant_id, $2, license_type_id, 'ACTIVE'
+         FROM sv_control.license_assignment WHERE tenant_id = $1 AND user_id = $3 LIMIT 1`,
+        [f.tenant, aal1User.id, f.owner.id]
+      );
+      const aal1SignIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin },
+        body: JSON.stringify({ email: aal1Email, password: aal1Pwd })
+      });
+      assert.equal(aal1SignIn.status, 200);
+      const aal1Cookie = aal1SignIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
       const aal1Prev = await (
         await postOwner(
           `/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`,
           {
             actionId: 'master_data.delete_unused_record',
-            rawInput: { entityType: 'PRODUCT', recordId: f.product, reason: 'Should fail aal1' }
+            rawInput: { entityType: 'PRODUCT', recordId: randomUUID(), reason: 'Should fail aal1' }
           },
-          f.outsider.cookie
+          aal1Cookie
         )
       ).json();
       assert.equal(aal1Prev.plan.status, 'CONFIRMATION_REQUIRED');
@@ -139,7 +172,7 @@ test(
           confirmationToken: aal1Prev.plan.confirmationToken,
           payloadHash: aal1Prev.plan.payloadHash
         },
-        f.outsider.cookie
+        aal1Cookie
       );
       assert.equal(aal1Confirm.status, 403);
 
