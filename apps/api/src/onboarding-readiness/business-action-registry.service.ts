@@ -102,10 +102,19 @@ export class BusinessActionRegistryService {
   }
 
   isModuleAuthorized(ctx: VerifiedTenantContext, def: BusinessActionDefinition<any>): boolean {
-    if (def.requiredModule && ctx.allowedModules.length > 0 && !ctx.allowedModules.includes(def.requiredModule)) {
-      return false;
+    if (!def.requiredModule || ctx.allowedModules.length === 0 || ctx.allowedModules.includes('*')) {
+      return true;
     }
-    return true;
+    const moduleAliases: Record<string, string[]> = {
+      master_data: ['master_data', 'product_catalog', 'products', 'customers', 'suppliers'],
+      sales: ['sales', 'sales_orders', 'sales_quotations', 'billing', 'invoicing', 'pos'],
+      purchase: ['purchase', 'purchase_orders', 'purchase_management'],
+      inventory: ['inventory', 'inventory_management'],
+      accounting: ['accounting', 'accounting_core'],
+      distribution: ['distribution', 'distribution_management']
+    };
+    const candidates = moduleAliases[def.requiredModule] ?? [def.requiredModule];
+    return candidates.some((code) => ctx.allowedModules.includes(code));
   }
 
   isActionAllowedByTenantConfig(
