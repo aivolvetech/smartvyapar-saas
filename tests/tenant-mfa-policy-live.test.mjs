@@ -176,7 +176,7 @@ test(
           warehouseId: f.warehouse,
           rawInput: {
             customerId: f.customer,
-            lines: [{ productId: f.product, quantity: '1', unitPrice: '100.0000' }]
+            lines: [{ productId: f.product, quantity: '1', unitPrice: '10.0000' }]
           }
         })
       });
