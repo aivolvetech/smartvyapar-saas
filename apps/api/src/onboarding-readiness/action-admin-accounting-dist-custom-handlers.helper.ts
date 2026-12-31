@@ -100,11 +100,11 @@ const createTargetSchema = z.object({
   organizationId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
   code: z.string().trim().min(2).max(40).optional(),
-  metric: z.enum(['SALES_VALUE', 'COLLECTION', 'OUTLET_COVERAGE', 'PRODUCTIVE_VISIT']).default('SALES_VALUE'),
+  metric: z.enum(['QUANTITY', 'REVENUE', 'COLLECTION', 'OUTLET_COVERAGE', 'PRODUCTIVE_VISIT']).default('REVENUE'),
   subjectType: z.enum(['REPRESENTATIVE', 'DISTRIBUTOR', 'RETAILER', 'TERRITORY', 'PRODUCT', 'CATEGORY', 'BRAND']).optional(),
   subjectId: z.string().uuid().optional(),
   territoryId: z.string().uuid().optional(),
-  periodType: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
+  periodType: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'ANNUAL']).optional(),
   periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   targetAmount: z.string().trim().min(1)
@@ -669,12 +669,12 @@ export function buildAdminAccountingDistCustomActionDefinitions(
                 : days >= 89 && days <= 92
                   ? 'QUARTERLY'
                   : days >= 365 && days <= 366
-                    ? 'YEARLY'
+                    ? 'ANNUAL'
                     : null);
         if (!inferredPeriodType) {
           return {
             valid: false,
-            validationErrors: ['Target date range must match DAILY (1 day), WEEKLY (7 days), MONTHLY (28-31 days), QUARTERLY (89-92 days), or YEARLY (365-366 days).']
+            validationErrors: ['Target date range must match DAILY (1 day), WEEKLY (7 days), MONTHLY (28-31 days), QUARTERLY (89-92 days), or ANNUAL (365-366 days).']
           };
         }
         const code = parsed.data.code ?? `TGT-${Date.now().toString(36).toUpperCase()}`;

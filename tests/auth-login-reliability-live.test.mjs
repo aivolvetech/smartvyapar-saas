@@ -132,10 +132,12 @@ test(
       for (const u of optUsers) {
         const s = await signInClient(u.email, u.password);
         assert.equal(s.status, 200);
-        const me = await fetch(`${baseUrl}/v1/auth/me`, { headers: { cookie: s.cookie, origin } });
+        const me = await fetch(`${baseUrl}/api/auth/get-session`, { headers: { cookie: s.cookie, origin } });
         assert.equal(me.status, 200);
         const meJson = await me.json();
-        assert.equal(meJson.email, u.email);
+        assert.equal(meJson.user?.email, u.email);
+        const ctxRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: s.cookie, origin } });
+        assert.equal(ctxRes.status, 200);
         passedScenarios++;
       }
 
@@ -149,7 +151,7 @@ test(
       for (let i = 0; i < 4; i++) {
         const s = await signInClient(optUsers[i].email, optUsers[i].password);
         assert.equal(s.status, 200);
-        const me = await fetch(`${baseUrl}/v1/auth/me`, { headers: { cookie: s.cookie, origin } });
+        const me = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: s.cookie, origin } });
         assert.equal(me.status, 200);
         passedScenarios++;
       }
@@ -179,8 +181,8 @@ test(
         );
         const s = await signInClient(u.email, u.password);
         assert.equal(s.status, 200);
-        // Before TOTP: /v1/organizations (protected tenant route) must reject aal1 with 403
-        const preMfa = await fetch(`${baseUrl}/v1/organizations`, { headers: { cookie: s.cookie, origin } });
+        // Before TOTP: /v1/tenants/:id/system-settings must reject aal1 with 403
+        const preMfa = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: s.cookie, origin } });
         assert.equal(preMfa.status, 403);
         const en = await fetch(`${baseUrl}/api/auth/two-factor/enable`, {
           method: 'POST',
@@ -197,7 +199,7 @@ test(
         });
         assert.equal(ver.status, 200);
         const aal2Cookie = ver.headers.get('set-cookie')?.split(';')[0] ?? s.cookie;
-        const postMfa = await fetch(`${baseUrl}/v1/organizations`, { headers: { cookie: aal2Cookie, origin } });
+        const postMfa = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: aal2Cookie, origin } });
         assert.equal(postMfa.status, 200);
         reqUsers.push({ ...u, secret });
         passedScenarios++;
@@ -215,7 +217,7 @@ test(
         });
         assert.equal(ver.status, 200);
         const aal2Cookie = ver.headers.get('set-cookie')?.split(';')[0] ?? s.cookie;
-        const me = await fetch(`${baseUrl}/v1/auth/me`, { headers: { cookie: aal2Cookie, origin } });
+        const me = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: aal2Cookie, origin } });
         assert.equal(me.status, 200);
         passedScenarios++;
       }
@@ -302,7 +304,7 @@ test(
         body: '{}'
       });
       assert.equal(signOutRes.status, 200);
-      const afterLogoutMe = await fetch(`${baseUrl}/v1/auth/me`, {
+      const afterLogoutMe = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         headers: { cookie: clientSess.cookie, origin }
       });
       assert.equal(afterLogoutMe.status, 401);
@@ -315,11 +317,11 @@ test(
         optUsers.map(async (u) => {
           const s = await signInClient(u.email, u.password);
           assert.equal(s.status, 200);
-          const me = await fetch(`${baseUrl}/v1/auth/me`, { headers: { cookie: s.cookie, origin } });
+          const me = await fetch(`${baseUrl}/api/auth/get-session`, { headers: { cookie: s.cookie, origin } });
           assert.equal(me.status, 200);
           const meJson = await me.json();
-          assert.equal(meJson.email, u.email);
-          return meJson.email;
+          assert.equal(meJson.user?.email, u.email);
+          return meJson.user.email;
         })
       );
       assert.equal(concurrentResults.length, 6);
@@ -332,7 +334,7 @@ test(
       assert.equal(postRestartReady.status, 200);
       const coldLogin = await signInClient(optUsers[0].email, password);
       assert.equal(coldLogin.status, 200);
-      const coldMe = await fetch(`${baseUrl}/v1/auth/me`, { headers: { cookie: coldLogin.cookie, origin } });
+      const coldMe = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: coldLogin.cookie, origin } });
       assert.equal(coldMe.status, 200);
       passedScenarios++;
 
