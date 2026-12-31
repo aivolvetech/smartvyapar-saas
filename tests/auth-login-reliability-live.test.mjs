@@ -113,9 +113,17 @@ test(
       for (let i = 1; i <= 6; i++) {
         const u = await provisionBaUser(authBundle, admin, `opt-rel-${i}-${randomUUID().slice(0, 6)}@sv.local`, password);
         await admin.query(
-          `INSERT INTO sv_control.tenant_membership (tenant_id, user_id, role_code, status)
-           VALUES ($1, $2, 'OWNER', 'ACTIVE')`,
+          `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+           VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read','admin.org']::text[])`,
           [f.tenant, u.id]
+        );
+        await admin.query(
+          `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+           SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3
+           FROM sv_control.license_assignment
+           WHERE tenant_id = $1 AND user_id = $3
+           LIMIT 1`,
+          [f.tenant, u.id, f.owner.id]
         );
         optUsers.push(u);
       }
@@ -157,9 +165,17 @@ test(
       for (let i = 1; i <= 3; i++) {
         const u = await provisionBaUser(authBundle, admin, `req-rel-${i}-${randomUUID().slice(0, 6)}@sv.local`, password);
         await admin.query(
-          `INSERT INTO sv_control.tenant_membership (tenant_id, user_id, role_code, status)
-           VALUES ($1, $2, 'OWNER', 'ACTIVE')`,
+          `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+           VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read','admin.org']::text[])`,
           [f.tenant, u.id]
+        );
+        await admin.query(
+          `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+           SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3
+           FROM sv_control.license_assignment
+           WHERE tenant_id = $1 AND user_id = $3
+           LIMIT 1`,
+          [f.tenant, u.id, f.owner.id]
         );
         const s = await signInClient(u.email, u.password);
         assert.equal(s.status, 200);
@@ -208,9 +224,10 @@ test(
       for (let i = 1; i <= 2; i++) {
         const op = await provisionBaUser(authBundle, admin, `plat-rel-${i}-${randomUUID().slice(0, 6)}@sv.local`, password);
         await admin.query(
-          `INSERT INTO sv_control.platform_operator (user_id, email, display_name, platform_role, status)
-           VALUES ($1, $2, $3, 'SUPER_ADMIN', 'ACTIVE')`,
-          [op.id, op.email, `Plat Op ${i}`]
+          `INSERT INTO sv_control.operator (user_id, email, role, active)
+           VALUES ($1, $2, 'PLATFORM_ADMIN', true)
+           ON CONFLICT (user_id) DO UPDATE SET role = 'PLATFORM_ADMIN', active = true`,
+          [op.id, op.email]
         );
         const pSign = await fetch(`${baseUrl}/api/platform-auth/sign-in/email`, {
           method: 'POST',

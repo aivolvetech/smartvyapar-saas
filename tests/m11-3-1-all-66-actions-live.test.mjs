@@ -488,6 +488,10 @@ test(
       await runAction('sales.reverse_invoice', { documentId: sinvRev.result.documentId, reason: 'QA invoice reversal' });
 
       // ======================== 60-66: DISTRIBUTION ========================
+      await admin.query(
+        `UPDATE sv_data.organization SET gstin = '27AABCU9603R1ZM' WHERE tenant_id = $1 AND id = $2 AND (gstin IS NULL OR gstin = '')`,
+        [f.tenant, f.organization]
+      );
       const ter = await runAction('distribution.create_territory', { code: 'TER66', name: 'All66 Territory', warehouseId: f.warehouse });
       await runAction('distribution.create_route', { territoryId: ter.result.territoryId, code: 'RT66', name: 'All66 Route', warehouseId: f.warehouse });
       const dord = await runAction('distribution.create_order', {
