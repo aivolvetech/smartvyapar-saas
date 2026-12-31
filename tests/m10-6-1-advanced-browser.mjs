@@ -186,19 +186,19 @@ try {
   await waitDb('SELECT status FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id],(rows)=>rows[0]?.status==='SUBMITTED','claim submission');
   await open(mobile,'Claims & Settlements');
   await panel(mobile).getByLabel('Approved amount for review').fill('15');
-  await panel(mobile).getByRole('button',{name:'APPROVE'}).click();
+  await panel(mobile).getByRole('button',{name:'APPROVE',exact:true}).click();
   await waitDb('SELECT status,approved_amount::text FROM sv_data.distribution_claim WHERE tenant_id=$1 AND id=$2',[f.tenant,claim.id],(rows)=>rows[0]?.status==='APPROVED'&&rows[0]?.approved_amount==='15.0000','partial claim approval');
-  await panel(page).getByRole('button',{name:'Refresh'}).click();
-  await panel(page).getByRole('button',{name:'Load claim expense accounts'}).click();
+  await panel(page).getByRole('button',{name:'Refresh',exact:true}).click();
+  await panel(page).getByRole('button',{name:'Load claim expense accounts',exact:true}).click();
   await panel(page).getByLabel('Expense account', { exact: true }).selectOption(expense.id);
   await panel(page).getByLabel('Settlement amount').fill('10');
   await panel(page).getByRole('button',{name:'Settle',exact:true}).click();
   const settlement=(await waitDb('SELECT id,status,voucher_id FROM sv_data.distribution_claim_settlement WHERE tenant_id=$1',[f.tenant],(rows)=>rows.length===1,'claim settlement'))[0];
-  await panel(mobile).getByRole('button',{name:'Refresh'}).click();
-  await panel(mobile).getByRole('button',{name:'Settlement history'}).click();
+  await panel(mobile).getByRole('button',{name:'Refresh',exact:true}).click();
+  await panel(mobile).getByRole('button',{name:'Settlement history',exact:true}).click();
   await panel(mobile).getByRole('button',{name:'Approve',exact:true}).click();
   await waitDb('SELECT status FROM sv_data.distribution_claim_settlement WHERE tenant_id=$1 AND id=$2',[f.tenant,settlement.id],(rows)=>rows[0]?.status==='APPROVED','settlement approval');
-  await panel(mobile).getByRole('button',{name:'Settlement history'}).click();
+  await panel(mobile).getByRole('button',{name:'Settlement history',exact:true}).click();
   await panel(mobile).getByRole('button',{name:'Post',exact:true}).click();
   await waitDb('SELECT status FROM sv_data.distribution_claim_settlement WHERE tenant_id=$1 AND id=$2',[f.tenant,settlement.id],(rows)=>rows[0]?.status==='POSTED','settlement posting');
   const gl=(await admin.query(`SELECT a.code,coalesce(sum(l.debit-l.credit),0)::text balance FROM sv_data.journal_entry_line l
@@ -211,13 +211,13 @@ try {
 
   await open(page,'Distribution Reports');
   await panel(page).getByLabel('Report', { exact: true }).selectOption('CLAIMS_SETTLEMENTS');
-  await panel(page).getByRole('button',{name:'Run report'}).click();
+  await panel(page).getByRole('button',{name:'Run report',exact:true}).click();
   await panel(page).getByText('10.0000').first().waitFor();
-  await panel(page).getByRole('button',{name:'View details'}).click();
+  await panel(page).getByRole('button',{name:'View details',exact:true}).click();
   await panel(page).getByRole('heading',{name:'Report detail'}).waitFor();
-  await panel(page).getByRole('button',{name:'Close'}).click();
+  await panel(page).getByRole('button',{name:'Close',exact:true}).click();
   const downloadPromise=page.waitForEvent('download');
-  await panel(page).getByRole('button',{name:'Export page CSV'}).click();
+  await panel(page).getByRole('button',{name:'Export page CSV',exact:true}).click();
   const download=await downloadPromise;
   assert.equal(await download.failure(),null,'Chromium must complete the report CSV download');
   assert.match(download.suggestedFilename(),/^distribution-claims_settlements-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -239,6 +239,6 @@ try {
   await page.getByRole('button',{name:'Dark theme'}).click();
   await page.locator('.rdms-app.rdms-dark').waitFor();
   await page.screenshot({path:path.join(artifactDir,'reports-modern-dark.png'),fullPage:true});
-  await panel(page).getByRole('button',{name:'Print'}).click();
+  await panel(page).getByRole('button',{name:'Print',exact:true}).click();
   assert.equal((await admin.query('SELECT count(*)::int n FROM sv_data.distribution_stock_policy WHERE tenant_id=$1 AND id=$2',[f.tenant,policy.id])).rows[0].n,1);
 } finally { await browser.close(); await admin.end(); }
