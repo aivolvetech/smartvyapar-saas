@@ -226,6 +226,13 @@ test(
 
       // Shared MFA factor preserved: signing in on a NEW device challenges with TOTP (cannot bypass Tenant B MFA),
       // creates a 2nd session, and fires NEW_DEVICE_LOGIN alert.
+      const extractCookieHeader = (res) => {
+        const list =
+          typeof res.headers.getSetCookie === 'function'
+            ? res.headers.getSetCookie().map((c) => c.split(';')[0])
+            : (res.headers.get('set-cookie') ?? '').split(/,\s*/).map((c) => c.split(';')[0]);
+        return list.filter((c) => c.includes('=') && !c.endsWith('=')).join('; ');
+      };
       const newDeviceUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Firefox/135.0';
       const newDevSignIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
         method: 'POST',
@@ -233,7 +240,7 @@ test(
         body: JSON.stringify({ email: clientEmail, password: clientPass })
       });
       assert.equal(newDevSignIn.status, 200);
-      const pendingTwoFactorCookie = newDevSignIn.headers.get('set-cookie').split(';')[0];
+      const pendingTwoFactorCookie = extractCookieHeader(newDevSignIn);
       const newDevTotp = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
         method: 'POST',
         headers: {
@@ -244,14 +251,8 @@ test(
         },
         body: JSON.stringify({ code: totpCode(clientOnly.totpSecret) })
       });
-      assert.equal(newDevTotp.status, 200);
-      const totpCookies =
-        typeof newDevTotp.headers.getSetCookie === 'function'
-          ? newDevTotp.headers.getSetCookie().map((c) => c.split(';')[0])
-          : (newDevTotp.headers.get('set-cookie') ?? '').split(/,\s*/).map((c) => c.split(';')[0]);
-      const clientNewDevCookie =
-        totpCookies.find((c) => c.includes('session_token=') && !c.endsWith('=')) ??
-        totpCookies.filter((c) => !c.endsWith('=')).join('; ');
+      assert.equal(newDevTotp.status, 200, `verify-totp failed: ${await newDevTotp.clone().text()}`);
+      const clientNewDevCookie = extractCookieHeader(newDevTotp);
 
       const tenantAOkAfterTotp = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         headers: { cookie: clientNewDevCookie, origin }

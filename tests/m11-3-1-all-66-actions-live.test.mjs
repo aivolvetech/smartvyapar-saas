@@ -291,8 +291,8 @@ test(
         narration: 'All66 Balanced Journal',
         postImmediately: true,
         lines: [
-          { accountId: acctByCode('1000'), debit: '1000.00' },
-          { accountId: acctByCode('3000'), credit: '1000.00' }
+          { accountId: acctByCode('5000'), debit: '1000.00' },
+          { accountId: acctByCode('4000'), credit: '1000.00' }
         ]
       });
       await runAction('accounting.create_voucher', {
