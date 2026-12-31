@@ -10,11 +10,13 @@ export interface ListRecord {
 export function RecordList({
   records,
   loading = false,
-  onOpen
+  onOpen,
+  hideSearch = false
 }: {
   records: ListRecord[];
   loading?: boolean;
   onOpen?: (record: ListRecord) => void;
+  hideSearch?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -33,17 +35,19 @@ export function RecordList({
   const current = Math.min(page, totalPages - 1);
 
   return (
-    <section aria-label="Records">
-      <label>
-        Search records
-        <input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-        />
-      </label>
+    <section className="record-list" aria-label="Records">
+      {!hideSearch && (
+        <label className="record-list-search">
+          Search records
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+          />
+        </label>
+      )}
       <details style={{ marginBottom: 10 }}>
         <summary>Filters and columns</summary>
         <div className="actions">
@@ -176,7 +180,7 @@ export function RecordDetail({
     ...(workflows ? ['Workflows'] : [])
   ];
   return (
-    <section className="panel">
+    <section className="panel record-detail">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
         <h2>{title}</h2>
         {actions}

@@ -102,6 +102,102 @@
   }
 }
 
+/* Shared enterprise layout correction for the Platform Admin shell. */
+.shell {
+  overflow-x: hidden;
+}
+.shell .content {
+  width: min(100%, 1920px);
+  margin-inline: auto;
+  padding: 18px clamp(14px, 2vw, 30px) 28px;
+}
+.shell .content-toolbar {
+  margin-bottom: 14px;
+}
+.shell .page-title {
+  font-size: clamp(20px, 2vw, 26px);
+  letter-spacing: -.45px;
+}
+.shell .panel {
+  padding: 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+}
+.shell .metric-grid {
+  margin-bottom: 12px;
+}
+.shell .metric-card {
+  min-height: 82px;
+  padding: 12px 14px;
+}
+.shell .metric-card strong {
+  margin: 7px 0 3px;
+  font-size: 23px;
+}
+.shell .table-toolbar {
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  gap: 8px;
+}
+.shell .table-panel,
+.shell .data-panel,
+.shell .panel.scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.shell table {
+  width: 100%;
+  min-width: 0;
+}
+.shell th,
+.shell td {
+  height: 38px;
+  padding: 8px 10px;
+}
+.shell .pagination {
+  min-width: 0;
+  padding: 10px 12px;
+}
+.shell .screen-heading,
+.shell .section-intro,
+.shell .panel-heading {
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.shell .screen-heading h1,
+.shell .section-intro h2 {
+  margin: 2px 0 3px;
+  font-size: 18px;
+}
+.shell .compact-form,
+.shell .health-grid,
+.shell .support-grid {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .shell .content {
+    padding: 12px 10px 22px;
+  }
+  .shell .panel {
+    padding: 11px;
+  }
+  .shell .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shell .table-toolbar .search-field {
+    width: 100%;
+  }
+  .shell .pagination {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .shell .pagination > div {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 /* Client Portal visual preview: a single workmanlike surface for review. */
 .portal-v2-shell {
   --portal-ink: #182238;
