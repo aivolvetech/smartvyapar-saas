@@ -9,6 +9,10 @@ Migration compatibility: see docs/qa/MFA-P0-MIGRATION-COMPATIBILITY.md
 **Shared Types:** `@sv/shared-types` (`TenantMfaPolicy`, `TenantMfaPolicyDto`, `UpdatePlatformTenantMfaPolicyDto`, `PersonalMfaStatusDto`, `DisablePersonalMfaDto`, `DisablePersonalMfaResultDto`)  
 **Typed Client:** `@sv/api-client` (`getPlatformTenantMfaPolicy`, `updatePlatformTenantMfaPolicy`, `getPersonalMfaStatus`, `disablePersonalMfa`)
 
+## Migration defect closure (2026-12-31)
+
+CI run 52941110333 identified a PostgreSQL `42883` error in migration 055. The authoritative schema defines `sv_auth.ba_user.id` and `sv_auth.ba_two_factor."userId"` as `uuid`; the enrollment helper incorrectly compared each to `p_user_id::text`. Both predicates now compare directly to the UUID parameter. A migration unit regression asserts the two UUID-safe predicates and rejects the defective cast. Migration 056 was reviewed for the same class of mismatch and contains no invalid UUID/text comparison.
+
 ## 1. Authoritative Policy Semantics
 - **`REQUIRED`**: Every human interactive tenant session requires `aal2` MFA. Personal MFA disable is rejected (`403 Forbidden`).
 - **`OPTIONAL`**: Default for new tenants without legacy `mfa_required_for_all = true`. Users with personal MFA enrolled require `aal2`; users without personal MFA can operate with `aal1`.

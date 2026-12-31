@@ -2,6 +2,9 @@
 
 ## Integrated P0 isolation and approved tenant MFA backend (2026-12-31)
 
+- **Defect closure:** Migration 055 initially failed PostgreSQL bootstrap because `sv_auth.is_user_mfa_enrolled(uuid)` compared UUID columns to `p_user_id::text`. The function now uses direct UUID comparisons for `ba_user.id` and `ba_two_factor."userId"`; migration 056 was reviewed and has no equivalent mismatch. The regression test fails the defective pattern and passes the repaired SQL.
+- **Verification update:** After the repair, build, typecheck, lint, secret scan, production dependency audit, Prisma validation and 148/148 unit tests pass with no skipped unit tests. PostgreSQL 18 bootstrap, live integration, hosted staging and full CI conclusions remain evidence-gated until the pushed branch workflow completes.
+
 - **Implemented:** Replayed P0 portal isolation and the Codex Unified Vyapar AI frontend onto feature/tenant-mfa-p0-integration. The migration chain is 053 BI, 054 action agent, 055 tenant MFA and 056 P0 isolation; existing migration files remain unchanged.
 - **Implemented:** Tenant MFA has typed REQUIRED/OPTIONAL/DISABLED controls, personal status/disable APIs, centralized enforcement and AI action/workflow policy handling. OPTIONAL uses the effective personal requirement; DISABLED removes mandatory client MFA while preserving RBAC, RLS, licensing, approvals, validations, confirmations and audit. Platform Admin remains aal2-only.
 - **Implemented:** Personal factor deletion is blocked when another REQUIRED membership or active Platform Admin identity depends on the account-wide factor. P0 platform routes require portal-scoped authentication.

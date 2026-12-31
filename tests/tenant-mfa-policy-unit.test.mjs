@@ -138,6 +138,9 @@ test('Tenant MFA unit: migration 055 defines tri-state policy, legacy backfill, 
   assert.match(sql, /CHECK \(mfa_policy IN \('REQUIRED', 'OPTIONAL', 'DISABLED'\)\)/);
   assert.match(sql, /WHERE ss\.mfa_required_for_all = true/);
   assert.match(sql, /sv_auth\.is_user_mfa_enrolled\(p_user_id uuid\)/);
+  assert.match(sql, /WHERE u\.id = p_user_id\b/);
+  assert.match(sql, /WHERE tf\."userId" = p_user_id\b/);
+  assert.doesNotMatch(sql, /p_user_id::text/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION sv_auth\.is_user_mfa_enrolled\(uuid\) TO sv_tenant_api, sv_auth_api/);
   assert.match(sql, /MFA_DISABLED/);
 });

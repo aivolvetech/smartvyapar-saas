@@ -32,6 +32,14 @@ No customer or shared staging data was modified.
 - Build, typecheck, lint, secret scan, dependency audit, Prisma validation and unit tests passed. Unit result: 148 passed, 0 failed, 0 skipped.
 - Hosted staging URL review was inaccessible from the available web tool. No hosted result is claimed.
 
+## Migration 055 defect closure (2026-12-31)
+
+- Root cause: `sv_auth.is_user_mfa_enrolled(uuid)` used `u.id = p_user_id::text` and `tf."userId" = p_user_id::text`, while both columns are UUID. PostgreSQL rejected the function definition with `42883: operator does not exist: uuid = text`.
+- Fix: both comparisons now use the UUID parameter directly. No authentication, email, MFA, RBAC, RLS or business behavior was weakened.
+- Regression: the migration unit test now requires both direct UUID predicates and rejects `p_user_id::text`; targeted result 4/4 passed.
+- Full unit result after the fix: 148 passed, 0 failed, 0 skipped.
+- PostgreSQL 18 bootstrap and live authenticated acceptance remain pending CI/authorized environment evidence; they are not claimed as passed.
+
 Account Takeover Protection remains a release gate. Existing Better Auth rate limits, portal isolation, password reauthentication, session revocation and audit events are covered; security notifications, password-reset/recovery abuse acceptance and the full takeover matrix still require isolated live credentials and security review.
 
 ## Baseline revalidation (2026-12-31)

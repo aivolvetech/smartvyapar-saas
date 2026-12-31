@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
+import { parseEnv } from '../apps/api/dist/config/env.js';
+import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
 import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
-import { createSalesFixture, startApi, stopApi } from './helpers/sales-fixture.mjs';
-
-const DB_URL = process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL;
+import { baseUrl, fixture, localQa, origin, startApi, stopApi } from './helpers/sales-fixture.mjs';
 
 async function createAal1User(authBundle, adminPool, apiOrigin, origin, email, password) {
   const ctx = await authBundle.auth.$context;
@@ -37,12 +38,14 @@ async function createAal1User(authBundle, adminPool, apiOrigin, origin, email, p
 
 test(
   'Tenant MFA LIVE: Platform policy management, REQUIRED/OPTIONAL/DISABLED enforcement, personal disable, AI actions & multi-tenant isolation',
-  { skip: !DB_URL },
+  { skip: localQa ? false : 'Requires disposable local QA database', timeout: 240_000 },
   async () => {
-    const f = await createSalesFixture();
-    const { admin, apiOrigin, origin, app, authBundle } = await startApi();
+    const admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
+    const authBundle = createBetterAuthInstance(parseEnv({ ...process.env, BETTER_AUTH_URL: baseUrl }));
+    const apiOrigin = baseUrl;
+    const api = await startApi();
+    const f = await fixture(admin, authBundle);
     try {
-      const api = { app, authBundle };
       // Enable AI action agent for tenant A
       await admin.query(
         `INSERT INTO sv_control.ai_tenant_config (
