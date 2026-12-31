@@ -82,7 +82,9 @@ Legend: **Shared** = uses the common `ObjectListView` / `RecordDetail` surface; 
 - The visible Standard Object API union includes `sales_quotation`, but current client navigation routes and live authenticated acceptance for that object need reconciliation before claiming complete route coverage.
 - Platform Admin tables for subscriptions, licenses, plans, feature catalog, operators, audit logs and upgrade requests still have distinct action semantics. Converting them to one detail workspace needs review of their typed APIs and permission contracts; this matrix records their current state explicitly.
 
-## Evidence
+## Evidence & Consolidated RC Update (`release/enterprise-v1-staging-rc`)
 
-- Authenticated screenshot capture for each listed object and target viewport is pending an authorized isolated test account/session. No screenshot paths are claimed for this framework change.
-- The existing object/domain test suites protect business behavior; this change adds component contract regressions, but object-by-object authenticated browser acceptance remains a release blocker.
+- Integrated onto Draft PR #39 (`76a78200f57673e971e945edee16284cb10635b0`) and verified in CI run `53014392414` (`Enterprise Object View & 6-Viewport Acceptance (Chromium)`, artifact `18350266780`, 15 PNG screenshots + `eov-browser.log`):
+  - Authenticated Client Portal single-expand accordion, Universal Object Views (`Products`, `Customers`, `Suppliers`, `Sales Orders`, `Purchase Orders`, `Stock Ledger`), Product detail view, `Setup -> Security Center` tri-state MFA view, and 6-viewport responsive checks (`1920x1080`, `1440x900`, `1366x768`, `1024x768`, `768x1024`, `390x844`).
+  - Authenticated `aal2` Platform Admin single-expand accordion, `Tenants` list & detail views, and 6-viewport responsive checks with zero console/page/4xx/5xx errors or horizontal overflow.
+- Per-object related-record / append-only activity DTO gaps and remaining individual object-by-object screenshot expansion documented above and in [ENTERPRISE-OBJECT-BACKEND-DEPENDENCIES.md](./ENTERPRISE-OBJECT-BACKEND-DEPENDENCIES.md) remain accurately tracked for post-RC enhancement.

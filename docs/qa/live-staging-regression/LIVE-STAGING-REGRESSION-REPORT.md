@@ -2,24 +2,26 @@
 
 **Updated:** 2026-12-31  
 **Consolidated Release Candidate:** Draft PR #39 (`release/enterprise-v1-staging-rc`)  
-**Code/Test Verified RC Baseline:** `05f17b6a6399fb28e0e24e026c8f60890331b62d`  
-**Component PRs Consolidated:**
+**Code/Test Verified RC Baseline:** `76a78200f57673e971e945edee16284cb10635b0`  
+**Component PRs & Patches Consolidated:**
 - PR #37 (`feature/tenant-mfa-policy-backend`, `d8ad92707cac8556abb23cfbef22bd52314e5071`) — CI `52955866384` (5/5 jobs), M11 component acceptance `52955873068`
 - PR #38 (`feature/enterprise-account-security-mfa-policy`, `45beb9da96f9cc752eeebbebf458d49a906759fc`) — CI `52997104972` (5/5 jobs: `158/158` unit, `51/51` live), M11 component acceptance `52997114065`
 - Codex `origin/feature/ui-tenant-mfa-self-service` (`2e30138a`, which includes `origin/feature/ui-unified-vyapar-ai-enterprise` `6258db65`) + `origin/feature/enterprise-saas-foundation` (`34f2cef` / PR #29)
+- Codex `feature/enterprise-ui-layout-correction` local parent `a2f39bda346e1435a3b06ed2e1d9cfee770bd763` + Universal Object View commit `80b3607555227fb66eeea42baf098d7f7b7946ce` (`D:\smartvyapar-saas\.worktrees\enterprise-ui-layout-correction\.handoff\enterprise-ui-layout-correction-80b3607.diff`, SHA-256 `ADE9DDC4433F4EC06023B3FB3CE1985105DBA870C85F85AE62CAB5510C6694C5`; `.patch` SHA-256 `3F9D29E3F6033F8E28C6124AFC6BBD33B2ED9F5BD5A4E2BA32737D405B4680C9`)
 
 ---
 
-## 1. Consolidated CI Evidence (Zero Skips / Zero Test Failures on Code/Test RC `05f17b6a6399fb28e0e24e026c8f60890331b62d`)
+## 1. Consolidated CI Evidence (Zero Skips / Zero Test Failures on Code/Test RC `76a78200f57673e971e945edee16284cb10635b0`)
 
-- **CI Workflow (`53003433016`):** `completed | success` (5/5 jobs passed):
-  - `verify`: `158/158` unit tests (`fail=0, skipped=0`), `52/52` PostgreSQL 18 live suites (`fail=0, skipped=0`), `npm run lint`, `npm run build` (all 9 workspaces), `npm run typecheck`, `npx prisma validate`, `npm run security:secrets` (`0` findings), `npm audit` (`0 vulnerabilities`).
-  - `Container image builds`: `completed | success` (Dockerfile.api, Dockerfile.web Client Portal & Platform Admin).
-  - `Accounting browser acceptance (Chromium)`: `completed | success`.
-  - `Distribution browser acceptance (Chromium)`: `completed | success`.
-  - `Client Portal prototype browser acceptance (Chromium)`: `completed | success`.
-- **M11 Frontend Component Acceptance (`53003432996`):** `completed | success`.
-- **Note on `Premium V3 frontend parity` (`53003433011`):** Expected failure strictly on its `git diff origin/feature/enterprise-saas-foundation...HEAD` restriction (designed solely to enforce UI-only diffs on PR #28 prior to backend merge); all V3 component/parity layout assertions passed.
+- **CI Workflow (`53014392414`):** `completed | success` (**6/6 jobs passed**):
+  - `verify` (`164151859605`): `167/167` unit tests (`fail=0, skipped=0`), `52/52` PostgreSQL 18 live suites (`fail=0, skipped=0`), `npm run lint`, `npm run build` (all 9 workspaces), `npm run typecheck`, `npx prisma validate`, `npm run security:secrets` (`0` findings), `npm audit` (`0 vulnerabilities`).
+  - `Container image builds` (`164151859518`): `completed | success` (Dockerfile.api, Dockerfile.web Client Portal & Platform Admin).
+  - `Accounting browser acceptance (Chromium)` (`164151859381`): `completed | success` (artifact `18348859077`).
+  - `Distribution browser acceptance (Chromium)` (`164151859418`): `completed | success` (artifact `18349767812`).
+  - `Client Portal prototype browser acceptance (Chromium)` (`164151859052`): `completed | success` (artifact `18350661215`).
+  - `Enterprise Object View & 6-Viewport Acceptance (Chromium)` (`164151859414`): `completed | success` (artifact `18350266780`, 15 PNG screenshots across 6 viewports + `eov-browser.log`).
+- **M11 Frontend Component Acceptance (`53014392565`):** `completed | success`.
+- **Premium V3 Frontend Parity (`53014392508`):** `completed | success` (`5/5` parity checks verified for the consolidated RC without weakening baseline domain/shell/route checks).
 
 ---
 
@@ -84,6 +86,14 @@ Hosted Neon/Render/Vercel credentials are **not present** in this environment; n
 ### D. Account Takeover Protection (`tests/enterprise-account-security-live.test.mjs`)
 - Verified weak/breached password rejection (`400`), strong password change + session revocation, progressive throttle lock (`HTTP 429` on 4th attempt after 3 failures at `maxFailedAttempts=3`), `LOGIN_LOCKED` & `REPEATED_AUTH_FAILURES` visibility in `/v1/platform/security/*` with zero credential leakage, and immediate session invalidation on operator suspend/recover.
 
+### E. Enterprise Object View, Single-Expand Sidebar, Tri-State MFA UI & 6-Viewport Chromium Acceptance (`tests/enterprise-object-view-browser.mjs`, `tests/enterprise-sidebar-accordion.test.mjs`, `tests/enterprise-object-view.test.mjs`)
+- **Integrated Codex Patch (`80b36075` + `a2f39bda`):** Shared `ObjectListView` / `RecordDetail` (`@sv/ui`), `ENTERPRISE_OBJECT_METADATA`, single-expand sidebar accordion in both Client Portal (`RdmsWorkspace`) and Platform Admin (`PlatformAdminApp`), compact enterprise layout density, and `SecurityCenterPanel.tsx` (`getPersonalMfaStatus` / `disablePersonalMfa` / `REQUIRED | OPTIONAL | DISABLED` self-service UI).
+- **Authenticated Chromium Evidence (Run `53014392414`, Artifact `18350266780`):**
+  - Verified Client Portal single-expand accordion (`aria-expanded` toggles exclusively across `Masters` / `Sales`), Universal Object Views (`Products`, `Customers`, `Suppliers`, `Sales Orders`, `Purchase Orders`, `Stock Ledger`), Product list-to-detail (`client-products-1440.png`), and `Setup -> Security Center & Audit` tri-state MFA panel (`client-security-mfa-1440.png`).
+  - Verified Platform Admin `aal2` single-expand accordion (`Workspace` / `Commercial`), `Tenants` `ObjectListView` + `RecordDetail` (`platform-tenant-detail-1440.png`).
+  - Verified zero horizontal overflow (`scrollWidth <= innerWidth + 2`), zero page errors, zero 5xx, zero 4xx, and zero console errors across all 6 required viewports (`1920x1080`, `1440x900`, `1366x768`, `1024x768`, `768x1024`, `390x844`) for both portals (`client-*.png`, `platform-*.png`).
+- **Remaining Follow-Up Notes (Non-Blocking for Consolidated RC Code/Tests):** See [ENTERPRISE-OBJECT-VIEW-COVERAGE.md](../ENTERPRISE-OBJECT-VIEW-COVERAGE.md) and [ENTERPRISE-OBJECT-BACKEND-DEPENDENCIES.md](../ENTERPRISE-OBJECT-BACKEND-DEPENDENCIES.md) for optional future typed per-object related/activity DTOs and `sales_quotation` route reconciliation; hosted staging deployment + populated-data PITR drill remain pending ChatGPT/owner execution.
+
 ---
 
 ## 5. Exact Staging Migration & Deployment Handoff (For Connected Neon / Render / Vercel Tools)
@@ -110,7 +120,7 @@ Hosted Neon/Render/Vercel credentials are **not present** in this environment; n
 ### Step 3 — Vercel Staging Frontends
 - **Client Portal (`https://staging.aivolvetech.in`)** (`apps/client-web`):
   - Build-time env: `VITE_AUTH_PROVIDER=better_auth`, `VITE_BETTER_AUTH_URL=https://staging-api.aivolvetech.in`, `VITE_API_URL=https://staging-api.aivolvetech.in/v1`.
-  - *Note for Codex UI follow-up:* `apps/client-web/src/setup/SecurityCenterPanel.tsx` was preserved unmodified from Codex's branch and currently labels `mfa_required_for_all` as `REQUIRED` / `OPTIONAL`; Codex can wire the tri-state `mfa_policy` (`DISABLED`) & `@sv/api-client`'s `getTenantMfaStatus` / `disablePersonalMfa` in a subsequent UI patch without any backend change.
+  - Includes Codex's integrated `SecurityCenterPanel.tsx` tri-state MFA (`REQUIRED | OPTIONAL | DISABLED`) & personal MFA disable UI wired to `/v1/tenants/:id/mfa/status` and `/v1/tenants/:id/mfa/disable`.
 - **Platform Admin (`https://staging-admin.aivolvetech.in`)** (`apps/platform-admin`):
   - Build-time env: `VITE_AUTH_PROVIDER=better_auth`, `VITE_BETTER_AUTH_URL=https://staging-api.aivolvetech.in`, `VITE_API_URL=https://staging-api.aivolvetech.in/v1`.
 
