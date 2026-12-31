@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { canDelegate } from '@sv/authorization';
@@ -9,6 +9,7 @@ import type {
   NumberSequenceDto,
   OrganizationDto,
   OrganizationSettingsDto,
+  PersonalMfaPreferenceDto,
   PersonalMfaStatusDto,
   SystemSettingsDto,
   TenantMfaPolicy,
@@ -17,6 +18,7 @@ import type {
 import { verifyPassword } from 'better-auth/crypto';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { AccountSecurityService } from '../auth/account-security.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { assertAndConsumeQuota } from '../common/quota.helper.js';
 import {
@@ -103,6 +105,12 @@ const disablePersonalMfaSchema = z
     currentPassword: z.string().min(1).max(256),
     totpCode: z.string().trim().min(6).max(16).optional(),
     confirm: z.literal(true)
+  })
+  .strict();
+
+const personalMfaPreferenceSchema = z
+  .object({
+    personalMfaEnabled: z.boolean()
   })
   .strict();
 
@@ -196,7 +204,8 @@ function optionalUuidQuery(query: Record<string, unknown>, key: string): string 
 export class OrganizationController {
   constructor(
     @Inject(AuthService) private readonly authService: AuthService,
-    @Inject(DatabaseService) private readonly databaseService: DatabaseService
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(AccountSecurityService) private readonly accountSecurityService?: AccountSecurityService
   ) {}
 
   @Get('organizations')
@@ -1221,6 +1230,19 @@ export class OrganizationController {
          VALUES ($1, $2, 'SYSTEM_SETTINGS_UPDATED', 'system_settings', $3, $4)`,
         [tenantId, identity.id, tenantId, JSON.stringify(data)]
       );
+      if ((data.mfaPolicy || data.mfaRequiredForAll !== undefined) && this.accountSecurityService && identity.email) {
+        await this.databaseService.withAuth(async (authClient) => {
+          await this.accountSecurityService!.emitSecurityAlert(authClient, {
+            tenantId,
+            userId: identity.id,
+            email: identity.email!,
+            alertType: 'MFA_POLICY_CHANGED',
+            severity: 'MEDIUM',
+            title: `Tenant MFA policy updated to ${res.mfa_policy ?? (res.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL')}`,
+            summary: `Tenant administrator updated tenant MFA policy cleanly.`
+          });
+        }).catch(() => undefined);
+      }
       return res;
     });
   }
@@ -1242,13 +1264,8 @@ export class OrganizationController {
         allowAal1ForMfaStatus: true,
         declaredChannel: extractDeclaredChannel(req)
       });
-      const enrolledRow = (
-        await client.query<{ enrolled: boolean }>(
-          `SELECT sv_auth.is_user_mfa_enrolled($1::uuid) AS enrolled`,
-          [identity.id]
-        )
-      ).rows[0];
-      const personalEnrolled = Boolean(enrolledRow?.enrolled);
+      const personalEnrolled = Boolean(ctx.personalMfaEnrolled);
+      const personalPreference = ctx.personalMfaPreference ?? true;
       const tenantPolicy = ctx.tenantMfaPolicy ?? 'OPTIONAL';
       return {
         tenant_id: tenantId,
@@ -1259,15 +1276,102 @@ export class OrganizationController {
         session_aal: identity.aal,
         effective_mfa_required: ctx.effectiveMfaRequired ?? false,
         can_enroll: tenantPolicy !== 'DISABLED',
-        can_disable_personal_mfa: tenantPolicy !== 'REQUIRED' && personalEnrolled,
+        can_disable_personal_mfa: tenantPolicy !== 'REQUIRED' && (personalEnrolled || personalPreference),
         existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'
       };
     });
   }
 
+  @Patch('mfa/preference')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Update per-tenant personal MFA preference (OPTIONAL/DISABLED tenants only; preserves shared authenticator factor)' })
+  async updatePersonalMfaPreference(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ): Promise<PersonalMfaPreferenceDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(personalMfaPreferenceSchema, body);
+
+    const updated = await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const verified = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        requiredPermission: 'core.context.read',
+        write: false,
+        admin: false,
+        allowAal1ForMfaStatus: true,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      const tenantPolicy = verified.tenantMfaPolicy ?? 'OPTIONAL';
+      if (tenantPolicy === 'REQUIRED' && !data.personalMfaEnabled) {
+        throw new ForbiddenException(
+          'Personal MFA cannot be disabled while tenant MFA policy is REQUIRED'
+        );
+      }
+      if (verified.effectiveMfaRequired && !data.personalMfaEnabled && identity.aal !== 'aal2') {
+        throw new ForbiddenException(
+          'MFA verification (aal2) is required before turning off personal MFA enforcement'
+        );
+      }
+      const prevPref = verified.personalMfaPreference ?? true;
+      const row = (
+        await client.query<{ mfa_enabled: boolean; updated_at: string }>(
+          `INSERT INTO sv_data.user_mfa_preference (tenant_id, user_id, mfa_enabled, updated_at, updated_by)
+           VALUES ($1, $2::uuid, $3, now(), $2::uuid)
+           ON CONFLICT (tenant_id, user_id)
+           DO UPDATE SET mfa_enabled = excluded.mfa_enabled, updated_at = now(), updated_by = $2::uuid
+           RETURNING mfa_enabled, updated_at::text`,
+          [tenantId, identity.id, data.personalMfaEnabled]
+        )
+      ).rows[0]!;
+
+      await client.query(
+        `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, before_state, after_state)
+         VALUES ($1, $2, 'PERSONAL_MFA_PREFERENCE_UPDATED', 'user_mfa_preference', $2, 'SUCCESS', $3, $4)`,
+        [
+          tenantId,
+          identity.id,
+          JSON.stringify({ personal_mfa_preference: prevPref }),
+          JSON.stringify({ personal_mfa_preference: row.mfa_enabled })
+        ]
+      );
+
+      const personalEnrolled = Boolean(verified.personalMfaEnrolled);
+      return {
+        tenant_id: tenantId,
+        user_id: identity.id,
+        tenant_policy: tenantPolicy,
+        personal_mfa_preference: row.mfa_enabled,
+        personal_mfa_enrolled: personalEnrolled,
+        effective_mfa_required:
+          tenantPolicy === 'REQUIRED' ||
+          (tenantPolicy === 'OPTIONAL' && personalEnrolled && row.mfa_enabled),
+        shared_factor_preserved: true as const,
+        updated_at: row.updated_at
+      };
+    });
+
+    if (this.accountSecurityService && identity.email) {
+      await this.databaseService.withAuth(async (authClient) => {
+        await this.accountSecurityService!.emitSecurityAlert(authClient, {
+          tenantId,
+          userId: identity.id,
+          email: identity.email!,
+          alertType: 'MFA_PREFERENCE_CHANGED',
+          severity: 'MEDIUM',
+          title: `Personal MFA preference ${data.personalMfaEnabled ? 'enabled' : 'disabled'} for workspace`,
+          summary: `Your per-workspace MFA preference is now ${data.personalMfaEnabled ? 'enabled' : 'disabled'}. Shared authenticator secrets remain preserved.`
+        });
+      }).catch(() => undefined);
+    }
+
+    return updated;
+  }
+
   @Post('mfa/disable')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Securely disable personal TOTP MFA after password reauthentication (blocked when policy is REQUIRED)' })
+  @ApiOperation({ summary: 'Securely disable personal TOTP MFA after password reauthentication (blocked if policy is REQUIRED or shared factor is needed elsewhere)' })
   async disablePersonalMfa(
     @Req() req: Request,
     @Param('id') rawId: string,
@@ -1294,6 +1398,17 @@ export class OrganizationController {
       if (verified.effectiveMfaRequired && identity.aal !== 'aal2') {
         throw new ForbiddenException(
           'MFA verification (aal2) is required before disabling personal MFA'
+        );
+      }
+      const requiredElsewhere = (
+        await client.query<{ req: boolean }>(
+          `SELECT sv_control.user_requires_shared_mfa_elsewhere($1::uuid, $2::uuid) AS req`,
+          [identity.id, tenantId]
+        )
+      ).rows[0]?.req;
+      if (requiredElsewhere) {
+        throw new ForbiddenException(
+          'Shared authenticator factor is required by another tenant membership or operator role; use PATCH /mfa/preference to opt out for this tenant without deleting your authenticator.'
         );
       }
       return verified;
@@ -1353,6 +1468,18 @@ export class OrganizationController {
                 ($1::uuid, $2, 'SESSION_REVOKED', $3, $4)`,
         [identity.id, account.email ?? identity.email ?? '', ipAddress, userAgent]
       );
+      if (this.accountSecurityService) {
+        await this.accountSecurityService.emitSecurityAlert(authClient, {
+          tenantId,
+          userId: identity.id,
+          email: account.email ?? identity.email ?? '',
+          alertType: 'MFA_DISABLED',
+          severity: 'HIGH',
+          title: 'Personal two-factor authentication was disabled',
+          summary: `All active sessions (${revoked.rowCount ?? 0}) were revoked cleanly.`,
+          metadata: { sessions_revoked: revoked.rowCount ?? 0 }
+        });
+      }
       return revoked.rowCount ?? 0;
     });
 

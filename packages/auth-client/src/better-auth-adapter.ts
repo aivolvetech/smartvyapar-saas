@@ -2,9 +2,11 @@ import { createAuthClient as createBetterAuthClient } from 'better-auth/client';
 import { twoFactorClient } from 'better-auth/client/plugins';
 import type { AuthClient, AuthSession, MfaEnrollment, MfaFactor } from './index.js';
 
-export function createBetterAuthAdapter(baseUrl: string): AuthClient {
+export function createBetterAuthAdapter(baseUrl: string, authBasePath = '/api/auth'): AuthClient {
+  const normalizedPath = `/${authBasePath.replace(/^\/+|\/+$/g, '')}`;
   const client = createBetterAuthClient({
     baseURL: baseUrl.replace(/\/+$/, ''),
+    basePath: normalizedPath,
     fetchOptions: { credentials: 'include' },
     plugins: [twoFactorClient()]
   });
@@ -53,7 +55,13 @@ export function createBetterAuthAdapter(baseUrl: string): AuthClient {
     async signInWithPassword(email: string, password: string): Promise<{ twoFactorRequired: boolean }> {
       const result = await client.signIn.email({ email, password });
       if (result.error) {
-        if (result.error.status === 429) throw new Error('Too many sign-in attempts. Wait one minute before trying again.');
+        if (result.error.status === 429) throw new Error('Too many sign-in attempts. Wait before trying again.');
+        if (result.error.status === 403) {
+          throw new Error(
+            (typeof result.error.message === 'string' && result.error.message.trim()) ||
+              'Access denied for this portal.'
+          );
+        }
         throw new Error('Sign in failed. Check credentials or email verification.');
       }
       const data = result.data as { twoFactorRedirect?: boolean } | null;

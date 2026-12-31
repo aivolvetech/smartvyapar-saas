@@ -26,16 +26,19 @@
 
 ### Client System Settings & Personal MFA Self-Service
 - `GET /v1/tenants/:id/system-settings` & `PATCH /v1/tenants/:id/system-settings`
-  - Now includes `mfa_policy: TenantMfaPolicy` alongside `mfa_required_for_all: boolean` (derived as `mfa_policy === 'REQUIRED'`).
+  - Includes `mfa_policy: TenantMfaPolicy` alongside `mfa_required_for_all: boolean` (derived as `mfa_policy === 'REQUIRED'`).
 - `GET /v1/tenants/:id/mfa/status`
   - Permission: `core.context.read` (readable at `aal1` so users can inspect policy and enroll)
   - Client method: `client.getPersonalMfaStatus(tenantId)`
-  - Response: `PersonalMfaStatusDto` (`tenant_policy`, `personal_mfa_enrolled`, `session_aal`, `effective_mfa_required`, `can_enroll`, `can_disable_personal_mfa`, `existing_factors_behavior`).
+- `PATCH /v1/tenants/:id/mfa/preference`
+  - Permission: `core.context.read`
+  - Client method: `client.updatePersonalMfaPreference(tenantId, personalMfaEnabled)`
+  - Updates `sv_data.user_mfa_preference` per tenant without deleting shared `ba_two_factor` secrets required by other `REQUIRED` memberships or Platform Admin. Rejected (`403`) if `tenant_policy === 'REQUIRED'`.
 - `POST /v1/tenants/:id/mfa/disable` (Rate-limited: 5 req / 60s)
   - Permission: `core.context.read`
   - Client method: `client.disablePersonalMfa(tenantId, { currentPassword, totpCode?, confirm: true })`
-  - Behavior: Rejects `REQUIRED` policy (`403`), requires `aal2` if `effective_mfa_required`, verifies `currentPassword` against `sv_auth.ba_account`, deletes `sv_auth.ba_two_factor`, sets `ba_user."twoFactorEnabled" = false`, revokes all `sv_auth.ba_session` rows for the user, logs `MFA_DISABLED` + `SESSION_REVOKED` in `sv_auth.auth_event` and `PERSONAL_MFA_DISABLED` in `sv_control.audit`.
-  - Response: `DisablePersonalMfaResultDto` (`sessions_revoked`, `requires_reauthentication: true`). Client UI should redirect to login after disable.
+  - Behavior: Rejects `REQUIRED` policy (`403`), rejects deleting shared factor if another active `REQUIRED` tenant or `sv_control.operator` depends on it (`403`), requires `aal2` if `effective_mfa_required`, verifies `currentPassword` against `sv_auth.ba_account`, deletes `sv_auth.ba_two_factor`, sets `ba_user."twoFactorEnabled" = false`, revokes all `sv_auth.ba_session` rows, logs `MFA_DISABLED` + `SESSION_REVOKED` + security alert.
+  - Also see `docs/qa/ENTERPRISE-ACCOUNT-SECURITY-CODEX-HANDOFF.md` for Account Takeover Protection, personal session management, login history, alerts, and Platform Security Control Center APIs.
 
 ## 3. Error Contracts
 - `400 Bad Request`: Missing/short `reason`, missing `confirm: true`, or personal MFA not currently enabled.

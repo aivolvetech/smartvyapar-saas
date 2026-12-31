@@ -534,6 +534,7 @@ export class ActionWorkflowEngineService {
         const check = await this.registry.validateAndPreview(runtime, config, def.actionId, stepInput.rawInput);
         preview = check.preview;
       } else {
+        const effectiveRequiresMfa = this.registry.isActionMfaRequired(ctx, def);
         preview = {
           actionId: def.actionId,
           actionVersion: def.version,
@@ -542,10 +543,10 @@ export class ActionWorkflowEngineService {
           title: stepInput.title ?? def.title,
           summary: `${def.title} (receives output from step(s) ${[...new Set(Object.values(stepInput.inputBindings).map((b) => b.fromStepNumber))].join(', ')})`,
           resolvedRecords: [],
-          requiredApprovals: def.requiresMfa ? ['MFA (AAL2)'] : [],
+          requiredApprovals: effectiveRequiresMfa ? ['MFA (AAL2)'] : [],
           warnings: [],
           dependencies: (stepInput.dependsOnStepNumbers ?? []).map((n) => `step_${n}`),
-          requiresMfa: def.requiresMfa,
+          requiresMfa: effectiveRequiresMfa,
           expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MINUTES * 60_000).toISOString(),
           payload: stepInput.rawInput
         };

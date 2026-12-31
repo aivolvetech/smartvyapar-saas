@@ -81,6 +81,7 @@ import type {
   WorkflowTriggerType,
   WorkflowVersionDto,
   BranchDto,
+  ChangePasswordDto,
   CompanyProfileDto,
   CustomFieldDto,
   CustomFieldType,
@@ -112,9 +113,13 @@ import type {
   PageQuickActionKey,
   PermissionSetDetailDto,
   PermissionSetDto,
+  PersonalMfaPreferenceDto,
+  PersonalSecuritySessionDto,
+  PlatformAuthSessionDto,
   PlatformDashboardDto,
   PlatformOperatorDto,
   PlatformRole,
+  PlatformSecurityPolicyConfigDto,
   PlatformTenantDetailDto,
   PlatformTenantSummary,
   ProfileDetailDto,
@@ -123,6 +128,7 @@ import type {
   RoleDto,
   RoleTreeNodeDto,
   SalesAccessProbeResponse,
+  SecurityAlertDto,
   SubscriptionPlanDto,
   SystemSettingsDto,
   TabIconKey,
@@ -141,6 +147,7 @@ import type {
   UniversalSearchGroupResultDto,
   UpdateFeatureRequest,
   UpdateLicenseRequest,
+  UpdatePlatformSecurityPolicyConfigDto,
   UpgradeRequestDto,
   ValidationRuleDto,
   ValidationRuleNode,
@@ -349,6 +356,39 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         payload
       ),
+    getPlatformSecurityConfig: (tenantId?: string) =>
+      request<PlatformSecurityPolicyConfigDto>(
+        tenantId
+          ? `/platform/security/config?tenantId=${encodeURIComponent(tenantId)}`
+          : '/platform/security/config'
+      ),
+    updatePlatformSecurityConfig: (
+      payload: UpdatePlatformSecurityPolicyConfigDto & { tenantId?: string }
+    ) => request<PlatformSecurityPolicyConfigDto>('/platform/security/config', 'PATCH', payload),
+    listPlatformLoginActivity: (limit = 50, email?: string) =>
+      request<TenantAuthEventDto[]>(
+        `/platform/security/login-activity?limit=${limit}${email ? `&email=${encodeURIComponent(email)}` : ''}`
+      ),
+    listPlatformSuspiciousEvents: (limit = 50) =>
+      request<SecurityAlertDto[]>(`/platform/security/suspicious-events?limit=${limit}`),
+    revokePlatformUserSessions: (userId: string, reason: string) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/revoke-sessions`,
+        'POST',
+        { confirm: true, reason }
+      ),
+    suspendPlatformUserAccount: (userId: string, reason: string) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/suspend`,
+        'POST',
+        { confirm: true, reason }
+      ),
+    recoverPlatformUserAccount: (userId: string, reason: string) =>
+      request<{ ok: true }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/recover`,
+        'POST',
+        { confirm: true, reason }
+      ),
     listTenantUsers: (tenantId: string) =>
       request<TenantUserDto[]>(`/tenants/${encodeURIComponent(tenantId)}/users`),
     updateUserStatus: (tenantId: string, userId: string, active: boolean) =>
@@ -504,6 +544,7 @@ export function createApiClient(config: ApiClientConfig) {
         'PUT',
         { userId }
       ),
+    getPlatformAuthSession: () => request<PlatformAuthSessionDto>('/platform/auth/session'),
     getPlatformDashboard: () => request<PlatformDashboardDto>('/platform/dashboard'),
     getPlatformTenantDetail: (tenantId: string) =>
       request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
@@ -944,9 +985,36 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     getPersonalMfaStatus: (tenantId: string) =>
       request<PersonalMfaStatusDto>(`/tenants/${encodeURIComponent(tenantId)}/mfa/status`),
+    updatePersonalMfaPreference: (tenantId: string, personalMfaEnabled: boolean) =>
+      request<PersonalMfaPreferenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/mfa/preference`,
+        'PATCH',
+        { personalMfaEnabled }
+      ),
     disablePersonalMfa: (tenantId: string, payload: DisablePersonalMfaDto) =>
       request<DisablePersonalMfaResultDto>(
         `/tenants/${encodeURIComponent(tenantId)}/mfa/disable`,
+        'POST',
+        payload
+      ),
+    listMySecuritySessions: () =>
+      request<PersonalSecuritySessionDto[]>('/account/security/sessions'),
+    revokeMySecuritySession: (sessionId: string) =>
+      request<{ ok: true; revokedCount: number }>(
+        `/account/security/sessions/${encodeURIComponent(sessionId)}`,
+        'DELETE'
+      ),
+    revokeOtherSecuritySessions: () =>
+      request<{ ok: true; revokedCount: number }>('/account/security/sessions/revoke-others', 'POST', {}),
+    listMyLoginHistory: (limit = 50) =>
+      request<TenantAuthEventDto[]>(`/account/security/login-history?limit=${limit}`),
+    listMySecurityAlerts: (limit = 50) =>
+      request<SecurityAlertDto[]>(`/account/security/alerts?limit=${limit}`),
+    acknowledgeMySecurityAlert: (alertId: string) =>
+      request<{ ok: true }>(`/account/security/alerts/${encodeURIComponent(alertId)}/ack`, 'POST', {}),
+    changeMyPassword: (payload: ChangePasswordDto) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        '/account/security/change-password',
         'POST',
         payload
       ),

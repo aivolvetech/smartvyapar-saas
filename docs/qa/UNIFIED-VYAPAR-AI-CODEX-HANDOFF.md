@@ -37,8 +37,9 @@ Codex should build a single unified **Vyapar AI Assistant** panel supporting:
 - `GET/PATCH /v1/platform/tenants/:id/ai-config` -> `client.getPlatformTenantAiConfig` / `updatePlatformTenantAiConfig`
 
 ## 3. MFA & Error Handling Contract
-- **All `HIGH` and `CRITICAL` actions set `requiresMfa: true`.** If the user's session is `aal1`, `confirmAiAction` / `confirmAiWorkflow` returns `403 Forbidden` with `"Action ... requires MFA verification (aal2)."`. Prompt the user to complete TOTP MFA verification before confirming.
-- **`403 Forbidden`:** Missing permission, disabled module, `action_agent_enabled = false`, or `payloadHash` mismatch.
+- **Risk Classification vs. Effective Tenant MFA Policy:** All `HIGH` and `CRITICAL` actions preserve their `riskLevel` metadata at all times, while `preview.requiresMfa` and runtime execution enforcement in `BusinessActionRegistryService` + `ActionWorkflowEngineService` dynamically follow the effective tenant MFA policy (`REQUIRED` → `aal2` required; `OPTIONAL` → follows personal MFA enrollment & `sv_data.user_mfa_preference`; `DISABLED` → client MFA not required while RBAC, scope, licensing, confirmation tokens, payload hashing, and audit remain enforced).
+- **Platform Admin MFA:** Remains independently mandatory (`aal2`) across all platform AI config endpoints (`/v1/platform/tenants/:id/ai-config`) via `verifyPlatformRequest` + `verifyPlatformOperator`.
+- **`403 Forbidden`:** Missing permission, disabled module, `action_agent_enabled = false`, `payloadHash` mismatch, or `aal2` required under `REQUIRED` / active `OPTIONAL` MFA policy (`"Action ... requires MFA verification (aal2)."`).
 - **`409 Conflict`:** Single-use confirmation token already consumed (including concurrent double-click), expired (>15m), or document version conflict.
 - **`CLARIFICATION`:** Show `clarification.prompt` and `clarification.options` as clickable chips.
 

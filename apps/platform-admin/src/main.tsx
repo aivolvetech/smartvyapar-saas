@@ -1,4 +1,4 @@
-import { TenantAiSettings } from './TenantAiSettings.js';
+﻿import { TenantAiSettings } from './TenantAiSettings.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
@@ -11,6 +11,7 @@ import {
   type LicenseHistoryDto,
   type LicenseStatus,
   type LicenseTypeDto,
+  type PlatformAuthSessionDto,
   type PlatformDashboardDto,
   type PlatformOperatorDto,
   type PlatformRole,
@@ -39,6 +40,7 @@ const authClient = createAuthClient({
     (import.meta.env.VITE_AUTH_PROVIDER as 'better_auth' | 'supabase' | 'oidc' | undefined) ??
     'better_auth',
   betterAuthUrl: import.meta.env.VITE_BETTER_AUTH_URL as string | undefined,
+  authBasePath: '/api/platform-auth',
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
   supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 });
@@ -187,6 +189,8 @@ function PlatformAdminApp() {
   const [newOpRole, setNewOpRole] = useState<PlatformRole>('PLATFORM_ADMIN');
 
   // Auth & MFA states
+  const [platformSession, setPlatformSession] = useState<PlatformAuthSessionDto | null>(null);
+  const [verifyingSession, setVerifyingSession] = useState(false);
   const [unauthorized, setUnauthorized] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
@@ -223,9 +227,22 @@ function PlatformAdminApp() {
 
   const loadControlPlane = useCallback(async () => {
     setBusy(true);
+    setVerifyingSession(true);
     setError('');
     setUnauthorized(false);
     try {
+      const verifiedSession = await api.getPlatformAuthSession();
+      if (!verifiedSession.operatorAuthorized) {
+        throw new Error('Platform operator authorization required.');
+      }
+      setPlatformSession(verifiedSession);
+
+      if (!verifiedSession.mfaVerified) {
+        setDashboard(null);
+        setUnauthorized(true);
+        return;
+      }
+
       const [dash, tList, pList, fList, oList, aList, ltList, subList, uqList] = await Promise.all([
         api.getPlatformDashboard(),
         api.listPlatformTenants(),
@@ -251,11 +268,25 @@ function PlatformAdminApp() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Request failed';
-      if (msg.toLowerCase().includes('access denied') || msg.toLowerCase().includes('mfa')) {
+      const lower = msg.toLowerCase();
+      if (
+        lower.includes('operator') ||
+        lower.includes('access denied') ||
+        lower.includes('portal session') ||
+        lower.includes('authentication required')
+      ) {
+        setPlatformSession(null);
+        setDashboard(null);
+        setTenants([]);
+        setSelectedTenant(null);
+        setUnauthorized(true);
+        await authClient.signOut().catch(() => {});
+      } else if (lower.includes('mfa') || lower.includes('aal2')) {
         setUnauthorized(true);
       }
       setError(msg);
     } finally {
+      setVerifyingSession(false);
       setBusy(false);
     }
   }, [api, auditSearch, allocTypeId]);
@@ -264,6 +295,8 @@ function PlatformAdminApp() {
     return authClient.onAuthStateChange((nextSession) => {
       setSession(nextSession);
       if (!nextSession) {
+        setPlatformSession(null);
+        setVerifyingSession(false);
         setDashboard(null);
         setTenants([]);
         setSelectedTenant(null);
@@ -444,7 +477,7 @@ function PlatformAdminApp() {
       <BrandHeader
         branding={branding}
         subtitle="PLATFORM CONTROL CENTER"
-        authenticated={Boolean(session)}
+        authenticated={Boolean(session && platformSession?.operatorAuthorized)}
         apiStatus={apiStatus}
         onSignOut={() => void authClient.signOut()}
       />
@@ -519,6 +552,100 @@ function PlatformAdminApp() {
             </div>
           )}
         </div>
+      ) : !platformSession?.operatorAuthorized ? (
+        <main className="workspace-picker">
+          <div className="panel">
+            <h2>{verifyingSession ? 'Verifying Platform Operator Authorization…' : 'Platform Operator Authorization Required'}</h2>
+            <p>
+              {verifyingSession
+                ? 'Validating your active platform operator role and portal scope server-side.'
+                : 'This portal is restricted to active AIVOLVE Tech platform operators. Client workspace accounts must sign in through the Client Portal.'}
+            </p>
+            <div className="actions">
+              <button type="button" onClick={() => void authClient.signOut()}>
+                Return to Sign In
+              </button>
+            </div>
+          </div>
+        </main>
+      ) : !platformSession.mfaVerified ? (
+        <main className="workspace-picker">
+          <div className="panel">
+            <p className="eyebrow">
+              AUTHORIZED OPERATOR · {platformSession.role} · MFA STEP-UP REQUIRED
+            </p>
+            <h2>Complete MFA (aal2) Before Accessing Control Center</h2>
+            <p>
+              Signed in as <strong>{platformSession.email ?? session.user.email}</strong>. Platform
+              governance metrics, tenants, and administrative controls stay locked until 6-digit
+              TOTP verification (<code>aal2</code>) succeeds.
+            </p>
+            <div className="actions" style={{ marginBottom: 14 }}>
+              <button type="button" className="primary" disabled={busy} onClick={() => void run(setupMfa)}>
+                Security & MFA
+              </button>
+              <button type="button" disabled={busy} onClick={() => void authClient.signOut()}>
+                Sign out
+              </button>
+            </div>
+
+            {showMfaPasswordPrompt && (
+              <div className="panel" style={{ marginTop: 12 }}>
+                <h3>Enroll TOTP Authenticator (Mandatory for Platform Control)</h3>
+                <p>Confirm your current operator password to generate a TOTP Authenticator secret.</p>
+                <label>
+                  Current Password
+                  <input
+                    type="password"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                </label>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !mfaPassword}
+                    onClick={() => void run(submitMfaEnrollment)}
+                  >
+                    Generate Authenticator Secret
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMfaPasswordPrompt(false);
+                      setMfaPassword('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {factor && (
+              <MfaPanel
+                title={totpSecret ? 'Complete Authenticator Enrollment' : 'Step-Up Verification (aal2)'}
+                qrCode={qr}
+                totpUri={totpUri}
+                secret={totpSecret}
+                backupCodes={backupCodes}
+                code={code}
+                busy={busy}
+                onCodeChange={setCode}
+                onVerify={() => run(verifyMfa)}
+                onCancel={() => {
+                  setFactor('');
+                  setQr('');
+                  setTotpUri('');
+                  setTotpSecret('');
+                  setCode('');
+                }}
+              />
+            )}
+          </div>
+        </main>
       ) : (
         <main className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
           <button
@@ -599,7 +726,14 @@ function PlatformAdminApp() {
               </div>
               <div className="operator-chip">
                 <span className="operator-avatar">{(session.user.email ?? 'O').slice(0, 1).toUpperCase()}</span>
-                <span><strong>{session.user.email ?? 'Operator'}</strong><small>Verified operator</small></span>
+                <span>
+                  <strong>{session.user.email ?? 'Operator'}</strong>
+                  <small>
+                    {platformSession.operatorAuthorized && platformSession.mfaVerified
+                      ? `Verified operator · ${platformSession.role}`
+                      : 'Verification required'}
+                  </small>
+                </span>
               </div>
             </div>
 

@@ -64,31 +64,83 @@ test(
         [f.tenant]
       );
 
-      // Platform operators: one aal1, one aal2
-      const platAal1 = await createAal1User(
-        authBundle,
-        admin,
-        baseUrl,
-        origin,
-        `plat-aal1-${randomUUID().slice(0, 6)}@test.invalid`,
-        'PlatPass!12345'
-      );
-      const platAal2 = await createBaUserWithSession(
-        authBundle,
-        admin,
-        baseUrl,
-        origin,
-        `plat-aal2-${randomUUID().slice(0, 6)}@test.invalid`,
-        'PlatPass!12345'
-      );
-      for (const opId of [platAal1.id, platAal2.id]) {
+      // Platform operators: insert operator record BEFORE signing in at platform origin (P0 portal isolation!)
+      const platOrigin = 'http://127.0.0.1:5174';
+      const createPlatUser = async (email, password, enableMfa) => {
+        const ctx = await authBundle.auth.$context;
+        const created = await ctx.internalAdapter.createUser({
+          email,
+          name: email.split('@')[0],
+          emailVerified: true
+        });
+        await ctx.internalAdapter.linkAccount({
+          userId: created.id,
+          providerId: 'credential',
+          accountId: created.id,
+          password: await ctx.password.hash(password)
+        });
         await admin.query(
-          `INSERT INTO sv_control.platform_operator (user_id, role, active)
-           VALUES ($1, 'PLATFORM_ADMIN', true)
-           ON CONFLICT (user_id) DO UPDATE SET role = 'PLATFORM_ADMIN', active = true`,
-          [opId]
+          `INSERT INTO sv_auth.user (id, email, display_name, status, mfa_enabled)
+           VALUES ($1, $2, $3, 'ACTIVE', $4)
+           ON CONFLICT (id) DO UPDATE SET display_name = excluded.display_name, status = 'ACTIVE', mfa_enabled = $4`,
+          [created.id, email, email.split('@')[0], enableMfa]
         );
-      }
+        await admin.query(
+          `INSERT INTO sv_control.operator (user_id, email, role, active)
+           VALUES ($1, $2, 'PLATFORM_ADMIN', true)
+           ON CONFLICT (user_id) DO UPDATE SET role = 'PLATFORM_ADMIN', active = true`,
+          [created.id, email]
+        );
+        const sRes = await fetch(`${baseUrl}/api/platform-auth/sign-in/email`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: platOrigin, 'x-sv-portal': 'PLATFORM' },
+          body: JSON.stringify({ email, password })
+        });
+        assert.equal(sRes.status, 200);
+        let cookie = sRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+        if (enableMfa) {
+          const enRes = await fetch(`${baseUrl}/api/platform-auth/two-factor/enable`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie, origin: platOrigin },
+            body: JSON.stringify({ password })
+          });
+          assert.equal(enRes.status, 200);
+          const enData = await enRes.json();
+          const sec = new URL(enData.totpURI).searchParams.get('secret');
+          const { createHmac } = await import('node:crypto');
+          const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+          let bits = '';
+          for (const ch of sec.toUpperCase()) {
+            const idx = alpha.indexOf(ch);
+            if (idx >= 0) bits += idx.toString(2).padStart(5, '0');
+          }
+          const bytes = [];
+          for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+          const b = Buffer.alloc(8);
+          b.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000 / 30)));
+          const h = createHmac('sha1', Buffer.from(bytes)).update(b).digest();
+          const off = h[h.length - 1] & 0xf;
+          const totp = String((h.readUInt32BE(off) & 0x7fffffff) % 1000000).padStart(6, '0');
+          const vRes = await fetch(`${baseUrl}/api/platform-auth/two-factor/verify-totp`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie, origin: platOrigin },
+            body: JSON.stringify({ code: totp })
+          });
+          assert.equal(vRes.status, 200);
+          cookie = vRes.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+        }
+        return { id: created.id, email, cookie };
+      };
+      const platAal1 = await createPlatUser(
+        `plat-aal1-${randomUUID().slice(0, 6)}@test.invalid`,
+        'PlatPass!12345',
+        false
+      );
+      const platAal2 = await createPlatUser(
+        `plat-aal2-${randomUUID().slice(0, 6)}@test.invalid`,
+        'PlatPass!12345',
+        true
+      );
 
       // 1. Platform operator without aal2 is rejected (403)
       const platDenyRes = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {

@@ -170,6 +170,7 @@ export function canPlatformAdmin(
   return (
     Boolean(identity?.id) &&
     identity?.aal === 'aal2' &&
+    identity?.portalScope !== 'CLIENT' &&
     operator?.active === true &&
     operator.userId === identity?.id
   );

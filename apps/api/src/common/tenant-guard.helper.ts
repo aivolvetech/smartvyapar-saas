@@ -32,6 +32,8 @@ export interface VerifiedTenantContext {
   executionPrincipal?: 'HUMAN_SESSION' | 'WORKER_DELEGATED';
   tenantMfaPolicy?: TenantMfaPolicy;
   effectiveMfaRequired?: boolean;
+  personalMfaEnrolled?: boolean;
+  personalMfaPreference?: boolean;
 }
 
 export interface ScopeEnforcementOptions {
@@ -252,6 +254,8 @@ export async function verifyTenantContext(
   // authorized non-interactive worker execution is bound explicitly without fabricating synthetic aal2 MFA)
   let tenantMfaPolicy: TenantMfaPolicy = 'OPTIONAL';
   let effectiveMfaRequired = false;
+  let personalMfaEnrolled = false;
+  let personalMfaPreference = true;
   if (!isWorkerDelegated) {
     const sysSec = (
       await client.query<{
@@ -263,6 +267,7 @@ export async function verifyTenantContext(
         platform_mfa_required_for_all: boolean | null;
         platform_mfa_policy_updated_at: string | null;
         personal_mfa_enrolled: boolean;
+        personal_mfa_preference: boolean | null;
       }>(
         `SELECT ss.session_timeout_minutes,
                 ss.mfa_required_for_all,
@@ -271,10 +276,12 @@ export async function verifyTenantContext(
                 ts.mfa_policy AS platform_mfa_policy,
                 ts.mfa_required_for_all AS platform_mfa_required_for_all,
                 ts.mfa_policy_updated_at AS platform_mfa_policy_updated_at,
-                sv_auth.is_user_mfa_enrolled($2::uuid) AS personal_mfa_enrolled
+                sv_auth.is_user_mfa_enrolled($2::uuid) AS personal_mfa_enrolled,
+                ump.mfa_enabled AS personal_mfa_preference
          FROM sv_control.tenant t
          LEFT JOIN sv_data.system_settings ss ON ss.tenant_id = t.id
          LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = t.id
+         LEFT JOIN sv_data.user_mfa_preference ump ON ump.tenant_id = t.id AND ump.user_id = $2::uuid
          WHERE t.id = $1`,
         [tenantId, identity.id]
       )
@@ -298,9 +305,11 @@ export async function verifyTenantContext(
         platformMfaRequiredForAll: sysSec.platform_mfa_required_for_all,
         platformUpdatedAt: sysSec.platform_mfa_policy_updated_at
       });
+      personalMfaEnrolled = Boolean(sysSec.personal_mfa_enrolled);
+      personalMfaPreference = sysSec.personal_mfa_preference ?? true;
       effectiveMfaRequired =
         tenantMfaPolicy === 'REQUIRED' ||
-        (tenantMfaPolicy === 'OPTIONAL' && Boolean(sysSec.personal_mfa_enrolled));
+        (tenantMfaPolicy === 'OPTIONAL' && personalMfaEnrolled && personalMfaPreference);
       const allowMfaStatusOnly =
         policy.category === 'CORE_TENANT' && policy.allowAal1ForMfaStatus === true;
       if (!allowMfaStatusOnly && effectiveMfaRequired && identity.aal !== 'aal2') {
@@ -471,7 +480,9 @@ export async function verifyTenantContext(
       allowedBranches: [],
       allowedWarehouses: [],
       tenantMfaPolicy,
-      effectiveMfaRequired
+      effectiveMfaRequired,
+      personalMfaEnrolled,
+      personalMfaPreference
     };
   }
 
@@ -697,7 +708,9 @@ export async function verifyTenantContext(
     allowedWarehouses,
     executionPrincipal: isWorkerDelegated ? 'WORKER_DELEGATED' : 'HUMAN_SESSION',
     tenantMfaPolicy,
-    effectiveMfaRequired
+    effectiveMfaRequired,
+    personalMfaEnrolled,
+    personalMfaPreference
   };
 }
 
