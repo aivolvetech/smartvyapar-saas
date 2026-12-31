@@ -44,6 +44,25 @@ async function provisionBaUser(authBundle, admin, email, password, enableMfa = f
   return { id: created.id, email, password };
 }
 
+function mergeCookies(existing, headers) {
+  const jar = new Map();
+  if (existing) {
+    for (const part of existing.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx > 0) jar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
+    }
+  }
+  const setCookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : (headers.get('set-cookie') ? [headers.get('set-cookie')] : []);
+  for (const sc of setCookies) {
+    const first = sc.split(';')[0] ?? '';
+    const idx = first.indexOf('=');
+    if (idx > 0) jar.set(first.slice(0, idx).trim(), first.slice(idx + 1).trim());
+  }
+  return Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
 async function signInClient(email, password, ua = 'Mozilla/5.0 AuthReliabilityQA/1.0') {
   const res = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
     method: 'POST',
@@ -51,7 +70,7 @@ async function signInClient(email, password, ua = 'Mozilla/5.0 AuthReliabilityQA
     body: JSON.stringify({ email, password })
   });
   const body = await res.json().catch(() => ({}));
-  return { status: res.status, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '', body };
+  return { status: res.status, cookie: mergeCookies('', res.headers), body };
 }
 
 test(
@@ -198,7 +217,7 @@ test(
           body: JSON.stringify({ code: totpCode(secret) })
         });
         assert.equal(ver.status, 200);
-        const aal2Cookie = ver.headers.get('set-cookie')?.split(';')[0] ?? s.cookie;
+        const aal2Cookie = mergeCookies(s.cookie, ver.headers);
         const postMfa = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: aal2Cookie, origin } });
         assert.equal(postMfa.status, 200);
         reqUsers.push({ ...u, secret });
@@ -216,7 +235,7 @@ test(
           body: JSON.stringify({ code: totpCode(u.secret) })
         });
         assert.equal(ver.status, 200);
-        const aal2Cookie = ver.headers.get('set-cookie')?.split(';')[0] ?? s.cookie;
+        const aal2Cookie = mergeCookies(s.cookie, ver.headers);
         const me = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: aal2Cookie, origin } });
         assert.equal(me.status, 200);
         passedScenarios++;
@@ -237,7 +256,7 @@ test(
           body: JSON.stringify({ email: op.email, password })
         });
         assert.equal(pSign.status, 200);
-        const pCookie = pSign.headers.get('set-cookie')?.split(';')[0] ?? '';
+        const pCookie = mergeCookies('', pSign.headers);
         const pEn = await fetch(`${baseUrl}/api/platform-auth/two-factor/enable`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie: pCookie, origin: platOrigin },
@@ -252,7 +271,7 @@ test(
           body: JSON.stringify({ code: totpCode(pSecret) })
         });
         assert.equal(pVer.status, 200);
-        const pAal2 = pVer.headers.get('set-cookie')?.split(';')[0] ?? pCookie;
+        const pAal2 = mergeCookies(pCookie, pVer.headers);
         const dash = await fetch(`${baseUrl}/v1/platform/dashboard`, { headers: { cookie: pAal2, origin: platOrigin } });
         assert.equal(dash.status, 200);
         passedScenarios++;

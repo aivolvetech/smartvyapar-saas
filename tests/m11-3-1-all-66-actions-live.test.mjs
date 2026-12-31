@@ -525,6 +525,7 @@ test(
       // Verify multi-step workflow creation & execution under active policy
       const wfPrev = await postAi('/workflows/preview', {
         title: 'Create Brand and Category Workflow',
+        goalSummary: 'Create brand and category in multi-step workflow',
         organizationId: f.organization,
         branchId: f.branch,
         warehouseId: f.warehouse,
