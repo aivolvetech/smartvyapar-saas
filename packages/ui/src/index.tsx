@@ -1,6 +1,24 @@
 import React from 'react';
 import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
-export { RecordList, RecordDetail, type ListRecord } from './RecordViews.js';
+export {
+  EnterpriseObjectList,
+  EnterpriseRecordDetail,
+  ObjectListView,
+  RecordList,
+  RecordDetail,
+  type ListRecord,
+  type ObjectListColumn,
+  type ObjectListViewProps,
+  type RecordDetailSection
+} from './RecordViews.js';
+export {
+  ENTERPRISE_OBJECT_METADATA,
+  resolveEnterpriseObjectMetadata,
+  type EnterpriseObjectMetadata,
+  type EnterpriseObjectSource
+} from './object-metadata.js';
+export { expandedGroupForRoute, toggleSingleExpandedGroup } from './navigation.js';
+export type { NavigationGroupLike } from './navigation.js';
 
 export interface BrandHeaderProps {
   branding?: BrandingConfig;

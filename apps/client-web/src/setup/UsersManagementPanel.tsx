@@ -204,6 +204,7 @@ export function UsersManagementPanel({
           <h3 style={{ marginTop: 0 }}>User Directory ({users.length})</h3>
           <RecordList
             records={listRecords}
+            objectApiName="client_user"
             loading={loading}
             onOpen={(rec) => setSelectedUserId(rec.id)}
           />
@@ -251,6 +252,7 @@ export function UsersManagementPanel({
               </div>
 
               <RecordDetail
+                objectApiName="client_user"
                 title="Account & Security Posture"
                 fields={{
                   'Account Status': detail.user_status,

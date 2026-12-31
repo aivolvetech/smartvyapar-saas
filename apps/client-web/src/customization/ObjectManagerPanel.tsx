@@ -417,7 +417,7 @@ export function ObjectManagerPanel({
           </form>
         </details>
 
-        <RecordList records={listRecords} onOpen={(rec) => setSelectedId(rec.id)} />
+        <RecordList records={listRecords} objectApiName="custom_object" onOpen={(rec) => setSelectedId(rec.id)} />
       </section>
 
       {selectedObj && (

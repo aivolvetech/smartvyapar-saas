@@ -127,7 +127,7 @@ export function ProfilesPanel({
 
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Profiles ({profiles.length})</h3>
-          <RecordList records={records} onOpen={(rec) => setSelectedId(rec.id)} />
+          <RecordList records={records} objectApiName="profile" onOpen={(rec) => setSelectedId(rec.id)} />
         </div>
       </div>
 

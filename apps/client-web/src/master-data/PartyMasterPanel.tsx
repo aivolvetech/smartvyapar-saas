@@ -31,6 +31,7 @@ export function PartyMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  onOpenRecordTab,
   onDirtyChange,
   onMessage
 }: {
@@ -42,6 +43,7 @@ export function PartyMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
@@ -754,8 +756,10 @@ export function PartyMasterPanel({
         <section className="panel">
           <RecordList
             records={listRecords}
+            objectApiName={mode === 'customers' ? 'customer' : 'supplier'}
             loading={loading}
             onOpen={(rec) => {
+              if (onOpenRecordTab) { onOpenRecordTab(mode === 'customers' ? 'customer' : 'supplier', rec.id, rec.name); return; }
               setSelectedId(rec.id);
               setFormMode('none');
               onDirtyChange?.(false);
@@ -766,6 +770,7 @@ export function PartyMasterPanel({
         <div>
           {mode === 'customers' && selectedCustomer ? (
             <RecordDetail
+              objectApiName="customer"
               title={`${selectedCustomer.customer_code} — ${selectedCustomer.name}`}
               highlights={[
                 { label: 'Type', value: selectedCustomer.customer_type },
@@ -865,6 +870,7 @@ export function PartyMasterPanel({
             />
           ) : mode === 'suppliers' && selectedSupplier ? (
             <RecordDetail
+              objectApiName="supplier"
               title={`${selectedSupplier.supplier_code} — ${selectedSupplier.name}`}
               highlights={[
                 { label: 'GSTIN', value: selectedSupplier.gstin || '—' },

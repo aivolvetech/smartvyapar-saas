@@ -18,7 +18,7 @@ import type {
   WorkspacePreferenceDto,
   WorkspaceTabDescriptorDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { expandedGroupForRoute, RecordDetail, RecordList, toggleSingleExpandedGroup, type ListRecord } from '@sv/ui';
 import { EnterpriseMenu, LineIcon, type LineIconName } from '@sv/ui/enterprise';
 import { WorkspaceTabs } from './workspace/WorkspaceTabs.js';
 import { ResponsiveContext } from './workspace/ResponsiveContext.js';
@@ -127,6 +127,7 @@ type StandardRoute =
 const STANDARD_MASTER_OBJECT_ROUTE: Partial<Record<string, StandardRoute>> = {
   product: 'products',
   product_category: 'categories',
+  unit_of_measure: 'units',
   brand: 'brands',
   tax_rate: 'tax',
   customer: 'customers',
@@ -640,7 +641,7 @@ export function RdmsWorkspace({
   }, [mobileNavOpen]);
   const [favorites, setFavorites] = useState<Route[]>([]);
   const [recent, setRecent] = useState<Route[]>([]);
-  const [closed, setClosed] = useState<string[]>(NAVIGATION.map(group => group.label));
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
@@ -691,7 +692,13 @@ export function RdmsWorkspace({
           ? saved.recent.filter((id: Route) => id in DETAIL || String(id).startsWith('custom:'))
           : []
       );
-      if (Array.isArray(saved.closed)) setClosed(saved.closed);
+      if (typeof saved.expandedGroup === 'string' && NAVIGATION.some(group => group.label === saved.expandedGroup)) {
+        setExpandedGroup(saved.expandedGroup);
+      } else if (Array.isArray(saved.closed)) {
+        // Migrate the previous multi-expand preference by keeping at most one open group.
+        const legacyOpen = NAVIGATION.filter(group => !saved.closed.includes(group.label));
+        if (legacyOpen.length) setExpandedGroup(legacyOpen[legacyOpen.length - 1]!.label);
+      }
       if (saved.theme === 'dark' || saved.theme === 'light') {
         setTheme(saved.theme);
       }
@@ -706,13 +713,18 @@ export function RdmsWorkspace({
       try {
         localStorage.setItem(
           storageKey,
-          JSON.stringify({ collapsed, favorites, recent, closed, theme })
+          JSON.stringify({ collapsed, favorites, recent, expandedGroup, theme })
         );
       } catch {
         /* Storage unavailable. */
       }
     }
-  }, [ready, storageKey, collapsed, favorites, recent, closed, theme]);
+  }, [ready, storageKey, collapsed, favorites, recent, expandedGroup, theme]);
+
+  useEffect(() => {
+    const parent = expandedGroupForRoute(route, NAVIGATION);
+    if (parent) setExpandedGroup(parent);
+  }, [route]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1096,14 +1108,17 @@ export function RdmsWorkspace({
           </div>
           {NAVIGATION.filter(group => !['Workspace', 'Administration'].includes(group.label)).map(group => {
             const labels: Record<string, string> = { 'Master Data': 'Masters', 'Sales Management': 'Sales', 'Purchase Management': 'Purchase', Accounting: 'Accounts', 'Distribution Management': 'Distribution' };
-            const expanded = !closed.includes(group.label);
+            const expanded = expandedGroup === group.label;
             const active = group.items.some(item => item.route === route);
+            const panelId = `rdms-nav-panel-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
             return <div className="rdms-nav-group" key={group.label}>
-              <button type="button" className={active ? 'rdms-nav-heading active' : 'rdms-nav-heading'} title={labels[group.label] || group.label} aria-label={labels[group.label] || group.label} aria-expanded={expanded && !collapsed}
-                onClick={() => { if (collapsed) { setCollapsed(false); setClosed(items => items.filter(item => item !== group.label)); } else setClosed(items => items.includes(group.label) ? items.filter(item => item !== group.label) : [...items, group.label]); }}>
+              <button type="button" className={active ? 'rdms-nav-heading active' : 'rdms-nav-heading'} title={labels[group.label] || group.label} aria-label={labels[group.label] || group.label} aria-expanded={expanded && !collapsed} aria-controls={panelId}
+                onClick={() => { if (collapsed) { setCollapsed(false); setExpandedGroup(group.label); } else setExpandedGroup(current => toggleSingleExpandedGroup(current, group.label)); }}>
                 <Icon route={group.items[0]!.route}/><span>{labels[group.label] || group.label}</span><LineIcon name="chevron" className={expanded ? 'expanded' : ''}/>
               </button>
-              {!collapsed && expanded && <div className="rdms-nav-submenu">{group.items.map(item => <button type="button" key={item.route} data-route={item.route} title={item.label} aria-current={route === item.route ? 'page' : undefined} className={route === item.route ? 'active' : ''} onClick={() => visit(item.route)}><span>{item.label}</span></button>)}</div>}
+              <div id={panelId} className={`rdms-nav-panel${expanded && !collapsed ? ' is-open' : ''}`} aria-hidden={!expanded || collapsed}>
+                <div className="rdms-nav-submenu">{group.items.map(item => <button type="button" key={item.route} data-route={item.route} title={item.label} aria-current={route === item.route ? 'page' : undefined} className={route === item.route ? 'active' : ''} onClick={() => visit(item.route)}><span>{item.label}</span></button>)}</div>
+              </div>
             </div>;
           })}
           {activeApp && (activeApp.published_config_json?.navItems ?? activeApp.nav_items_json).length > 0 && <div className="rdms-nav-group"><details><summary title={activeApp.name}><LineIcon name="grid"/><span>{activeApp.name}</span></summary>
@@ -1541,6 +1556,7 @@ export function RdmsWorkspace({
                     selectedOrgId={selectedOrgId}
                     selectedBranchId={selectedBranchId}
                     initialSelectedId={tab.recordId ?? undefined}
+                    onOpenRecordTab={openRecordTab}
                     onDirtyChange={(dirty) =>
                       setDirtyTabs((prev) =>
                         Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
@@ -1561,6 +1577,7 @@ export function RdmsWorkspace({
                     selectedOrgId={selectedOrgId}
                     selectedBranchId={selectedBranchId}
                     initialSelectedId={tab.recordId ?? undefined}
+                    onOpenRecordTab={openRecordTab}
                     onDirtyChange={(dirty) =>
                       setDirtyTabs((prev) =>
                         Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
@@ -1578,6 +1595,7 @@ export function RdmsWorkspace({
                     selectedOrgId={selectedOrgId}
                     selectedBranchId={selectedBranchId}
                     initialSelectedId={tab.recordId ?? undefined}
+                    onOpenRecordTab={openRecordTab}
                     onDirtyChange={(dirty) =>
                       setDirtyTabs((prev) =>
                         Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
@@ -1594,6 +1612,7 @@ export function RdmsWorkspace({
                     selectedOrgId={selectedOrgId}
                     selectedBranchId={selectedBranchId}
                     initialSelectedId={tab.recordId ?? undefined}
+                    onOpenRecordTab={openRecordTab}
                     onDirtyChange={(dirty) =>
                       setDirtyTabs((prev) =>
                         Boolean(prev[tab.id]) === dirty ? prev : { ...prev, [tab.id]: dirty }
@@ -1609,6 +1628,7 @@ export function RdmsWorkspace({
                     warehouses={visibleWarehouses}
                     onMessage={onMessage}
                     initialDocumentId={tab.recordId}
+                    onOpenRecordTab={openRecordTab}
                     dashboard={tab.route === 'sales-dashboard'}
                     held={tab.route === 'sales-held'}
                     pos={
@@ -1617,7 +1637,9 @@ export function RdmsWorkspace({
                       tab.route === 'sales-held'
                     }
                     initialKind={
-                      tab.route === 'sales-returns'
+                      tab.objectApiName === 'sales_quotation'
+                        ? 'QUOTATION'
+                        : tab.route === 'sales-returns'
                         ? 'RETURN'
                         : tab.route === 'credit-notes'
                           ? 'CREDIT_NOTE'
@@ -1646,6 +1668,7 @@ export function RdmsWorkspace({
                     warehouses={visibleWarehouses}
                     onMessage={onMessage}
                     initialDocumentId={tab.recordId}
+                    onOpenRecordTab={openRecordTab}
                     dashboard={tab.route === 'purchase-dashboard'}
                     initialKind={
                       tab.route === 'purchase-receipts'
@@ -1728,6 +1751,8 @@ export function RdmsWorkspace({
                     api={api}
                     tenantId={tenantId}
                     warehouses={visibleWarehouses}
+                    initialRecordId={tab.recordId}
+                    onOpenRecordTab={openRecordTab}
                     onMessage={onMessage}
                   />
                 ) : tab.route === 'stock-transfers' ? (
@@ -1735,6 +1760,7 @@ export function RdmsWorkspace({
                     api={api}
                     tenantId={tenantId}
                     warehouses={visibleWarehouses}
+                    onOpenRecordTab={openRecordTab}
                     onMessage={onMessage}
                   />
                 ) : tab.route === 'warehouse-management' ? (
@@ -1742,6 +1768,7 @@ export function RdmsWorkspace({
                     api={api}
                     tenantId={tenantId}
                     warehouses={visibleWarehouses}
+                    onOpenRecordTab={openRecordTab}
                     onMessage={onMessage}
                   />
                 ) : (

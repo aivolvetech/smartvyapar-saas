@@ -26,12 +26,16 @@ export function InventoryOperationsPanel({
   api,
   tenantId,
   warehouses,
+  initialRecordId,
+  onOpenRecordTab,
   onMessage
 }: {
   mode: 'stock-ledger' | 'stock-adjustments';
   api: MasterDataApiClient;
   tenantId: string;
   warehouses: WarehouseDto[];
+  initialRecordId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
   const onMessageRef = useRef(onMessage);
@@ -49,7 +53,7 @@ export function InventoryOperationsPanel({
   // Stock Ledger / Transactions / Batches / Serials
   const [ledgerRows, setLedgerRows] = useState<StockLedgerDto[]>([]);
   const [transactions, setTransactions] = useState<InventoryTransactionDto[]>([]);
-  const [selectedTxId, setSelectedTxId] = useState('');
+  const [selectedTxId, setSelectedTxId] = useState(mode === 'stock-ledger' ? initialRecordId ?? '' : '');
   const [selectedTxDetail, setSelectedTxDetail] = useState<InventoryTransactionDto | null>(null);
   const [batches, setBatches] = useState<StockBatchDto[]>([]);
   const [serials, setSerials] = useState<StockSerialDto[]>([]);
@@ -59,7 +63,7 @@ export function InventoryOperationsPanel({
   // Reservations & Physical Counts
   const [reservations, setReservations] = useState<StockReservationDto[]>([]);
   const [counts, setCounts] = useState<PhysicalStockCountDto[]>([]);
-  const [selectedCountId, setSelectedCountId] = useState('');
+  const [selectedCountId, setSelectedCountId] = useState(mode === 'stock-adjustments' ? initialRecordId ?? '' : '');
   const [selectedCountDetail, setSelectedCountDetail] = useState<PhysicalStockCountDto | null>(null);
   const [countLineInputs, setCountLineInputs] = useState<Record<string, string>>({});
 
@@ -552,7 +556,7 @@ export function InventoryOperationsPanel({
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 1fr) minmax(360px, 1.4fr)', gap: 16 }}>
             <section className="panel">
               <h3>Transactions ({txListItems.length})</h3>
-              <RecordList records={txListItems} loading={loading} onOpen={(i) => setSelectedTxId(i.id)} />
+              <RecordList records={txListItems} objectApiName="inventory_transaction" loading={loading} onOpen={(item) => onOpenRecordTab ? onOpenRecordTab('inventory_transaction', item.id, item.name) : setSelectedTxId(item.id)} />
             </section>
             <div>
               {selectedTxDetail ? (
@@ -842,13 +846,14 @@ export function InventoryOperationsPanel({
             <section className="panel">
               <h3>Count Sheets ({counts.length})</h3>
               <RecordList
+                objectApiName="physical_stock_count"
                 records={counts.map((c) => ({
                   id: c.id,
                   name: `${c.count_number} · ${c.warehouse_name || ''}`,
                   status: c.status
                 }))}
                 loading={loading}
-                onOpen={(i) => setSelectedCountId(i.id)}
+                onOpen={(item) => onOpenRecordTab ? onOpenRecordTab('physical_stock_count', item.id, item.name) : setSelectedCountId(item.id)}
               />
             </section>
             <section className="panel">

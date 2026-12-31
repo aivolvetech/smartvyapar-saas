@@ -1,5 +1,10 @@
 # Engineering Memory
 
+## Enterprise Object View Framework & Layout Correction (`feature/enterprise-ui-layout-correction`, `80b3607`)
+
+- **Integrated into Consolidated RC:** Integrated `a2f39bda346e1435a3b06ed2e1d9cfee770bd763` (workspace layout density, compact controls/tables/toolbars, Product Master full-width cleanup) and `80b3607555227fb66eeea42baf098d7f7b7946ce` (`ObjectListView` / `RecordList` and `RecordDetail`, `ENTERPRISE_OBJECT_METADATA`, single-expand sidebar accordion across Client Portal & Platform Admin, plus tri-state MFA `DISABLED | OPTIONAL | REQUIRED` & personal MFA self-service UI in `SecurityCenterPanel.tsx`).
+- **Security:** Dynamic custom-object list/detail fields are filtered using runtime `effectiveRead`; edit affordances remain opt-in and use existing server-backed edit validation. UI metadata does not grant permissions, invent relationships or create backend contracts. Coverage and backend DTO dependencies are tracked in `docs/qa/ENTERPRISE-OBJECT-VIEW-COVERAGE.md` and `docs/qa/ENTERPRISE-OBJECT-BACKEND-DEPENDENCIES.md`.
+
 ## Approved client MFA policy revision (2026-12-31)
 
 - **Implemented documentation:** Product Owner superseded unconditional tenant-admin MFA. REQUIRED mandates client MFA for all users; OPTIONAL honors secure personal preference; DISABLED removes mandatory MFA challenges from every otherwise authorized client operation. Platform MFA remains mandatory. AGENTS.md and the MFA backend handoff record the approved semantics and Antigravity acceptance requirements.

@@ -23,6 +23,25 @@
 
 No customer or shared staging data was modified.
 
+## Integrated backend checkpoint (2026-12-31)
+
+- P0 portal isolation and the existing Codex Unified Vyapar AI frontend were replayed onto feature/tenant-mfa-p0-integration.
+- Platform Admin MFA policy routes require verifyPlatformRequest, so client-scoped cookies and bearer sessions fail closed.
+- The tenant guard uses effectiveMfaRequired: OPTIONAL does not force MFA for unenrolled users, and DISABLED does not force MFA for otherwise authorized client operations.
+- Personal disable uses the typed API client. The server reauthenticates, rate limits the route, revokes sessions, writes auth/control audit events, and blocks deletion when another REQUIRED membership or active Platform Admin identity depends on the factor.
+- Build, typecheck, lint, secret scan, dependency audit, Prisma validation and unit tests passed. Unit result: 148 passed, 0 failed, 0 skipped.
+- Hosted staging URL review was inaccessible from the available web tool. No hosted result is claimed.
+
+## Migration 055 defect closure (2026-12-31)
+
+- Root cause: `sv_auth.is_user_mfa_enrolled(uuid)` used `u.id = p_user_id::text` and `tf."userId" = p_user_id::text`, while both columns are UUID. PostgreSQL rejected the function definition with `42883: operator does not exist: uuid = text`.
+- Fix: both comparisons now use the UUID parameter directly. No authentication, email, MFA, RBAC, RLS or business behavior was weakened.
+- Regression: the migration unit test now requires both direct UUID predicates and rejects `p_user_id::text`; targeted result 4/4 passed.
+- Full unit result after the fix: 148 passed, 0 failed, 0 skipped.
+- PostgreSQL 18 bootstrap and live authenticated acceptance remain pending CI/authorized environment evidence; they are not claimed as passed.
+
+Account Takeover Protection remains a release gate. Existing Better Auth rate limits, portal isolation, password reauthentication, session revocation and audit events are covered; security notifications, password-reset/recovery abuse acceptance and the full takeover matrix still require isolated live credentials and security review.
+
 ## Baseline revalidation (2026-12-31)
 
 - Installed dependencies in this worktree with `npm ci --ignore-scripts`. Previously, module resolution reached the parent checkout's workspace packages. The earlier claim of an inherent M11 DTO incompatibility was not supported: local installation resolves the observed errors without DTO source changes.

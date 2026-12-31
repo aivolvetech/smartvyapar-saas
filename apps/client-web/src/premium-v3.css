@@ -101,6 +101,15 @@
   border-left: 1px solid #ffffff22;
   padding-left: 7px;
 }
+.rdms-app .rdms-nav-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transition: grid-template-rows 160ms ease, opacity 120ms ease, visibility 0s linear 160ms;
+}
+.rdms-app .rdms-nav-panel.is-open { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
+.rdms-app .rdms-nav-panel .rdms-nav-submenu { min-height: 0; overflow: hidden; }
 .rdms-app .rdms-nav-submenu button {
   min-height: 34px;
   padding: 7px 10px;
@@ -132,6 +141,9 @@
 }
 .rdms-app.rdms-sidebar-collapsed .rdms-nav-group button {
   justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rdms-app .rdms-nav-panel { transition: none; }
 }
 .rdms-app.rdms-sidebar-collapsed .rdms-nav-group button:focus-visible::after {
   content: attr(title);

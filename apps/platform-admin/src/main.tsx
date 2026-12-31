@@ -22,7 +22,7 @@ import {
   type TenantQuotaDto,
   type UpgradeRequestDto
 } from '@sv/shared-types';
-import { BrandHeader, LoginPanel, MfaPanel, StatusFooter } from '@sv/ui';
+import { BrandHeader, expandedGroupForRoute, LoginPanel, MfaPanel, ObjectListView, RecordDetail, StatusFooter, toggleSingleExpandedGroup } from '@sv/ui';
 import { OnboardingWizard, type OnboardingSuccessDetails } from './OnboardingWizard.js';
 import '../../../packages/ui/src/styles.css';
 
@@ -114,9 +114,39 @@ function statusClass(status: string | null | undefined) {
   return `status-pill status-${(status ?? 'unknown').toLowerCase().replaceAll('_', '-')}`;
 }
 
+function PlatformObjectRecords({ apiName, rows, idKey = 'id', nameKey = 'name', statusKey = 'status', columns, actions }: {
+  apiName: string;
+  rows: readonly unknown[];
+  idKey?: string;
+  nameKey?: string;
+  statusKey?: string;
+  columns: string[];
+  actions?: (row: Record<string, unknown>) => React.ReactNode;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const items = rows.map((value) => value as Record<string, unknown>);
+  const selected = items.find((item) => String(item[idKey]) === selectedId);
+  return <>
+    <ObjectListView
+      objectApiName={apiName}
+      records={items.map((item, index) => ({ id: String(item[idKey] ?? index), name: String(item[nameKey] ?? item[idKey] ?? `Record ${index + 1}`), status: typeof item[statusKey] === 'boolean' ? item[statusKey] ? 'ACTIVE' : 'INACTIVE' : String(item[statusKey] ?? (item.active === false ? 'INACTIVE' : 'ACTIVE')), fields: item }))}
+      columns={[{ id: 'name', label: 'Record', defaultVisible: true }, ...columns.filter((key) => key !== nameKey && key !== statusKey).map((key) => ({ id: key, label: key.replaceAll('_', ' '), defaultVisible: true })), { id: 'status', label: 'Status', defaultVisible: true }, ...(actions ? [{ id: 'actions', label: 'Actions', sortable: false, render: (record: { id: string }) => { const item = items.find((candidate) => String(candidate[idKey]) === record.id); return item ? actions(item) : null; } }] : [])]}
+      onOpen={(record) => setSelectedId(record.id)}
+    />
+    {selected && <RecordDetail
+      objectApiName={apiName}
+      title={String(selected[nameKey] ?? selected[idKey])}
+      fields={Object.fromEntries(Object.entries(selected).filter(([, value]) => value !== null && typeof value !== 'object').map(([key, value]) => [key.replaceAll('_', ' '), String(value)]))}
+      highlights={[{ label: 'Status', value: typeof selected[statusKey] === 'boolean' ? selected[statusKey] ? 'ACTIVE' : 'INACTIVE' : String(selected[statusKey] ?? (selected.active === false ? 'INACTIVE' : 'ACTIVE')) }]}
+      actions={<button type="button" onClick={() => setSelectedId(null)}>Close detail</button>}
+    />}
+  </>;
+}
+
 function PlatformAdminApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [section, setSection] = useState<NavSection>('overview');
+  const [expandedNavGroup, setExpandedNavGroup] = useState<string | null>('Workspace');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [dashboard, setDashboard] = useState<PlatformDashboardDto | null>(null);
@@ -145,9 +175,6 @@ function PlatformAdminApp() {
   const [features, setFeatures] = useState<FeatureCatalogDto[]>([]);
   const [operators, setOperators] = useState<PlatformOperatorDto[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
-  const [tenantSearch, setTenantSearch] = useState('');
-  const [tenantStatusFilter, setTenantStatusFilter] = useState<'ALL' | TenantLifecycleStatus>('ALL');
-  const [tenantPage, setTenantPage] = useState(1);
   const [subscriptionSearch, setSubscriptionSearch] = useState('');
   const [subscriptionStatusFilter, setSubscriptionStatusFilter] = useState('ALL');
   const [subscriptionPage, setSubscriptionPage] = useState(1);
@@ -458,15 +485,6 @@ function PlatformAdminApp() {
     document.querySelector<HTMLElement>('.workspace > aside')?.scrollTo({ top: 0, behavior: 'auto' });
   }
 
-  const filteredTenants = tenants.filter((t) => {
-    const matchesSearch = t.name.toLowerCase().includes(tenantSearch.trim().toLowerCase());
-    const matchesStatus = tenantStatusFilter === 'ALL' || t.status === tenantStatusFilter;
-    return matchesSearch && matchesStatus;
-  });
-  const tenantPageSize = 8;
-  const tenantPageCount = Math.max(1, Math.ceil(filteredTenants.length / tenantPageSize));
-  const pagedTenants = filteredTenants.slice((tenantPage - 1) * tenantPageSize, tenantPage * tenantPageSize);
-
   const filteredSubscriptions = subscriptions.filter((subscription) => {
     const query = subscriptionSearch.trim().toLowerCase();
     const matchesSearch = !query || [subscription.tenant_name, subscription.plan_name, subscription.billing_cycle].some((value) => value.toLowerCase().includes(query));
@@ -500,10 +518,6 @@ function PlatformAdminApp() {
   const pagedAuditLogs = filteredAuditLogs.slice((auditPage - 1) * auditPageSize, auditPage * auditPageSize);
 
   useEffect(() => {
-    setTenantPage(1);
-  }, [tenantSearch, tenantStatusFilter]);
-
-  useEffect(() => {
     setSubscriptionPage(1);
   }, [subscriptionSearch, subscriptionStatusFilter]);
 
@@ -511,8 +525,21 @@ function PlatformAdminApp() {
     setAuditPage(1);
   }, [auditSearch]);
 
+  useEffect(() => {
+    const parent = expandedGroupForRoute(section, NAV_GROUPS.map((group) => ({
+      label: group.label,
+      items: group.items.map((id) => ({ route: id }))
+    })));
+    if (parent) setExpandedNavGroup(parent);
+  }, [section]);
+
   function selectSection(nextSection: NavSection) {
     setSection(nextSection);
+    const parent = expandedGroupForRoute(nextSection, NAV_GROUPS.map((group) => ({
+      label: group.label,
+      items: group.items.map((id) => ({ route: id }))
+    })));
+    if (parent) setExpandedNavGroup(parent);
     setShowOnboarding(false);
     setMobileNavOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -729,8 +756,24 @@ function PlatformAdminApp() {
             </div>
             <nav>
               {NAV_GROUPS.map((group) => (
-                <div className="nav-group" key={group.label}>
-                  <p className="nav-group-label">{group.label}</p>
+                <section className={`nav-group${expandedNavGroup === group.label ? ' is-expanded' : ''}`} key={group.label}>
+                  <button
+                    type="button"
+                    className="nav-group-toggle"
+                    aria-expanded={expandedNavGroup === group.label}
+                    aria-controls={`platform-nav-${group.label.toLowerCase()}`}
+                    onClick={() => {
+                      if (sidebarCollapsed) {
+                        setSidebarCollapsed(false);
+                        setExpandedNavGroup(group.label);
+                      } else {
+                        setExpandedNavGroup((current) => toggleSingleExpandedGroup(current, group.label));
+                      }
+                    }}
+                  >
+                    <span>{group.label}</span><span className="nav-group-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <div id={`platform-nav-${group.label.toLowerCase()}`} className="nav-group-panel" aria-hidden={expandedNavGroup !== group.label || sidebarCollapsed}>
                   {group.items.map((id) => {
                     const item = NAV_ITEMS.find((candidate) => candidate.id === id)!;
                     return (
@@ -747,7 +790,8 @@ function PlatformAdminApp() {
                       </button>
                     );
                   })}
-                </div>
+                  </div>
+                </section>
               ))}
             </nav>
             <div className="sidebar-actions">
@@ -1011,11 +1055,23 @@ function PlatformAdminApp() {
                   />
                 ) : selectedTenant ? (
                   <div className="tenant-detail">
-                    <div className="detail-hero panel">
-                      <div><button type="button" className="back-link" onClick={() => setSelectedTenant(null)}>← Back to tenants</button><h2>{selectedTenant.name}</h2><p>{selectedTenant.company_name ?? 'Company details unavailable'} · {selectedTenant.contact_email ?? 'No contact email'}</p></div>
-                      <span className={`status-pill status-${selectedTenant.status.toLowerCase()}`}>{selectedTenant.status}</span>
-                    </div>
-                    <TenantAiSettings key={selectedTenant.id} api={api} tenantId={selectedTenant.id} />
+                    <RecordDetail
+                      objectApiName="tenant"
+                      title={selectedTenant.name}
+                      highlights={[
+                        { label: 'Lifecycle', value: selectedTenant.status },
+                        { label: 'License', value: selectedTenant.license_status ?? 'Unlicensed' },
+                        { label: 'Seats', value: `${selectedTenant.assigned_seats} / ${selectedTenant.seats ?? 0}` },
+                        { label: 'Expires', value: formatDate(selectedTenant.expires_at) }
+                      ]}
+                      fields={{
+                        'Tenant ID': selectedTenant.id,
+                        Company: selectedTenant.company_name ?? 'Unavailable',
+                        'Contact Email': selectedTenant.contact_email ?? 'Unavailable'
+                      }}
+                      related={<TenantAiSettings key={selectedTenant.id} api={api} tenantId={selectedTenant.id} />}
+                      actions={<button type="button" className="back-link" onClick={() => setSelectedTenant(null)}>Back to tenants</button>}
+                    />
                     <div className="detail-grid">
                     <div className="panel">
                       <div className="panel-heading"><div><p className="eyebrow">Lifecycle</p><h3>Tenant status</h3></div></div>
@@ -1226,43 +1282,30 @@ function PlatformAdminApp() {
                   </div>
                   </div>
                 ) : (
-                  <div className="panel table-panel">
-                    <div className="table-toolbar">
-                      <label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search tenants" placeholder="Search tenants..." value={tenantSearch} onChange={(e) => setTenantSearch(e.target.value)} /></label>
-                      <select aria-label="Filter tenant status" value={tenantStatusFilter} onChange={(e) => setTenantStatusFilter(e.target.value as 'ALL' | TenantLifecycleStatus)}>
-                        <option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="TRIAL">Trial</option><option value="SUSPENDED">Suspended</option><option value="EXPIRED">Expired</option><option value="ARCHIVED">Archived</option>
-                      </select>
-                      <span className="toolbar-count">{filteredTenants.length} tenants</span>
-                    </div>
-                    {filteredTenants.length === 0 ? (
-                      <div className="empty-state large"><span>⌕</span><h3>No tenants found</h3><p>Try a different search or status filter.</p></div>
-                    ) : (
-                      <table className="data-table">
-                        <thead>
-                          <tr><th>Organization</th><th>Status</th><th>License seats</th><th>Expires</th><th aria-label="Actions" /></tr>
-                        </thead>
-                        <tbody>
-                          {pagedTenants.map((t) => (
-                            <tr key={t.id}>
-                              <td><div className="table-primary">{t.name}</div><small className="table-secondary">Tenant ID · {t.id.slice(0, 8)}…</small></td>
-                              <td><span className={`status-pill status-${(t.status ?? 'unlicensed').toLowerCase()}`}>{t.status ?? 'Unlicensed'}</span></td>
-                              <td><strong>{t.assigned}</strong> <span className="muted">/ {t.seats ?? '—'}</span></td>
-                              <td>{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
-                              <td className="row-action">
-                                <button
-                                  type="button"
-                                  onClick={() => void run(() => inspectTenant(t.id))}
-                                >
-                                  View details <span aria-hidden="true">→</span>
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                    {filteredTenants.length > 0 && <div className="pagination"><span>Showing {(tenantPage - 1) * tenantPageSize + 1}–{Math.min(tenantPage * tenantPageSize, filteredTenants.length)} of {filteredTenants.length}</span><div><button type="button" disabled={tenantPage === 1} onClick={() => setTenantPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{tenantPage} / {tenantPageCount}</span><button type="button" disabled={tenantPage === tenantPageCount} onClick={() => setTenantPage((page) => Math.min(tenantPageCount, page + 1))}>Next</button></div></div>}
-                  </div>
+                  <ObjectListView
+                    objectApiName="tenant"
+                    records={tenants.map((tenant) => ({
+                      id: tenant.id,
+                      name: tenant.name,
+                      status: tenant.status ?? 'UNLICENSED',
+                      fields: {
+                        tenantId: tenant.id,
+                        assigned: tenant.assigned,
+                        seats: tenant.seats ?? '—',
+                        expires: tenant.expires_at ? formatDate(tenant.expires_at) : '—'
+                      }
+                    }))}
+                    pageSize={8}
+                    columns={[
+                      { id: 'name', label: 'Organization', sortable: true },
+                      { id: 'tenantId', label: 'Tenant ID', sortable: false, defaultVisible: false, render: (record) => <code>{String(record.fields?.tenantId ?? '')}</code> },
+                      { id: 'status', label: 'Status', sortable: true, render: (record) => <span className={statusClass(record.status)}>{record.status.replaceAll('_', ' ')}</span> },
+                      { id: 'assigned', label: 'Assigned Seats', sortable: true },
+                      { id: 'seats', label: 'Seat Limit', sortable: true },
+                      { id: 'expires', label: 'Expires', sortable: true }
+                    ]}
+                    onOpen={(record) => void run(() => inspectTenant(record.id))}
+                  />
                 )}
               </>
             )}
@@ -1279,118 +1322,31 @@ function PlatformAdminApp() {
                     <option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="GRACE_PERIOD">Grace period</option><option value="SUSPENDED">Suspended</option><option value="CANCELLED">Cancelled</option>
                   </select>
                 </div>
-                <table>
-                  <thead><tr><th>Tenant</th><th>Plan</th><th>Cycle</th><th>Status</th><th>Ends</th><th>Actions</th></tr></thead>
-                  <tbody>
-                    {pagedSubscriptions.map((s) => (
-                      <tr key={s.id}>
-                        <td>{s.tenant_name}</td>
-                        <td>{s.plan_name}</td>
-                        <td>{s.billing_cycle}</td>
-                        <td><span className={statusClass(s.status)}>{s.status.replaceAll('_', ' ')}</span></td>
-                        <td title={formatDateTime(s.ends_at)}>{formatDateTime(s.ends_at)}</td>
-                        <td className="actions">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void run(async () => {
-                                await api.renewSubscription(
-                                  s.tenant_id,
-                                  new Date(Date.now() + 365 * 86400_000).toISOString(),
-                                  'Platform admin annual renewal'
-                                );
-                                await loadControlPlane();
-                              }, 'Subscription renewed for +1 year.')
-                            }
-                          >
-                            Renew +1y
-                          </button>
-                          <select
-                            defaultValue=""
-                            onChange={(e) => {
-                              const nextPlanId = e.target.value;
-                              if (!nextPlanId) return;
-                              void run(async () => {
-                                await api.changeSubscriptionPlan(s.tenant_id, nextPlanId, 'Platform admin plan change');
-                                await loadControlPlane();
-                              }, 'Subscription plan updated.');
-                            }}
-                          >
-                            <option value="">Change Plan...</option>
-                            {plans.map((p) => (
-                              <option key={p.id} value={p.id}>{p.name}</option>
-                            ))}
-                          </select>
-                          <select
-                            defaultValue=""
-                            onChange={(e) => {
-                              const nextSt = e.target.value as 'ACTIVE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | '';
-                              if (!nextSt) return;
-                              void run(async () => {
-                                await api.updateSubscriptionStatus(s.tenant_id, {
-                                  status: nextSt,
-                                  graceEndsAt: nextSt === 'GRACE_PERIOD' ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined,
-                                  reason: `Platform admin transition to ${nextSt}`
-                                });
-                                await loadControlPlane();
-                              }, `Subscription status set to ${nextSt}.`);
-                            }}
-                          >
-                            <option value="">Transition Status...</option>
-                            <option value="ACTIVE">ACTIVE</option>
-                            <option value="GRACE_PERIOD">GRACE_PERIOD</option>
-                            <option value="SUSPENDED">SUSPENDED</option>
-                            <option value="CANCELLED">CANCELLED</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ObjectListView
+                  objectApiName="subscription"
+                  records={pagedSubscriptions.map((s) => ({ id: s.id, name: s.tenant_name, status: s.status, fields: { plan: s.plan_name, cycle: s.billing_cycle, ends: formatDateTime(s.ends_at) } }))}
+                  columns={[
+                    { id: 'name', label: 'Tenant', defaultVisible: true },
+                    { id: 'plan', label: 'Plan', defaultVisible: true },
+                    { id: 'cycle', label: 'Cycle', defaultVisible: true },
+                    { id: 'status', label: 'Status', defaultVisible: true },
+                    { id: 'ends', label: 'Ends', defaultVisible: true },
+                    { id: 'actions', label: 'Actions', defaultVisible: true, render: (record) => {
+                      const s = pagedSubscriptions.find((item) => item.id === record.id);
+                      if (!s) return null;
+                      return <div className="actions">
+                        <button type="button" onClick={() => void run(async () => { await api.renewSubscription(s.tenant_id, new Date(Date.now() + 365 * 86400_000).toISOString(), 'Platform admin annual renewal'); await loadControlPlane(); }, 'Subscription renewed for +1 year.')}>Renew +1y</button>
+                        <select defaultValue="" aria-label={`Change plan for ${s.tenant_name}`} onChange={(e) => { const nextPlanId = e.target.value; if (nextPlanId) void run(async () => { await api.changeSubscriptionPlan(s.tenant_id, nextPlanId, 'Platform admin plan change'); await loadControlPlane(); }, 'Subscription plan updated.'); }}><option value="">Change Plan...</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                        <select defaultValue="" aria-label={`Transition status for ${s.tenant_name}`} onChange={(e) => { const nextSt = e.target.value as 'ACTIVE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | ''; if (nextSt) void run(async () => { await api.updateSubscriptionStatus(s.tenant_id, { status: nextSt, graceEndsAt: nextSt === 'GRACE_PERIOD' ? new Date(Date.now() + 7 * 86400_000).toISOString() : undefined, reason: `Platform admin transition to ${nextSt}` }); await loadControlPlane(); }, `Subscription status set to ${nextSt}.`); }}><option value="">Transition Status...</option><option value="ACTIVE">ACTIVE</option><option value="GRACE_PERIOD">GRACE_PERIOD</option><option value="SUSPENDED">SUSPENDED</option><option value="CANCELLED">CANCELLED</option></select>
+                      </div>;
+                    }}
+                  ]}
+                  title="Subscriptions"
+                  onOpen={(record) => { const subscription = subscriptions.find((item) => item.id === record.id); if (subscription) void run(() => inspectTenant(subscription.tenant_id)); }}
+                />
                 {filteredSubscriptions.length === 0 ? <div className="empty-state large"><span>⌕</span><h3>No subscriptions found</h3><p>Try another tenant, plan or status.</p></div> : <div className="pagination"><span>Showing {(subscriptionPage - 1) * subscriptionPageSize + 1}–{Math.min(subscriptionPage * subscriptionPageSize, filteredSubscriptions.length)} of {filteredSubscriptions.length}</span><div><button type="button" disabled={subscriptionPage === 1} onClick={() => setSubscriptionPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{subscriptionPage} / {subscriptionPageCount}</span><button type="button" disabled={subscriptionPage === subscriptionPageCount} onClick={() => setSubscriptionPage((page) => Math.min(subscriptionPageCount, page + 1))}>Next</button></div></div>}
                 <h2>Client Upgrade Requests ({upgradeRequests.length})</h2>
-                <table>
-                  <thead><tr><th>Tenant</th><th>Seats</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
-                  <tbody>
-                    {upgradeRequests.map((uq) => (
-                      <tr key={uq.id}>
-                        <td>{uq.tenant_id}</td>
-                        <td>{uq.requested_seats}</td>
-                        <td>{uq.status}</td>
-                        <td>{uq.notes || '—'}</td>
-                        <td className="actions">
-                          {uq.status === 'PENDING' && (
-                            <>
-                              <button
-                                type="button"
-                                className="primary"
-                                onClick={() =>
-                                  void run(async () => {
-                                    await api.reviewUpgradeRequest(uq.id, 'APPROVED');
-                                    await loadControlPlane();
-                                  }, 'Upgrade request approved.')
-                                }
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void run(async () => {
-                                    await api.reviewUpgradeRequest(uq.id, 'REJECTED');
-                                    await loadControlPlane();
-                                  }, 'Upgrade request rejected.')
-                                }
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="upgrade_request" rows={upgradeRequests} nameKey="tenant_id" columns={["requested_seats", "notes"]} actions={(row) => row.status === 'PENDING' ? <div className="actions"><button type="button" className="primary" onClick={() => void run(async () => { await api.reviewUpgradeRequest(String(row.id), 'APPROVED'); await loadControlPlane(); }, 'Upgrade request approved.')}>Approve</button><button type="button" onClick={() => void run(async () => { await api.reviewUpgradeRequest(String(row.id), 'REJECTED'); await loadControlPlane(); }, 'Upgrade request rejected.')}>Reject</button></div> : null} />
               </div>
             )}
 
@@ -1402,23 +1358,7 @@ function PlatformAdminApp() {
                 </div>
                 <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search license types" placeholder="Search code, name or module" value={licenseSearch} onChange={(e) => setLicenseSearch(e.target.value)} /></label><span className="toolbar-count">{filteredLicenseTypes.length} matching</span></div>
                 <h2>Configurable License Types ({licenseTypes.length})</h2>
-                <table>
-                  <thead><tr><th>Code</th><th>Name</th><th>Modules</th><th>Read-Only</th><th>API</th><th>Desktop</th><th>Mobile</th><th>Active</th></tr></thead>
-                  <tbody>
-                    {filteredLicenseTypes.map((lt) => (
-                      <tr key={lt.id}>
-                        <td>{lt.code}</td>
-                        <td>{lt.name}</td>
-                        <td>{lt.allowed_modules.join(', ')}</td>
-                        <td>{lt.is_read_only ? 'Yes' : 'No'}</td>
-                        <td>{lt.api_access ? 'Yes' : 'No'}</td>
-                        <td>{lt.desktop_access ? 'Yes' : 'No'}</td>
-                        <td>{lt.mobile_access ? 'Yes' : 'No'}</td>
-                        <td>{lt.active ? 'Yes' : 'No'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="license_type" rows={filteredLicenseTypes} nameKey="name" statusKey="active" columns={["code", "allowed_modules", "is_read_only", "api_access", "desktop_access", "mobile_access"]} />
 
                 <h3>Create Configurable License Type</h3>
                 <div className="compact-form">
@@ -1491,20 +1431,7 @@ function PlatformAdminApp() {
                   <span className="count-badge">{plans.length} plans</span>
                 </div>
                 <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search subscription plans" placeholder="Search code, name or interval" value={planSearch} onChange={(e) => setPlanSearch(e.target.value)} /></label><span className="toolbar-count">{filteredPlans.length} matching</span></div>
-                <table>
-                  <thead><tr><th>Code</th><th>Name</th><th>Interval</th><th>Max Seats</th><th>Price (Minor)</th></tr></thead>
-                  <tbody>
-                    {filteredPlans.map((p) => (
-                      <tr key={p.id}>
-                        <td>{p.code}</td>
-                        <td>{p.name}</td>
-                        <td>{p.billing_interval}</td>
-                        <td>{p.max_seats}</td>
-                        <td>{p.monthly_price_minor} {p.currency_code}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="subscription_plan" rows={filteredPlans} columns={["code", "billing_interval", "max_seats", "monthly_price_minor", "currency_code"]} />
 
                 <h3>Create Subscription Plan</h3>
                 <div className="compact-form">
@@ -1551,20 +1478,7 @@ function PlatformAdminApp() {
                 </div>
                 <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search feature catalog" placeholder="Search feature, code or category" value={featureSearch} onChange={(e) => setFeatureSearch(e.target.value)} /></label><span className="toolbar-count">{filteredFeatures.length} matching</span></div>
                 <p className="screen-note">Implementation availability is tracked independently of tenant commercial entitlements. Toggle per-tenant features inside Tenants &rarr; Inspect.</p>
-                <table>
-                  <thead><tr><th>Code</th><th>Label</th><th>Category</th><th>Implemented</th><th>Dependencies</th></tr></thead>
-                  <tbody>
-                    {filteredFeatures.map((f) => (
-                      <tr key={f.code}>
-                        <td>{f.code}</td>
-                        <td>{f.label}</td>
-                        <td>{f.category}</td>
-                        <td>{f.implementation_available ? 'Yes' : 'Planned'}</td>
-                        <td>{f.depends_on.join(', ') || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="feature" rows={filteredFeatures} idKey="code" nameKey="label" statusKey="implementation_available" columns={["code", "category", "depends_on"]} />
               </div>
             )}
 
@@ -1575,34 +1489,7 @@ function PlatformAdminApp() {
                   <span className="count-badge">{operators.length} operators</span>
                 </div>
                 <div className="table-toolbar inline-toolbar"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search platform operators" placeholder="Search email, role or user ID" value={operatorSearch} onChange={(e) => setOperatorSearch(e.target.value)} /></label><span className="toolbar-count">{filteredOperators.length} matching</span></div>
-                <table>
-                  <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
-                  <tbody>
-                    {filteredOperators.map((op) => (
-                      <tr key={op.user_id}>
-                        <td>{op.user_id}</td>
-                        <td>{op.email ?? '—'}</td>
-                        <td>{op.role}</td>
-                        <td>{op.active ? 'ACTIVE' : 'SUSPENDED'}</td>
-                        <td>
-                          {op.user_id !== session.user.id && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void run(async () => {
-                                  await api.updatePlatformOperator(op.user_id, { active: !op.active });
-                                  await loadControlPlane();
-                                }, `Operator ${op.active ? 'suspended' : 'activated'}.`)
-                              }
-                            >
-                              {op.active ? 'Suspend' : 'Activate'}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="platform_operator" rows={filteredOperators} idKey="user_id" nameKey="email" statusKey="active" columns={["user_id", "role"]} actions={(row) => row.user_id !== session.user.id ? <button type="button" onClick={() => void run(async () => { await api.updatePlatformOperator(String(row.user_id), { active: !row.active }); await loadControlPlane(); }, `Operator ${row.active ? 'suspended' : 'activated'}.`)}>{row.active ? 'Suspend' : 'Activate'}</button> : null} />
 
                 <h3>Grant Platform Operator Role</h3>
                 <div className="compact-form">
@@ -1655,20 +1542,7 @@ function PlatformAdminApp() {
                     Search Logs
                   </button>
                 </div>
-                <table>
-                  <thead><tr><th>Action</th><th>Actor</th><th>Outcome</th><th>Reason</th><th>Timestamp</th></tr></thead>
-                  <tbody>
-                    {pagedAuditLogs.map((log) => (
-                      <tr key={log.id}>
-                        <td>{log.action}</td>
-                        <td>{log.actor}</td>
-                        <td><span className={statusClass(log.outcome)}>{log.outcome}</span></td>
-                        <td>{log.reason ?? '—'}</td>
-                        <td title={formatDateTime(log.created_at)}>{formatDateTime(log.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PlatformObjectRecords apiName="audit_log" rows={pagedAuditLogs} nameKey="action" statusKey="outcome" columns={["actor", "reason", "created_at"]} />
                 {filteredAuditLogs.length === 0 ? <div className="empty-state large"><span>⌕</span><h3>No audit events found</h3><p>Try a different action, actor or reason.</p></div> : <div className="pagination"><span>Showing {(auditPage - 1) * auditPageSize + 1}–{Math.min(auditPage * auditPageSize, filteredAuditLogs.length)} of {filteredAuditLogs.length}</span><div><button type="button" disabled={auditPage === 1} onClick={() => setAuditPage((page) => Math.max(1, page - 1))}>Previous</button><span className="page-number">{auditPage} / {auditPageCount}</span><button type="button" disabled={auditPage === auditPageCount} onClick={() => setAuditPage((page) => Math.min(auditPageCount, page + 1))}>Next</button></div></div>}
               </div>
             )}

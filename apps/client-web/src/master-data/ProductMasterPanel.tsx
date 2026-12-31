@@ -53,6 +53,7 @@ export function ProductMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  onOpenRecordTab,
   inventoryEntitled,
   onDirtyChange,
   onMessage
@@ -64,6 +65,7 @@ export function ProductMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   inventoryEntitled: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
@@ -244,7 +246,8 @@ export function ProductMasterPanel({
       products.map((p) => ({
         id: p.id,
         name: `${p.product_code} — ${p.name}${p.base_uom_code ? ` (${p.base_uom_code})` : ''}`,
-        status: `${p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE'} · ₹${p.selling_price ?? '0.00'}`
+        status: p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE',
+        fields: { sku: p.sku ?? '—', barcode: p.primary_barcode ?? '—', category: p.category_name ?? '—', brand: p.brand_name ?? '—', sellingPrice: p.selling_price }
       })),
     [products]
   );
@@ -962,9 +965,21 @@ export function ProductMasterPanel({
         <section className="panel">
           <RecordList
             records={listRecords}
+            objectApiName="product"
+            totalCount={total}
+            columns={[
+              { id: 'name', label: 'Product', sortable: true },
+              { id: 'sku', label: 'SKU', sortable: true, defaultVisible: false },
+              { id: 'barcode', label: 'Barcode', sortable: true, defaultVisible: false },
+              { id: 'category', label: 'Category', sortable: true, defaultVisible: false },
+              { id: 'brand', label: 'Brand', sortable: true, defaultVisible: false },
+              { id: 'sellingPrice', label: 'Selling Price', sortable: true, render: (record) => formatDisplayCurrency(String(record.fields?.sellingPrice ?? '0')) },
+              { id: 'status', label: 'Status', sortable: true }
+            ]}
             loading={loading}
             hideSearch
             onOpen={(rec) => {
+              if (onOpenRecordTab) { onOpenRecordTab('product', rec.id, rec.name); return; }
               setSelectedId(rec.id);
               setFormMode('none');
               onDirtyChange?.(false);
@@ -994,6 +1009,7 @@ export function ProductMasterPanel({
         <div>
           {selectedDetail ? (
             <RecordDetail
+              objectApiName="product"
               title={`${selectedDetail.product_code} — ${selectedDetail.name}`}
               highlights={[
                 { label: 'Base UOM', value: selectedDetail.base_uom_code || '—' },

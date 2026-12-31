@@ -5,6 +5,7 @@ import { MfaPanel } from '@sv/ui';
 import type {
   AuditLogDto,
   LicenseHistoryDto,
+  PersonalMfaStatusDto,
   SystemSettingsDto,
   TenantAuthEventDto,
   TenantSecuritySessionDto
@@ -30,38 +31,35 @@ export function SecurityCenterPanel({
   const [auditFilter, setAuditFilter] = useState<'ALL' | 'PERMISSIONS'>('ALL');
   const [licHistory, setLicHistory] = useState<LicenseHistoryDto[]>([]);
   const [systemSettings, setSystemSettings] = useState<SystemSettingsDto | null>(null);
+  const [personalMfaStatus, setPersonalMfaStatus] = useState<PersonalMfaStatusDto | null>(null);
   const [mfaEnabled, setMfaEnabled] = useState(false);
   const [mfaBusy, setMfaBusy] = useState(false);
   const [mfaPassword, setMfaPassword] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
   const [mfaEnrollment, setMfaEnrollment] = useState<Awaited<ReturnType<AuthClient['enrollTotp']>> | null>(null);
   const [mfaCode, setMfaCode] = useState('');
 
   const loadAll = useCallback(async () => {
     try {
-      const [s, e, a, lh, ss] = await Promise.all([
+      const [s, e, a, lh, ss, ps] = await Promise.all([
         api.listSecuritySessions(tenantId),
         api.listSecurityAuthEvents(tenantId),
         api.listSecurityAuditLogs(tenantId, auditFilter),
         api.listTenantLicenseHistory(tenantId),
-        api.getSystemSettings(tenantId)
+        api.getSystemSettings(tenantId),
+        api.getPersonalMfaStatus(tenantId)
       ]);
       setSessions(s);
       setAuthEvents(e);
       setAudits(a);
       setLicHistory(lh);
       setSystemSettings(ss);
+      setPersonalMfaStatus(ps);
+      setMfaEnabled(ps.personal_mfa_enrolled);
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Unable to load Security Center data.', 'error');
     }
   }, [api, tenantId, auditFilter, onMessage]);
-
-  useEffect(() => {
-    let active = true;
-    void authClient.listVerifiedTotpFactors()
-      .then((factors) => active && setMfaEnabled(factors.some((factor) => factor.status === 'verified')))
-      .catch(() => active && setMfaEnabled(false));
-    return () => { active = false; };
-  }, [authClient]);
 
   async function beginMfaEnrollment() {
     setMfaBusy(true);
@@ -93,6 +91,29 @@ export function SecurityCenterPanel({
     }
   }
 
+  async function disablePersonalMfa() {
+    if (!personalMfaStatus?.can_disable_personal_mfa || !disablePassword) return;
+    if (!window.confirm('Disable personal MFA for this account? Other tenant memberships and Platform Admin protection may still require MFA.')) return;
+    setMfaBusy(true);
+    try {
+      await api.disablePersonalMfa(tenantId, { currentPassword: disablePassword, confirm: true });
+      setDisablePassword('');
+      setMfaEnabled(false);
+      setPersonalMfaStatus({
+        ...personalMfaStatus,
+        personal_mfa_enrolled: false,
+        can_disable_personal_mfa: false,
+        effective_mfa_required: false
+      });
+      onMessage('Personal MFA was disabled and active sessions were revoked. Sign in again.', 'success');
+      await authClient.signOut();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Unable to disable personal MFA.', 'error');
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
@@ -106,12 +127,16 @@ export function SecurityCenterPanel({
         <h3 style={{ marginTop: 0 }}>My Security · Two-factor authentication</h3>
         <p>This account-level setting uses the authenticated Better Auth flow. Tenant policy remains authoritative for protected API operations; client controls never bypass server guards.</p>
         <div className="rdms-grid-2">
-          <div><span className="rdms-muted">Effective tenant policy</span><strong style={{ display: 'block' }}>{systemSettings?.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL'}</strong><small className="rdms-muted">The current API exposes required/optional-compatible boolean policy only. DISABLED is not represented by the backend contract.</small></div>
-          <div><span className="rdms-muted">Personal authenticator</span><strong style={{ display: 'block' }}>{mfaEnabled ? 'Enabled' : 'Not enabled'}</strong><small className="rdms-muted">{systemSettings?.mfa_required_for_all ? 'Enrollment is required by the tenant policy; this control cannot turn it off.' : 'Optional enrollment is available. Disable is withheld until the backend exposes a secure authenticated contract.'}</small></div>
+          <div><span className="rdms-muted">Effective tenant policy</span><strong style={{ display: 'block' }}>{personalMfaStatus?.tenant_policy ?? (systemSettings?.mfa_required_for_all ? 'REQUIRED' : 'OPTIONAL')}</strong><small className="rdms-muted">The server evaluates this policy inside the tenant transaction for every protected operation.</small></div>
+          <div><span className="rdms-muted">Personal authenticator</span><strong style={{ display: 'block' }}>{mfaEnabled ? 'Enabled' : 'Not enabled'}</strong><small className="rdms-muted">{personalMfaStatus?.tenant_policy === 'DISABLED' ? 'No mandatory client MFA challenge applies to this tenant. Existing factors remain available for other scopes.' : personalMfaStatus?.tenant_policy === 'REQUIRED' ? 'Enrollment is required by the tenant policy; this control cannot turn it off.' : 'Optional enrollment and secure disable are available when no other membership or Platform Admin identity requires the factor.'}</small></div>
         </div>
-        {!mfaEnabled && !mfaEnrollment && !systemSettings?.mfa_required_for_all && <div className="actions" style={{ marginTop: 12 }}>
+        {!mfaEnabled && !mfaEnrollment && personalMfaStatus?.can_enroll && <div className="actions" style={{ marginTop: 12 }}>
           <input type="password" autoComplete="current-password" placeholder="Current password" value={mfaPassword} onChange={(event) => setMfaPassword(event.target.value)} aria-label="Current password for MFA enrollment" />
           <button type="button" className="primary" disabled={mfaBusy || !mfaPassword} onClick={() => void beginMfaEnrollment()}>Enable authenticator</button>
+        </div>}
+        {mfaEnabled && !mfaEnrollment && personalMfaStatus?.can_disable_personal_mfa && <div className="actions" style={{ marginTop: 12 }}>
+          <input type="password" autoComplete="current-password" placeholder="Current password to disable" value={disablePassword} onChange={(event) => setDisablePassword(event.target.value)} aria-label="Current password to disable personal MFA" />
+          <button type="button" disabled={mfaBusy || !disablePassword} onClick={() => void disablePersonalMfa()}>Disable personal MFA</button>
         </div>}
         {mfaEnrollment && <div style={{ marginTop: 12 }}><MfaPanel title="Complete personal authenticator enrollment" qrCode={mfaEnrollment.qrCode} totpUri={mfaEnrollment.totpUri} secret={mfaEnrollment.secret} backupCodes={mfaEnrollment.backupCodes} code={mfaCode} busy={mfaBusy} onCodeChange={setMfaCode} onVerify={verifyMfaEnrollment} onCancel={() => { setMfaEnrollment(null); setMfaCode(''); }} /></div>}
       </section>

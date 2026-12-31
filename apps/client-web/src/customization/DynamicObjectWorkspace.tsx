@@ -13,7 +13,7 @@ import type {
   WorkflowExecutionDto,
   WorkflowTaskDto
 } from '@sv/shared-types';
-import { RecordDetail, RecordList, type ListRecord } from '@sv/ui';
+import { ObjectListView, RecordDetail, resolveEnterpriseObjectMetadata, type ListRecord, type RecordDetailSection } from '@sv/ui';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -50,6 +50,7 @@ export function DynamicObjectWorkspace({
   const [search, setSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [records, setRecords] = useState<DynamicRecordDto[]>([]);
+  const [listLoading, setListLoading] = useState(false);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
 
@@ -120,6 +121,7 @@ export function DynamicObjectWorkspace({
 
   const loadRecords = useCallback(async () => {
     if (!runtime) return;
+    setListLoading(true);
     try {
       const res = await api.listDynamicRecords(tenantId, objectApiName, {
         viewId: selectedViewId || undefined,
@@ -132,6 +134,8 @@ export function DynamicObjectWorkspace({
       setTotal(res.total);
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Unable to query records.', 'error');
+    } finally {
+      setListLoading(false);
     }
   }, [api, tenantId, objectApiName, runtime, selectedViewId, search, showArchived, offset, onMessage]);
 
@@ -315,15 +319,52 @@ export function DynamicObjectWorkspace({
   }
 
   const activeView = runtime.listViews.find((v) => v.id === selectedViewId) ?? null;
-  const visibleColumns = activeView?.columns_json?.length
+  const visibleColumns = (activeView?.columns_json?.length
     ? activeView.columns_json
-    : ['name', 'record_number', ...runtime.fields.slice(0, 4).map((f) => f.api_name)];
+    : ['name', 'record_number', ...runtime.fields.filter((field) => field.effectiveRead).slice(0, 4).map((field) => field.api_name)]
+  ).filter((column) => ['name', 'record_number', 'created_at'].includes(column) || runtime.fields.some((field) => field.api_name === column && field.effectiveRead));
 
   const listRecords: ListRecord[] = records.map((r) => ({
     id: r.id,
     name: r.record_number ? `${r.record_number} — ${r.name}` : r.name,
-    status: r.archived ? 'ARCHIVED' : 'ACTIVE'
+    status: r.archived ? 'ARCHIVED' : 'ACTIVE',
+    fields: {
+      record_number: r.record_number,
+      created_at: r.created_at,
+      version: `v${r.version}`,
+      ...Object.fromEntries(runtime.fields.filter((field) => field.effectiveRead).map((field) => [field.api_name, r.data_json[field.api_name]]))
+    }
   }));
+  const objectViewMetadata = resolveEnterpriseObjectMetadata(objectApiName, {
+    label: runtime.object.singular_label,
+    pluralLabel: runtime.object.plural_label,
+    icon: 'box'
+  });
+  const recordInfoFields = {
+    ID: selectedDetail?.record.id ?? '',
+    Name: selectedDetail?.record.name ?? '',
+    Number: selectedDetail?.record.record_number ?? '—',
+    Version: selectedDetail ? `v${selectedDetail.record.version}` : '',
+    Status: selectedDetail ? selectedDetail.record.archived ? 'ARCHIVED' : 'ACTIVE' : ''
+  };
+  const safeDetailFields = Object.fromEntries(runtime.fields.filter((field) => field.effectiveRead).map((field) => {
+    const value = selectedDetail?.record.data_json?.[field.api_name];
+    return [field.label, Array.isArray(value) ? value.join(', ') : String(value ?? '—')];
+  }));
+  const detailSections: RecordDetailSection[] | undefined = activeLayout?.sections_json?.length && selectedDetail
+    ? [
+        { id: 'record', title: 'Record Information', fields: recordInfoFields, defaultOpen: true },
+        ...activeLayout.sections_json.map((section) => ({
+          id: section.id,
+          title: section.title,
+          defaultOpen: false,
+          fields: Object.fromEntries(section.fields.flatMap((item) => {
+            const field = runtime.fields.find((candidate) => candidate.api_name === item.fieldApiName && candidate.effectiveRead);
+            return field && Object.prototype.hasOwnProperty.call(safeDetailFields, field.label) ? [[field.label, safeDetailFields[field.label] ?? '—']] : [];
+          }))
+        }))
+      ]
+    : undefined;
 
   function renderFieldInput(field: CustomFieldDto & { effectiveRead: boolean; effectiveEdit: boolean }) {
     const val = formData[field.api_name];
@@ -453,7 +494,7 @@ export function DynamicObjectWorkspace({
             id: 'default',
             title: `${runtime.object.singular_label} Fields`,
             columns: 2,
-            fields: runtime.fields.map((f) => ({ fieldApiName: f.api_name }))
+            fields: runtime.fields.filter((field) => field.effectiveRead).map((field) => ({ fieldApiName: field.api_name }))
           }
         ];
 
@@ -698,7 +739,7 @@ export function DynamicObjectWorkspace({
                 >
                   {sec.fields.map((item) => {
                     const f = runtime.fields.find((cf) => cf.api_name === item.fieldApiName);
-                    if (!f) return null;
+                    if (!f || !f.effectiveRead) return null;
                     return (
                       <label key={f.api_name}>
                         {f.label} {f.required || item.requiredUi ? '*' : ''}
@@ -720,73 +761,44 @@ export function DynamicObjectWorkspace({
       )}
 
       <section className="panel">
-        <h3>
-          Records ({total}) {activeView ? `· View: ${activeView.name}` : ''}
-        </h3>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                {visibleColumns.map((col) => (
-                  <th key={col}>{runtime.fields.find((f) => f.api_name === col)?.label ?? col}</th>
-                ))}
-                <th>Version</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((r) => (
-                <tr key={r.id}>
-                  {visibleColumns.map((col) => {
-                    const val =
-                      col === 'name'
-                        ? r.name
-                        : col === 'record_number'
-                          ? r.record_number
-                          : col === 'created_at'
-                            ? r.created_at
-                            : r.data_json?.[col];
-                    return <td key={col}>{Array.isArray(val) ? val.join(', ') : String(val ?? '—')}</td>;
-                  })}
-                  <td>v{r.version}</td>
-                  <td>
-                    <button type="button" onClick={() => openRecord(r.id)}>
-                      Open
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {records.length === 0 && (
-                <tr>
-                  <td colSpan={visibleColumns.length + 2}>No records match the active view or search.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
+        <ObjectListView
+          objectApiName={objectApiName}
+          metadata={objectViewMetadata}
+          title={`${runtime.object.plural_label}${activeView ? ` · View: ${activeView.name}` : ''}`}
+          records={listRecords}
+          totalCount={total}
+          loading={listLoading}
+          hideToolbar
+          hidePagination
+          columns={[
+            ...visibleColumns.map((column) => ({
+              id: column,
+              label: column === 'name' ? runtime.object.record_name_label : column === 'record_number' ? 'Record Number' : column === 'created_at' ? 'Created' : runtime.fields.find((field) => field.api_name === column)?.label ?? column,
+              sortable: false,
+              render: (record: ListRecord) => {
+                const value = column === 'name' ? record.name : record.fields?.[column];
+                return Array.isArray(value) ? value.join(', ') : String(value ?? '—');
+              }
+            })),
+            { id: 'version', label: 'Version', sortable: false }
+          ]}
+          onOpen={(record) => onOpenRecordTab ? onOpenRecordTab(objectApiName, record.id, record.name) : openRecord(record.id)}
+        />
         <div className="actions" style={{ marginTop: 10 }}>
-          <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 20))}>
-            Previous
-          </button>
-          <button type="button" disabled={offset + 20 >= total} onClick={() => setOffset(offset + 20)}>
-            Next
-          </button>
+          <button type="button" disabled={offset === 0 || listLoading} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</button>
+          <button type="button" disabled={offset + 20 >= total || listLoading} onClick={() => setOffset(offset + 20)}>Next</button>
         </div>
-
-        <details style={{ marginTop: 12 }}>
-          <summary style={{ cursor: 'pointer' }}>Standard RDMS Quick List ({listRecords.length})</summary>
-          <RecordList records={listRecords} onOpen={(rec) => openRecord(rec.id)} />
-        </details>
       </section>
 
       {selectedDetail && (
         <RecordDetail
+          objectApiName={objectApiName}
+          metadata={objectViewMetadata}
           title={`${selectedDetail.record.record_number ? `${selectedDetail.record.record_number} · ` : ''}${selectedDetail.record.name}`}
           highlights={(() => {
             const hlKeys = activeLayout?.highlights_fields_json?.length
               ? activeLayout.highlights_fields_json
-              : ['record_number', ...runtime.fields.slice(0, 3).map((f) => f.api_name)];
+              : ['record_number', ...runtime.fields.filter((field) => field.effectiveRead).slice(0, 3).map((field) => field.api_name)];
             const out: Array<{ label: string; value: string }> = [
               { label: 'Version', value: `v${selectedDetail.record.version}` },
               { label: 'Status', value: selectedDetail.record.archived ? 'ARCHIVED' : 'ACTIVE' }
@@ -797,7 +809,7 @@ export function DynamicObjectWorkspace({
                 out.push({ label: 'Record #', value: selectedDetail.record.record_number });
               } else {
                 const fieldMeta = runtime.fields.find((f) => f.api_name === key);
-                if (fieldMeta) {
+                if (fieldMeta?.effectiveRead) {
                   const val = selectedDetail.record.data_json?.[key];
                   out.push({
                     label: fieldMeta.label,
@@ -808,21 +820,8 @@ export function DynamicObjectWorkspace({
             }
             return out.slice(0, 6);
           })()}
-          fields={{
-            ID: selectedDetail.record.id,
-            Name: selectedDetail.record.name,
-            ...(selectedDetail.record.record_number
-              ? { Number: selectedDetail.record.record_number }
-              : {}),
-            Version: `v${selectedDetail.record.version}`,
-            Status: selectedDetail.record.archived ? 'ARCHIVED' : 'ACTIVE',
-            ...Object.fromEntries(
-              runtime.fields.map((f) => {
-                const v = selectedDetail.record.data_json?.[f.api_name];
-                return [f.label, Array.isArray(v) ? v.join(', ') : String(v ?? '—')];
-              })
-            )
-          }}
+          fields={{ ...recordInfoFields, ...safeDetailFields }}
+          sections={detailSections}
           related={
             recordInsights && recordInsights.relatedLists.length > 0 ? (
               <div style={{ display: 'grid', gap: 12 }}>
