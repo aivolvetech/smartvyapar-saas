@@ -68,10 +68,18 @@ const apiJson = async (cookie, route, method = 'GET', body) => {
 };
 const cookie = (value) => { const [name, ...rest] = value.split('='); return { name, value: rest.join('='), url: clientUrl }; };
 const workspaceReady = async (page) => {
+  const prefsLoaded = page
+    .waitForResponse((r) => r.url().includes('/workspace/preferences') && r.request().method() === 'GET', { timeout: 10000 })
+    .catch(() => null);
+  const orgsLoaded = page
+    .waitForResponse((r) => r.url().includes('/organizations') && r.request().method() === 'GET', { timeout: 10000 })
+    .catch(() => null);
   await page.goto(clientUrl, { waitUntil: 'networkidle' });
   const picker = page.locator('.workspace-picker-list button').first();
   if (await picker.count()) await picker.click();
   await page.locator('.rdms-app').waitFor();
+  await Promise.all([prefsLoaded, orgsLoaded]);
+  await page.waitForLoadState('networkidle');
 };
 const distribution = (page) => page.locator('[data-testid="distribution-workspace"]:visible').last();
 const waitFor = async (read, predicate, label) => {
@@ -129,6 +137,8 @@ try {
   await workspaceReady(approvalPage);
   await navigateWorkspace(approvalPage, 'Secondary Sales Orders');
   const approvalPanel = distribution(approvalPage);
+  await approvalPanel.waitFor();
+  await approvalPage.waitForLoadState('networkidle');
   await approvalPanel.getByRole('button', { name: 'Approve', exact: true }).click();
   await waitFor(() => request(synthetic.approver.cookie, '/distribution', '/orders'), (rows) => rows.some((row) => row.id === order.id && row.status === 'APPROVED'), 'order approval');
   await approvalPanel.getByRole('button', { name: 'Ready for dispatch', exact: true }).click();
