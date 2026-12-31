@@ -248,6 +248,15 @@ function buildPortalBetterAuth(
               [sessionId]
             );
             await recordAuthEvent(user?.id ?? null, user?.email ?? '', 'MFA_VERIFIED', ctx.headers);
+            if (user?.id) {
+              await handleSuccessfulLoginSecurity(pool, emailService, {
+                userId: user.id,
+                email: user.email ?? '',
+                name: user.name,
+                ipAddress: extractIp(ctx.headers),
+                userAgent: ctx.headers?.get('user-agent')
+              }).catch(() => undefined);
+            }
           }
           return;
         }

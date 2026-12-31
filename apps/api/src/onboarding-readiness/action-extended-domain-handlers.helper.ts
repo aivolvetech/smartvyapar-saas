@@ -726,11 +726,51 @@ export function buildExtendedDomainActionDefinitions(deps: ExtendedDomainHandler
         }
         if (!orderId) return { valid: false, missingFields: ['orderNumber'], clarificationPrompt: 'Specify the purchase order number or ID.' };
         const order = await deps.purchaseOrders.document(runtime.client, runtime.ctx, 'ORDER', orderId);
-        const lines = await deps.purchaseOrders.lines(runtime.client, runtime.ctx.tenantId, orderId);
+        const orgMatchingMode = await deps.purchasePosting.matchingMode(runtime.client, runtime.ctx.tenantId, order.organization_id);
+        let matching: 'TWO_WAY' | 'THREE_WAY' = parsed.data.receiptId ? 'THREE_WAY' : orgMatchingMode;
+        let resolvedReceiptId = parsed.data.receiptId;
+        if (matching === 'THREE_WAY' && !resolvedReceiptId) {
+          const postedReceipts = (
+            await runtime.client.query<{ id: string }>(
+              `SELECT id FROM sv_data.purchase_document
+               WHERE tenant_id = $1 AND kind = 'RECEIPT' AND order_id = $2 AND status = 'POSTED'
+               ORDER BY created_at ASC`,
+              [runtime.ctx.tenantId, orderId]
+            )
+          ).rows;
+          if (postedReceipts.length === 1) {
+            resolvedReceiptId = postedReceipts[0]!.id;
+          } else {
+            return {
+              valid: false,
+              missingFields: ['receiptId'],
+              clarificationPrompt: postedReceipts.length === 0
+                ? 'Organization uses 3-way matching; please post a goods receipt first or provide receiptId.'
+                : 'Multiple posted goods receipts exist for this purchase order; please specify receiptId.'
+            };
+          }
+        }
+        if (resolvedReceiptId) {
+          const receiptRow = (
+            await runtime.client.query<{ id: string }>(
+              `SELECT id FROM sv_data.purchase_document
+               WHERE tenant_id = $1 AND id = $2 AND kind = 'RECEIPT' AND order_id = $3 AND status = 'POSTED'`,
+              [runtime.ctx.tenantId, resolvedReceiptId, orderId]
+            )
+          ).rows[0];
+          if (!receiptRow) {
+            return { valid: false, validationErrors: ['Selected receiptId is not a posted goods receipt for this purchase order.'] };
+          }
+          matching = 'THREE_WAY';
+        }
+        const sourceDocId = matching === 'THREE_WAY' ? resolvedReceiptId! : orderId;
+        const lines = await deps.purchaseOrders.lines(runtime.client, runtime.ctx.tenantId, sourceDocId);
         return {
           valid: true,
           normalizedInput: {
             ...parsed.data,
+            receiptId: resolvedReceiptId,
+            matching,
             order,
             lines,
             documentDate: parsed.data.documentDate ?? todayIso(),
@@ -745,14 +785,14 @@ export function buildExtendedDomainActionDefinitions(deps: ExtendedDomainHandler
           category: 'PURCHASE',
           riskLevel: 'HIGH',
           title: 'Create Purchase Invoice',
-          summary: `Create ${input.draft ? 'DRAFT ' : 'and post '}Purchase Invoice for PO ${input.order.number} (Ref: ${input.reference}).`,
+          summary: `Create ${input.draft ? 'DRAFT ' : 'and post '}Purchase Invoice for PO ${input.order.number} (Ref: ${input.reference}, ${input.matching}).`,
           resolvedRecords: [{ entityType: 'purchase_order', id: input.order.id, codeOrNumber: input.order.number, label: input.order.number }],
           requiredApprovals: ['MFA (AAL2)'],
           warnings: ['Requires MFA (AAL2). Matches open order/receipt lines without duplicating stock receipts.'],
           dependencies: [],
           requiresMfa: true,
           expiresAt: defaultExpiresAt(),
-          payload: { orderId: input.order.id, reference: input.reference, documentDate: input.documentDate }
+          payload: { orderId: input.order.id, receiptId: input.receiptId ?? null, matching: input.matching, reference: input.reference, documentDate: input.documentDate }
         };
       },
       async execute(runtime, input) {
@@ -764,7 +804,7 @@ export function buildExtendedDomainActionDefinitions(deps: ExtendedDomainHandler
             idempotencyKey: runtime.idempotencyKey,
             documentDate: input.documentDate,
             reference: input.reference,
-            matching: input.receiptId ? 'THREE_WAY' : 'TWO_WAY',
+            matching: input.matching as 'TWO_WAY' | 'THREE_WAY',
             freight: '0',
             additionalCharges: '0',
             rounding: '0',

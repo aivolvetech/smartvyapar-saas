@@ -421,7 +421,7 @@ export function buildAdminAccountingDistCustomActionDefinitions(
       async execute(runtime, input) {
         if (input.active) await assertAndConsumeQuota(runtime.client, runtime.ctx.tenantId, 'active_users', 1);
         const upd = await runtime.client.query(
-          `UPDATE sv_control.membership SET active = $3, updated_at = now() WHERE tenant_id = $1 AND user_id = $2 RETURNING user_id, active`,
+          `UPDATE sv_control.membership SET active = $3 WHERE tenant_id = $1 AND user_id = $2 RETURNING user_id, active`,
           [runtime.ctx.tenantId, input.targetUserId, input.active]
         );
         if (!upd.rowCount) throw new Error('Tenant membership not found.');

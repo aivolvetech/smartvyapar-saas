@@ -224,7 +224,8 @@ test(
       assert.equal(prefJson.effective_mfa_required, false);
       assert.equal(prefJson.shared_factor_preserved, true);
 
-      // Sign in as clientOnly on a NEW device (aal1!) -> works in Tenant A, STILL blocked in REQUIRED Tenant B!
+      // Shared MFA factor preserved: signing in on a NEW device challenges with TOTP (cannot bypass Tenant B MFA),
+      // creates a 2nd session, and fires NEW_DEVICE_LOGIN alert.
       const newDeviceUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Firefox/135.0';
       const newDevSignIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
         method: 'POST',
@@ -232,12 +233,48 @@ test(
         body: JSON.stringify({ email: clientEmail, password: clientPass })
       });
       assert.equal(newDevSignIn.status, 200);
-      const clientNewDevAal1Cookie = newDevSignIn.headers.get('set-cookie').split(';')[0];
-
-      const tenantAOkAal1 = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
-        headers: { cookie: clientNewDevAal1Cookie, origin }
+      const pendingTwoFactorCookie = newDevSignIn.headers.get('set-cookie').split(';')[0];
+      const newDevTotp = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: pendingTwoFactorCookie,
+          origin,
+          'user-agent': newDeviceUa
+        },
+        body: JSON.stringify({ code: totpCode(clientOnly.totpSecret) })
       });
-      assert.equal(tenantAOkAal1.status, 200);
+      assert.equal(newDevTotp.status, 200);
+      const clientNewDevCookie = newDevTotp.headers.get('set-cookie').split(';')[0];
+
+      const tenantAOkAfterTotp = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
+        headers: { cookie: clientNewDevCookie, origin }
+      });
+      assert.equal(tenantAOkAfterTotp.status, 200);
+
+      // Separate multi-tenant user without TOTP enrolled (aal1): allowed in OPTIONAL Tenant A, STILL blocked in REQUIRED Tenant B!
+      const dualAal1Email = `dual-aal1-${randomUUID().slice(0, 6)}@test.invalid`;
+      const dualAal1User = await createUser(authBundle, admin, dualAal1Email, 'DualAal1!987654', false);
+      await admin.query(
+        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+         VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read']::text[]),
+                ($3, $2, 'OWNER', true, ARRAY['core.context.read','admin.company']::text[])
+         ON CONFLICT (tenant_id, user_id) DO UPDATE SET active=true`,
+        [tenantB, dualAal1User.id, f.tenant]
+      );
+      await admin.query(
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
+        [f.tenant, dualAal1User.id, f.owner.id]
+      );
+      assert.equal(
+        (await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, { headers: { cookie: dualAal1User.cookie, origin } })).status,
+        200
+      );
+      assert.equal(
+        (await fetch(`${baseUrl}/v1/tenants/${tenantB}/system-settings`, { headers: { cookie: dualAal1User.cookie, origin } })).status,
+        403
+      );
 
       // Also verify New Device Security Alert + Personal Session Listing + Single Session Revocation!
       const alertsRes = await fetch(`${baseUrl}/v1/account/security/alerts`, {
@@ -256,7 +293,7 @@ test(
       assert.ok(sessions.length >= 2);
       assert.doesNotMatch(JSON.stringify(sessions), /"token"|"secret"|"password"/i);
 
-      // Revoke other sessions from clientOnly -> clientNewDevAal1Cookie immediately fails (401)!
+      // Revoke other sessions from clientOnly -> clientNewDevCookie immediately fails (401)!
       const revOthers = await fetch(`${baseUrl}/v1/account/security/sessions/revoke-others`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: clientOnly.cookie, origin },
@@ -264,7 +301,7 @@ test(
       });
       assert.equal(revOthers.status, 200);
       assert.equal(
-        (await fetch(`${baseUrl}/v1/account/security/sessions`, { headers: { cookie: clientNewDevAal1Cookie, origin } })).status,
+        (await fetch(`${baseUrl}/v1/account/security/sessions`, { headers: { cookie: clientNewDevCookie, origin } })).status,
         401
       );
 
