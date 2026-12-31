@@ -70,6 +70,7 @@ const browser = await chromium.launch({
 const consoleErrors = [];
 const pageErrors = [];
 const serverErrors = [];
+const httpErrors = [];
 
 try {
   const f = await fixture(admin, authBundle);
@@ -77,6 +78,19 @@ try {
     `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
      SELECT $1, code, true FROM sv_control.feature_catalog
      ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
+    [f.tenant]
+  );
+  const allPerms = await admin.query(`SELECT code FROM sv_control.permission`);
+  await admin.query(
+    `UPDATE sv_control.membership SET grants = $2::text[] WHERE tenant_id = $1 AND user_id = $3`,
+    [f.tenant, allPerms.rows.map((r) => r.code), f.owner.id]
+  );
+  await admin.query(
+    `INSERT INTO sv_control.ai_tenant_config
+       (tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled, provider_mode, max_workflow_steps, daily_action_limit)
+     VALUES ($1, true, true, true, true, 'DETERMINISTIC', 10, 500)
+     ON CONFLICT (tenant_id) DO UPDATE SET
+       ai_enabled=true, bi_enabled=true, action_agent_enabled=true, multi_step_workflow_enabled=true`,
     [f.tenant]
   );
 
@@ -133,7 +147,10 @@ try {
   const cPage = await clientCtx.newPage();
   cPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`client:${m.text()}`); });
   cPage.on('pageerror', (e) => pageErrors.push(`client:${e.message}`));
-  cPage.on('response', (r) => { if (r.status() >= 500) serverErrors.push(`client:${r.status()} ${r.url()}`); });
+  cPage.on('response', (r) => {
+    if (r.status() >= 500) serverErrors.push(`client:${r.status()} ${r.url()}`);
+    else if (r.status() >= 400) httpErrors.push(`client:${r.status()} ${r.url()}`);
+  });
 
   await cPage.goto(clientUrl, { waitUntil: 'networkidle' });
   const wsBtn = cPage.locator('.workspace-picker-list button').first();
@@ -194,7 +211,10 @@ try {
   const pPage = await platCtx.newPage();
   pPage.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`platform:${m.text()}`); });
   pPage.on('pageerror', (e) => pageErrors.push(`platform:${e.message}`));
-  pPage.on('response', (r) => { if (r.status() >= 500) serverErrors.push(`platform:${r.status()} ${r.url()}`); });
+  pPage.on('response', (r) => {
+    if (r.status() >= 500) serverErrors.push(`platform:${r.status()} ${r.url()}`);
+    else if (r.status() >= 400) httpErrors.push(`platform:${r.status()} ${r.url()}`);
+  });
 
   await pPage.goto(platformUrl, { waitUntil: 'networkidle' });
   await pPage.waitForSelector('.nav-group-toggle');
@@ -227,6 +247,7 @@ try {
 
   assert.deepEqual(pageErrors, [], `Uncaught page errors: ${pageErrors.join('; ')}`);
   assert.deepEqual(serverErrors, [], `HTTP 5xx errors: ${serverErrors.join('; ')}`);
+  assert.deepEqual(httpErrors, [], `HTTP 4xx errors: ${httpErrors.join('; ')}`);
   assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
   console.info('Enterprise Object View & 6-viewport browser acceptance passed cleanly!');
 } finally {
