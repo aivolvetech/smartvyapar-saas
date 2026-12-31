@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
+import { parseEnv } from '../apps/api/dist/config/env.js';
+import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
 import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
-import { createSalesFixture, startApi, stopApi } from './helpers/sales-fixture.mjs';
+import { baseUrl, fixture, localQa, origin, startApi, stopApi } from './helpers/sales-fixture.mjs';
 
-const DB_URL = process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL;
-
-async function createAal1User(authBundle, adminPool, apiOrigin, origin, email, password) {
+async function createAal1User(authBundle, adminPool, apiOrigin, reqOrigin, email, password) {
   const ctx = await authBundle.auth.$context;
   const created = await ctx.internalAdapter.createUser({
     email,
@@ -27,7 +28,7 @@ async function createAal1User(authBundle, adminPool, apiOrigin, origin, email, p
   );
   const signInRes = await fetch(`${apiOrigin}/api/auth/sign-in/email`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin },
+    headers: { 'content-type': 'application/json', origin: reqOrigin },
     body: JSON.stringify({ email, password })
   });
   assert.equal(signInRes.status, 200);
@@ -37,20 +38,29 @@ async function createAal1User(authBundle, adminPool, apiOrigin, origin, email, p
 
 test(
   'Tenant MFA LIVE: Platform policy management, REQUIRED/OPTIONAL/DISABLED enforcement, personal disable, AI actions & multi-tenant isolation',
-  { skip: !DB_URL },
+  { skip: localQa ? false : 'Requires disposable local QA database', timeout: 240_000 },
   async () => {
-    const f = await createSalesFixture();
-    const { admin, apiOrigin, origin, app, authBundle } = await startApi();
+    const admin = new pg.Pool({ connectionString: process.env.ADMIN_DATABASE_URL });
+    const authBundle = createBetterAuthInstance(parseEnv({ ...process.env, BETTER_AUTH_URL: baseUrl }));
+    let api;
     try {
-      const api = { app, authBundle };
-      // Enable AI action agent for tenant A
+      api = await startApi();
+      const f = await fixture(admin, authBundle);
+
+      // Enable all entitlements + AI action agent for Tenant A
+      await admin.query(
+        `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
+         SELECT $1, code, true FROM sv_control.feature_catalog
+         ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
+        [f.tenant]
+      );
       await admin.query(
         `INSERT INTO sv_control.ai_tenant_config (
            tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled,
            provider_mode, monthly_request_quota, daily_rate_limit, daily_action_limit
          ) VALUES ($1, true, true, true, true, 'DETERMINISTIC', 500, 200, 100)
          ON CONFLICT (tenant_id) DO UPDATE
-           SET ai_enabled = true, bi_enabled = true, action_agent_enabled = true`,
+           SET ai_enabled = true, bi_enabled = true, action_agent_enabled = true, multi_step_workflow_enabled = true`,
         [f.tenant]
       );
 
@@ -58,17 +68,17 @@ test(
       const platAal1 = await createAal1User(
         authBundle,
         admin,
-        apiOrigin,
+        baseUrl,
         origin,
-        `plat-aal1-${randomUUID().slice(0, 6)}@test.local`,
+        `plat-aal1-${randomUUID().slice(0, 6)}@test.invalid`,
         'PlatPass!12345'
       );
       const platAal2 = await createBaUserWithSession(
         authBundle,
         admin,
-        apiOrigin,
+        baseUrl,
         origin,
-        `plat-aal2-${randomUUID().slice(0, 6)}@test.local`,
+        `plat-aal2-${randomUUID().slice(0, 6)}@test.invalid`,
         'PlatPass!12345'
       );
       for (const opId of [platAal1.id, platAal2.id]) {
@@ -81,7 +91,7 @@ test(
       }
 
       // 1. Platform operator without aal2 is rejected (403)
-      const platDenyRes = await fetch(`${apiOrigin}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
+      const platDenyRes = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', cookie: platAal1.cookie, origin },
         body: JSON.stringify({ mfaPolicy: 'REQUIRED', confirm: true, reason: 'Enforce strict MFA' })
@@ -89,7 +99,7 @@ test(
       assert.equal(platDenyRes.status, 403);
 
       // 2. Platform operator with aal2 sets Tenant A to REQUIRED with audit
-      const platSetReq = await fetch(`${apiOrigin}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
+      const platSetReq = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', cookie: platAal2.cookie, origin },
         body: JSON.stringify({ mfaPolicy: 'REQUIRED', confirm: true, reason: 'Initial compliance policy' })
@@ -103,14 +113,14 @@ test(
       const aal1User = await createAal1User(
         authBundle,
         admin,
-        apiOrigin,
+        baseUrl,
         origin,
-        `owner-aal1-${randomUUID().slice(0, 6)}@test.local`,
+        `owner-aal1-${randomUUID().slice(0, 6)}@test.invalid`,
         'OwnerPass!12345'
       );
       await admin.query(
-        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active)
-         VALUES ($1, $2, 'OWNER', true)`,
+        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+         VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read','admin.company','ai.action.use','sales.orders.create']::text[])`,
         [f.tenant, aal1User.id]
       );
       await admin.query(
@@ -123,7 +133,7 @@ test(
       );
 
       // Status discovery succeeds at aal1, but disable is rejected (403) and system-settings is rejected (403)
-      const reqStatus = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/status`, {
+      const reqStatus = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/status`, {
         headers: { cookie: aal1User.cookie, origin }
       });
       assert.equal(reqStatus.status, 200);
@@ -131,12 +141,12 @@ test(
       assert.equal(reqStatusJson.tenant_policy, 'REQUIRED');
       assert.equal(reqStatusJson.can_disable_personal_mfa, false);
 
-      const reqSettingsBlocked = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/system-settings`, {
+      const reqSettingsBlocked = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         headers: { cookie: aal1User.cookie, origin }
       });
       assert.equal(reqSettingsBlocked.status, 403);
 
-      const reqDisableBlocked = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/disable`, {
+      const reqDisableBlocked = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/disable`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: aal1User.cookie, origin },
         body: JSON.stringify({ currentPassword: aal1User.password, confirm: true })
@@ -144,19 +154,19 @@ test(
       assert.equal(reqDisableBlocked.status, 403);
 
       // 4. Switch Tenant A to OPTIONAL; aal1 user without MFA can run business + AI actions
-      const platSetOpt = await fetch(`${apiOrigin}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
+      const platSetOpt = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', cookie: platAal2.cookie, origin },
         body: JSON.stringify({ mfaPolicy: 'OPTIONAL', confirm: true, reason: 'Allow user choice' })
       });
       assert.equal(platSetOpt.status, 200);
 
-      const optSettingsOk = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/system-settings`, {
+      const optSettingsOk = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         headers: { cookie: aal1User.cookie, origin }
       });
       assert.equal(optSettingsOk.status, 200);
 
-      const optAiPreview = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
+      const optAiPreview = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: aal1User.cookie, origin },
         body: JSON.stringify({
@@ -165,8 +175,8 @@ test(
           branchId: f.branch,
           warehouseId: f.warehouse,
           rawInput: {
-            customerId: f.customerId,
-            lines: [{ productId: f.productId, quantity: '1', unitPrice: '100.0000' }]
+            customerId: f.customer,
+            lines: [{ productId: f.product, quantity: '1', unitPrice: '100.0000' }]
           }
         })
       });
@@ -174,7 +184,7 @@ test(
       const optAiPreviewJson = await optAiPreview.json();
       assert.equal(optAiPreviewJson.plan.preview.requiresMfa, false);
       const optAiConfirm = await fetch(
-        `${apiOrigin}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/${optAiPreviewJson.plan.id}/confirm`,
+        `${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/${optAiPreviewJson.plan.id}/confirm`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie: aal1User.cookie, origin },
@@ -189,26 +199,18 @@ test(
       );
       assert.equal(optAiConfirm.status, 201);
 
-      // 5. Personal MFA disable on f.owner (aal2 enrolled in OPTIONAL tenant)
-      const badPwdDisable = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/disable`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', cookie: f.owner.cookie, origin },
-        body: JSON.stringify({ currentPassword: 'WrongPassword!1', confirm: true })
-      });
-      assert.equal(badPwdDisable.status, 401);
-
-      // f.owner password in sales-fixture.mjs: verify/update or test with freshly enrolled user
+      // 5. Personal MFA disable on enrolled user in OPTIONAL tenant
       const optEnrolled = await createBaUserWithSession(
         authBundle,
         admin,
-        apiOrigin,
+        baseUrl,
         origin,
-        `opt-enrolled-${randomUUID().slice(0, 6)}@test.local`,
+        `opt-enrolled-${randomUUID().slice(0, 6)}@test.invalid`,
         'OptEnrolled!12345'
       );
       await admin.query(
-        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active)
-         VALUES ($1, $2, 'MANAGER', true)`,
+        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+         VALUES ($1, $2, 'MANAGER', true, ARRAY['core.context.read']::text[])`,
         [f.tenant, optEnrolled.id]
       );
       await admin.query(
@@ -220,7 +222,14 @@ test(
         [f.tenant, optEnrolled.id, f.owner.id]
       );
 
-      const disableOk = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/disable`, {
+      const badPwdDisable = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/disable`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: optEnrolled.cookie, origin },
+        body: JSON.stringify({ currentPassword: 'WrongPassword!1', confirm: true })
+      });
+      assert.equal(badPwdDisable.status, 401);
+
+      const disableOk = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/disable`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: optEnrolled.cookie, origin },
         body: JSON.stringify({ currentPassword: 'OptEnrolled!12345', confirm: true })
@@ -231,21 +240,21 @@ test(
       assert.ok(disableOkJson.sessions_revoked >= 1);
 
       // Stale session cookie must be rejected (401)
-      const staleSessionRes = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/status`, {
+      const staleSessionRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/status`, {
         headers: { cookie: optEnrolled.cookie, origin }
       });
       assert.equal(staleSessionRes.status, 401);
 
       // 6. Switch Tenant A to DISABLED; aal1 owner can run CORE_ADMIN system-settings without MFA,
       //    while Platform Admin still requires aal2 AND cross-tenant REQUIRED Tenant B rejects aal1User!
-      const platSetDis = await fetch(`${apiOrigin}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
+      const platSetDis = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', cookie: platAal2.cookie, origin },
         body: JSON.stringify({ mfaPolicy: 'DISABLED', confirm: true, reason: 'Client requested MFA off' })
       });
       assert.equal(platSetDis.status, 200);
 
-      const disabledAdminPatch = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/system-settings`, {
+      const disabledAdminPatch = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', cookie: aal1User.cookie, origin },
         body: JSON.stringify({ sessionTimeoutMinutes: 60 })
@@ -253,7 +262,7 @@ test(
       assert.equal(disabledAdminPatch.status, 200);
 
       // Platform Admin still denies aal1 even when tenant is DISABLED
-      const platStillNeedsMfa = await fetch(`${apiOrigin}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
+      const platStillNeedsMfa = await fetch(`${baseUrl}/v1/platform/tenants/${f.tenant}/mfa-policy`, {
         headers: { cookie: platAal1.cookie, origin }
       });
       assert.equal(platStillNeedsMfa.status, 403);
@@ -274,19 +283,18 @@ test(
          VALUES ($1, $2, 'OWNER', true)`,
         [tenantB, aal1User.id]
       );
-      const tenantBDenied = await fetch(`${apiOrigin}/v1/tenants/${tenantB}/system-settings`, {
+      const tenantBDenied = await fetch(`${baseUrl}/v1/tenants/${tenantB}/system-settings`, {
         headers: { cookie: aal1User.cookie, origin }
       });
       assert.equal(tenantBDenied.status, 403);
 
       // Outsider cross-tenant denial in DISABLED Tenant A
-      const outsiderDenied = await fetch(`${apiOrigin}/v1/tenants/${f.tenant}/mfa/status`, {
+      const outsiderDenied = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/mfa/status`, {
         headers: { cookie: f.outsider.cookie, origin }
       });
       assert.equal(outsiderDenied.status, 403);
-
-      await stopApi(api);
     } finally {
+      await stopApi(api);
       await admin.end();
     }
   }
