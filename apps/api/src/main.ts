@@ -28,8 +28,9 @@ async function bootstrap(): Promise<void> {
       res.setHeader('Access-Control-Allow-Methods', 'GET,PATCH,POST,PUT,DELETE,OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, X-SV-Client-Channel, X-SV-Portal'
+        'Authorization, Content-Type, X-SV-Client-Channel, X-SV-Portal, X-Requested-With'
       );
+      res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();

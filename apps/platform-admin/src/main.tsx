@@ -1,5 +1,5 @@
 ﻿import { TenantAiSettings } from './TenantAiSettings.js';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from '@sv/api-client';
 import { createAuthClient, type AuthSession } from '@sv/auth-client';
@@ -207,7 +207,8 @@ function PlatformAdminApp() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [apiStatus, setApiStatus] = useState<'checking' | 'waking' | 'online' | 'offline'>('checking');
+  const requestInFlight = useRef(false);
 
   const api = useMemo(
     () =>
@@ -219,10 +220,34 @@ function PlatformAdminApp() {
   );
 
   useEffect(() => {
-    void api
-      .getHealth()
-      .then(() => setApiStatus('online'))
-      .catch(() => setApiStatus('offline'));
+    let active = true;
+    let timerId: number | undefined;
+    const delays = [1500, 3000, 5000, 5000, 8000];
+    let attempt = 0;
+
+    async function probeReadiness() {
+      try {
+        await api.getReadiness();
+        if (active) setApiStatus('online');
+      } catch {
+        if (!active) return;
+        if (attempt < delays.length) {
+          setApiStatus('waking');
+          const waitMs = delays[attempt++]!;
+          timerId = window.setTimeout(() => {
+            void probeReadiness();
+          }, waitMs);
+        } else {
+          setApiStatus('offline');
+        }
+      }
+    }
+
+    void probeReadiness();
+    return () => {
+      active = false;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, [api]);
 
   const loadControlPlane = useCallback(async () => {
@@ -334,6 +359,8 @@ function PlatformAdminApp() {
   }
 
   async function run(fn: () => Promise<void>, successMessage?: string) {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     setBusy(true);
     setError('');
     if (successMessage) setNotice('');
@@ -350,12 +377,35 @@ function PlatformAdminApp() {
       }
       setError(msg);
     } finally {
+      requestInFlight.current = false;
       setBusy(false);
     }
   }
 
+  async function ensureBackendReadyForLogin() {
+    if (apiStatus === 'online') return;
+    setNotice('Connecting to authentication and database services…');
+    for (let i = 0; i < 3; i++) {
+      try {
+        await api.getReadiness();
+        setApiStatus('online');
+        return;
+      } catch {
+        if (i < 2) {
+          setApiStatus('waking');
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      }
+    }
+    setApiStatus('offline');
+    throw new Error(
+      'Backend services are still waking up or unreachable. Please wait a few seconds and try signing in again.'
+    );
+  }
+
   async function handleSignIn(email: string, password: string) {
     await run(async () => {
+      await ensureBackendReadyForLogin();
       const res = await authClient.signInWithPassword(email, password);
       if (res && res.twoFactorRequired) {
         setPendingMfaLogin(true);
@@ -511,6 +561,13 @@ function PlatformAdminApp() {
                   : 'Auth unconfigured: copy apps/platform-admin/.env.example to .env with your auth provider settings.'
               }
               busy={busy}
+              statusMessage={
+                apiStatus === 'checking'
+                  ? 'Checking backend service readiness…'
+                  : apiStatus === 'waking'
+                    ? 'Starting authentication and database services — first load may take a few seconds…'
+                    : undefined
+              }
               onSubmit={handleSignIn}
             />
           ) : (

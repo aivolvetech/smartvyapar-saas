@@ -432,11 +432,13 @@ test(
       const sinv1 = await runAction('sales.create_and_post_invoice', {
         customerId: f.customer,
         documentDate: today,
+        postImmediately: true,
         lines: [{ productId: f.product, uomId: f.uom, quantity: '10', unitPrice: '150' }]
       });
       const sinv2 = await runAction('sales.create_and_post_invoice', {
         customerId: f.customer,
         documentDate: today,
+        postImmediately: true,
         lines: [{ productId: f.product, uomId: f.uom, quantity: '4', unitPrice: '150' }]
       });
       const sret1 = await runAction('sales.create_return', {
@@ -480,6 +482,7 @@ test(
       const sinvRev = await runAction('sales.create_and_post_invoice', {
         customerId: f.customer,
         documentDate: today,
+        postImmediately: true,
         lines: [{ productId: f.product, uomId: f.uom, quantity: '2', unitPrice: '150' }]
       });
       await runAction('sales.reverse_invoice', { documentId: sinvRev.result.documentId, reason: 'QA invoice reversal' });

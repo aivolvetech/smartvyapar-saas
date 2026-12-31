@@ -7,7 +7,7 @@ export interface BrandHeaderProps {
   subtitle: string;
   authenticated: boolean;
   onSignOut?: () => void;
-  apiStatus?: 'checking' | 'online' | 'offline';
+  apiStatus?: 'checking' | 'waking' | 'online' | 'offline';
 }
 
 export function BrandHeader({
@@ -45,6 +45,7 @@ export interface LoginPanelProps {
   description: string;
   notice: string;
   busy: boolean;
+  statusMessage?: string;
   onSubmit: (email: string, password: string) => Promise<void>;
 }
 
@@ -54,10 +55,12 @@ export function LoginPanel({
   description,
   notice,
   busy,
+  statusMessage,
   onSubmit
 }: LoginPanelProps) {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '');
     const password = String(form.get('password') ?? '');
@@ -75,6 +78,11 @@ export function LoginPanel({
       <form className="panel" onSubmit={handleSubmit}>
         <h2>Sign in</h2>
         <p>Use your provisioned account.</p>
+        {statusMessage && (
+          <div className="note" role="status" aria-live="polite" style={{ marginBottom: 12 }}>
+            {statusMessage}
+          </div>
+        )}
         <label>
           Email
           <input name="email" type="email" required autoComplete="username" />
@@ -84,7 +92,7 @@ export function LoginPanel({
           <input name="password" type="password" required autoComplete="current-password" />
         </label>
         <button className="primary" type="submit" disabled={busy}>
-          Sign in securely
+          {busy ? 'Signing in…' : 'Sign in securely'}
         </button>
       </form>
     </main>

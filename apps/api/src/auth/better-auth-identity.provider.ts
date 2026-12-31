@@ -76,7 +76,7 @@ export class BetterAuthIdentityProvider implements IdentityProvider {
     try {
       response = await fetch(new URL(`${normalizedBase}/get-session`, this.baseUrl), {
         headers,
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(15000)
       });
     } catch {
       throw new HttpException('Identity service unavailable', HttpStatus.SERVICE_UNAVAILABLE);

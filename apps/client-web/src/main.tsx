@@ -92,7 +92,7 @@ function ClientApp() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const requestInFlight = useRef(false);
-  const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [apiStatus, setApiStatus] = useState<'checking' | 'waking' | 'online' | 'offline'>('checking');
   const [previewMode, setPreviewMode] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ui-preview') === 'client-v2'
   );
@@ -117,10 +117,34 @@ function ClientApp() {
   }
 
   useEffect(() => {
-    void api
-      .getHealth()
-      .then(() => setApiStatus('online'))
-      .catch(() => setApiStatus('offline'));
+    let active = true;
+    let timerId: number | undefined;
+    const delays = [1500, 3000, 5000, 5000, 8000];
+    let attempt = 0;
+
+    async function probeReadiness() {
+      try {
+        await api.getReadiness();
+        if (active) setApiStatus('online');
+      } catch {
+        if (!active) return;
+        if (attempt < delays.length) {
+          setApiStatus('waking');
+          const waitMs = delays[attempt++]!;
+          timerId = window.setTimeout(() => {
+            void probeReadiness();
+          }, waitMs);
+        } else {
+          setApiStatus('offline');
+        }
+      }
+    }
+
+    void probeReadiness();
+    return () => {
+      active = false;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, [api]);
 
   const loadInvitePreview = useCallback(
@@ -225,8 +249,30 @@ function ClientApp() {
     }
   }
 
+  async function ensureBackendReadyForLogin() {
+    if (apiStatus === 'online') return;
+    setNotice('Connecting to authentication and database services…');
+    for (let i = 0; i < 3; i++) {
+      try {
+        await api.getReadiness();
+        setApiStatus('online');
+        return;
+      } catch {
+        if (i < 2) {
+          setApiStatus('waking');
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      }
+    }
+    setApiStatus('offline');
+    throw new Error(
+      'Backend services are still waking up or unreachable. Please wait a few seconds and try signing in again.'
+    );
+  }
+
   async function login(email: string, password: string) {
     await run(async () => {
+      await ensureBackendReadyForLogin();
       const res = await authClient.signInWithPassword(email, password);
       if (res && res.twoFactorRequired) {
         setPendingMfaLogin(true);
@@ -391,6 +437,13 @@ function ClientApp() {
                       : 'Auth unconfigured: copy apps/client-web/.env.example to .env with your auth provider settings.'
                   }
                   busy={busy}
+                  statusMessage={
+                    apiStatus === 'checking'
+                      ? 'Checking backend service readiness…'
+                      : apiStatus === 'waking'
+                        ? 'Starting authentication and database services — first load may take a few seconds…'
+                        : undefined
+                  }
                   onSubmit={login}
                 />
               )}

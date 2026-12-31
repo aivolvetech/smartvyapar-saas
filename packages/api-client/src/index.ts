@@ -124,6 +124,7 @@ import type {
   PlatformTenantSummary,
   ProfileDetailDto,
   ProfileDto,
+  ReadinessResponse,
   RecordTypeDto,
   RoleDto,
   RoleTreeNodeDto,
@@ -180,7 +181,8 @@ export function createApiClient(config: ApiClientConfig) {
     path: string,
     method = 'GET',
     body?: unknown,
-    requireAuth = true
+    requireAuth = true,
+    timeoutMs = 25000
   ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json'
@@ -193,13 +195,26 @@ export function createApiClient(config: ApiClientConfig) {
       }
     }
 
-    const response = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers,
-      credentials: 'include',
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      cache: 'no-store'
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers,
+        credentials: 'include',
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        cache: 'no-store',
+        signal: controller.signal
+      });
+    } catch {
+      throw new ApiClientError(
+        'Unable to reach backend services. If the server is starting up, wait a few seconds and try again.',
+        503
+      );
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!response.ok) {
       let detail = '';
@@ -219,6 +234,12 @@ export function createApiClient(config: ApiClientConfig) {
       if (response.status === 401) {
         throw new ApiClientError(detail || 'Authentication required or session expired.', 401);
       }
+      if (response.status === 502 || response.status === 503 || response.status === 504) {
+        throw new ApiClientError(
+          detail || 'Service is starting up or temporarily unavailable. Please wait a few seconds and try again.',
+          response.status
+        );
+      }
       throw new ApiClientError(
         response.status < 500 && detail ? detail : `Request failed (${response.status}).`,
         response.status
@@ -229,7 +250,8 @@ export function createApiClient(config: ApiClientConfig) {
   }
 
   return {
-    getHealth: () => request<HealthResponse>('/health', 'GET', undefined, false),
+    getHealth: () => request<HealthResponse>('/health', 'GET', undefined, false, 10000),
+    getReadiness: () => request<ReadinessResponse>('/health/ready', 'GET', undefined, false, 12000),
     listTenants: () => request<TenantSummary[]>('/tenants'),
     getTenantContext: (tenantId: string) =>
       request<TenantContext>(`/tenants/${encodeURIComponent(tenantId)}/context`),
