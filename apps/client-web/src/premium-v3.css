@@ -759,3 +759,216 @@
     max-width: none;
   }
 }
+
+/* Application-wide enterprise density pass. Keep module markup/API contracts stable. */
+.rdms-app {
+  overflow-x: hidden;
+}
+.rdms-app .rdms-content {
+  width: min(100%, 1920px);
+  padding: 16px clamp(14px, 1.8vw, 28px) 28px;
+}
+.rdms-app .rdms-title-row {
+  align-items: center;
+  min-height: 48px;
+  margin: 8px 0 12px;
+}
+.rdms-app .rdms-title-row h1 {
+  font-size: clamp(20px, 1.8vw, 25px);
+  letter-spacing: -.45px;
+}
+.rdms-app .rdms-title-row p {
+  font-size: 12px;
+}
+.rdms-app .panel {
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.rdms-app .rdms-kpi-grid {
+  margin-bottom: 12px !important;
+}
+.rdms-app .rdms-kpi {
+  min-height: 76px;
+  padding: 11px 13px;
+}
+.rdms-app .rdms-kpi p,
+.rdms-app .rdms-kpi span {
+  font-size: 11px;
+}
+.rdms-app .rdms-kpi strong {
+  margin-top: 6px;
+  font-size: 20px;
+}
+.rdms-app .rdms-kpi small {
+  margin-top: 4px;
+  font-size: 10px;
+}
+.rdms-app :is(.enterprise-filter-grid, .accounting-form-grid, .sales-fields) {
+  min-width: 0;
+}
+.rdms-app .accounting-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+}
+.rdms-app .accounting-form-grid > button,
+.rdms-app .accounting-form-grid > label,
+.rdms-app .accounting-form-grid > input,
+.rdms-app .accounting-form-grid > select {
+  min-width: 0;
+}
+.rdms-app :is(.accounting-table-wrap, .sales-table, .scroll, .data-panel) {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.rdms-app :is(.accounting-table, .sales-table table, .data-table) {
+  width: 100%;
+  min-width: 0;
+}
+.rdms-app :is(.accounting-table th, .accounting-table td, .sales-table th, .sales-table td) {
+  height: 38px;
+  padding: 8px 10px;
+}
+.rdms-app .actions {
+  align-items: center;
+  gap: 7px;
+}
+.rdms-app .actions > button {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.rdms-app .record-list > details {
+  margin-bottom: 8px !important;
+}
+.rdms-app .record-list > label,
+.rdms-app .record-list-search {
+  margin: 0 0 8px;
+}
+.rdms-app .record-list table {
+  table-layout: auto;
+}
+.rdms-app .record-list th,
+.rdms-app .record-list td {
+  white-space: nowrap;
+}
+.rdms-app .record-detail {
+  min-width: 0;
+}
+.rdms-app .record-detail .rdms-highlights {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.rdms-app .client-product-master {
+  display: grid;
+  gap: 12px;
+}
+.rdms-app .product-command-panel {
+  padding: 12px;
+}
+.rdms-app .product-command-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.rdms-app .product-filter-grid {
+  grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(140px, 1fr)) minmax(220px, 1.3fr) auto !important;
+  gap: 8px 10px !important;
+  align-items: end;
+}
+.rdms-app .product-filter-grid label {
+  min-width: 0;
+  margin: 0;
+}
+.rdms-app .product-filter-grid input,
+.rdms-app .product-filter-grid select {
+  width: 100%;
+}
+.rdms-app .product-barcode-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px;
+  min-width: 0;
+}
+.rdms-app .product-barcode-lookup label {
+  min-width: 0;
+  margin: 0;
+}
+.rdms-app .product-barcode-lookup button {
+  width: auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.rdms-app .product-archive-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  margin: 0;
+  white-space: nowrap;
+}
+.rdms-app .product-archive-toggle input {
+  width: auto;
+  margin: 0;
+}
+.rdms-app .client-product-master > .setup-split {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.rdms-app .client-product-master > .setup-split > section,
+.rdms-app .client-product-master > .setup-split > div {
+  min-width: 0;
+}
+.rdms-app .client-product-master .setup-split table {
+  table-layout: auto;
+}
+.rdms-app .client-product-master .setup-split td,
+.rdms-app .client-product-master .setup-split th {
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .rdms-app .product-filter-grid {
+    grid-template-columns: repeat(3, minmax(150px, 1fr)) !important;
+  }
+  .rdms-app .product-filter-grid > label:first-child,
+  .rdms-app .product-barcode-lookup {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 700px) {
+  .rdms-app .rdms-content {
+    padding: 12px 10px 22px;
+  }
+  .rdms-app .panel {
+    padding: 11px;
+  }
+  .rdms-app .rdms-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rdms-app .product-filter-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rdms-app .product-filter-grid > label:first-child,
+  .rdms-app .product-barcode-lookup {
+    grid-column: auto;
+  }
+  .rdms-app .product-command-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .rdms-app .product-command-actions button {
+    width: 100%;
+  }
+  .rdms-app .product-barcode-lookup {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rdms-app .record-detail .actions {
+    width: 100%;
+  }
+  .rdms-app .record-detail .actions button {
+    flex: 1 1 auto;
+  }
+}
