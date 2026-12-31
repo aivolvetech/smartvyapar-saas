@@ -488,10 +488,11 @@ test(
       await runAction('sales.reverse_invoice', { documentId: sinvRev.result.documentId, reason: 'QA invoice reversal' });
 
       // ======================== 60-66: DISTRIBUTION ========================
-      const ter = await runAction('distribution.create_territory', { code: 'TER66', name: 'All66 Territory' });
-      await runAction('distribution.create_route', { territoryId: ter.result.territoryId, code: 'RT66', name: 'All66 Route' });
+      const ter = await runAction('distribution.create_territory', { code: 'TER66', name: 'All66 Territory', warehouseId: f.warehouse });
+      await runAction('distribution.create_route', { territoryId: ter.result.territoryId, code: 'RT66', name: 'All66 Route', warehouseId: f.warehouse });
       const dord = await runAction('distribution.create_order', {
         retailerId: f.customer,
+        warehouseId: f.warehouse,
         lines: [{ productId: f.product, uomId: f.uom, quantity: '3' }]
       });
       await runAction('distribution.transition_order', { orderId: dord.result.id, action: 'SUBMIT' });

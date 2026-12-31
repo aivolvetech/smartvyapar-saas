@@ -79,7 +79,8 @@ test(
       assert.equal(readiness.status, 200);
       const readyJson = await readiness.json();
       assert.equal(readyJson.status, 'ready');
-      assert.equal(readyJson.database, 'up');
+      assert.equal(readyJson.databaseConfigured, true);
+      assert.equal(readyJson.authConfigured, true);
       passedScenarios++;
 
       // Scenario 3: Client Portal CORS preflight
