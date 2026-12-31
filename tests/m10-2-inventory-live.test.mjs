@@ -3,6 +3,7 @@ import './helpers/neon-dns-preload.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { parseEnv } from '../apps/api/dist/config/env.js';
@@ -189,11 +190,27 @@ async function apiJson(baseUrl, cookie, origin, path, method = 'GET', body) {
 }
 
 
+async function findFreePort(base = 24800) {
+  for (let i = 0; i < 40; i++) {
+    const candidate = base + Math.floor(Math.random() * 1000);
+    const free = await new Promise((resolve) => {
+      const srv = net.createServer();
+      srv.once('error', () => resolve(false));
+      srv.once('listening', () => {
+        srv.close(() => resolve(true));
+      });
+      srv.listen(candidate, '127.0.0.1');
+    });
+    if (free) return candidate;
+  }
+  return base + Math.floor(Math.random() * 1000);
+}
+
 test(
   'M10.2 + M10.1 Phase 0 LIVE: 15-Step Inventory Lifecycle, Concurrency Oversell Guard, Batch/Expiry/Serial, Valuation Migration & RLS Security',
   { skip: skipReason, timeout: 600000 },
   async () => {
-    const port = 34800 + Math.floor(Math.random() * 400);
+    const port = await findFreePort(24800);
     const origin = `http://127.0.0.1:${port}`;
     const baseUrl = `${origin}/v1`;
     const env = parseEnv({
