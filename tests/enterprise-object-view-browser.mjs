@@ -162,7 +162,12 @@ try {
     await cPage.waitForLoadState('networkidle');
   }
   await navigateWorkspace(cPage, 'Products');
-  await cPage.waitForSelector('table');
+  await cPage.locator('table:visible').first().waitFor();
+  const prodRow = cPage.locator('table:visible tbody tr button').first();
+  if (await prodRow.count()) {
+    await prodRow.click();
+    await cPage.locator('.object-record-fields:visible').first().waitFor();
+  }
   await cPage.screenshot({ path: path.join(artifactDir, 'client-products-1440.png'), fullPage: true });
 
   // Verify tri-state MFA UI inside Setup -> Security Center
@@ -204,11 +209,11 @@ try {
   // Open Tenants ObjectListView + open Tenant RecordDetail
   await platWorkspaceBtn.click();
   await pPage.getByRole('button', { name: /Tenants/i }).first().click();
-  await pPage.waitForSelector('table');
-  const firstRowBtn = pPage.locator('table tbody tr td button').first();
+  await pPage.locator('table:visible').first().waitFor();
+  const firstRowBtn = pPage.locator('table:visible tbody tr td button').first();
   if (await firstRowBtn.count()) {
     await firstRowBtn.click();
-    await pPage.waitForSelector('.object-record-fields, .record-detail');
+    await pPage.locator('.object-record-fields:visible, .record-detail:visible').first().waitFor();
   }
   await pPage.screenshot({ path: path.join(artifactDir, 'platform-tenant-detail-1440.png'), fullPage: true });
 

@@ -79,7 +79,7 @@ try {
   await panel(page).getByRole('button',{name:'Add node'}).click();
   const root=(await waitDb('SELECT id,code FROM sv_data.distribution_hierarchy_node WHERE tenant_id=$1',[f.tenant],(rows)=>rows.some((r)=>r.code==='HQ'),'company node')).find((r)=>r.code==='HQ');
   await panel(page).getByLabel('Node level').selectOption(levels.find((r)=>r.code==='RETAILER').id);
-  await panel(page).getByLabel('Customer').selectOption(f.customer);
+  await panel(page).getByLabel('Customer', { exact: true }).selectOption(f.customer);
   await panel(page).getByLabel('Node code').fill('OUTLET');await panel(page).getByLabel('Node name').fill('Synthetic outlet');
   await panel(page).getByRole('button',{name:'Add node'}).click();
   const outlet=(await waitDb('SELECT id,code FROM sv_data.distribution_hierarchy_node WHERE tenant_id=$1',[f.tenant],(rows)=>rows.some((r)=>r.code==='OUTLET'),'retailer node')).find((r)=>r.code==='OUTLET');
@@ -90,7 +90,7 @@ try {
   await page.screenshot({path:path.join(artifactDir,'hierarchy-desktop-light.png'),fullPage:true});
 
   await open(page,'Sales Force & Visits');
-  await panel(page).getByLabel('Territory').selectOption(territory.id);
+  await panel(page).getByLabel('Territory', { exact: true }).selectOption(territory.id);
   await panel(page).getByLabel('Representative').first().selectOption(f.owner.id);
   await panel(page).getByLabel('Role').selectOption('REPRESENTATIVE');
   await panel(page).getByRole('button',{name:'Assign',exact:true}).click();
@@ -111,8 +111,8 @@ try {
   await page.screenshot({path:path.join(artifactDir,'visits-desktop-light.png'),fullPage:true});
 
   await open(page,'Schemes & Promotions');
-  await panel(page).getByLabel('Organization').selectOption(f.organization);
-  await panel(page).getByLabel('Branch').selectOption(f.branch);
+  await panel(page).getByLabel('Organization', { exact: true }).selectOption(f.organization);
+  await panel(page).getByLabel('Branch', { exact: true }).selectOption(f.branch);
   await panel(page).getByLabel('Scheme code').fill('BROWSER-TEN');
   await panel(page).getByLabel('Scheme name').fill('Synthetic ten percent');
   await panel(page).getByLabel('Product',{exact:true}).selectOption(f.product);
@@ -123,8 +123,8 @@ try {
   await waitDb('SELECT status FROM sv_data.distribution_scheme WHERE tenant_id=$1 AND id=$2',[f.tenant,scheme.id],(rows)=>rows[0]?.status==='PENDING_APPROVAL','scheme submission');
 
   await open(page,'Sales Targets');
-  await panel(page).getByLabel('Organization').selectOption(f.organization);
-  await panel(page).getByLabel('Branch').selectOption(f.branch);
+  await panel(page).getByLabel('Organization', { exact: true }).selectOption(f.organization);
+  await panel(page).getByLabel('Branch', { exact: true }).selectOption(f.branch);
   await panel(page).getByLabel('Target code').fill('BROWSER-REVENUE');
   await panel(page).getByLabel('Subject',{exact:true}).selectOption(f.customer);
   await panel(page).getByLabel('Target amount').fill('300');
@@ -153,10 +153,10 @@ try {
   await mobile.screenshot({path:path.join(artifactDir,'targets-mobile-dark.png'),fullPage:true});
 
   await open(page,'Stock Replenishment');
-  await panel(page).getByLabel('Organization').selectOption(f.organization);
-  await panel(page).getByLabel('Branch').selectOption(f.branch);
-  await panel(page).getByLabel('Warehouse').selectOption(f.warehouse);
-  await panel(page).getByLabel('Product').selectOption(f.product);
+  await panel(page).getByLabel('Organization', { exact: true }).selectOption(f.organization);
+  await panel(page).getByLabel('Branch', { exact: true }).selectOption(f.branch);
+  await panel(page).getByLabel('Warehouse', { exact: true }).selectOption(f.warehouse);
+  await panel(page).getByLabel('Product', { exact: true }).selectOption(f.product);
   await panel(page).getByLabel('Supplier',{exact:true}).selectOption(f.supplier);
   await panel(page).getByRole('button',{name:'Create stock policy'}).click();
   const policy=(await waitDb('SELECT id FROM sv_data.distribution_stock_policy WHERE tenant_id=$1',[f.tenant],(rows)=>rows.length===1,'stock policy'))[0];
@@ -173,8 +173,8 @@ try {
   await page.screenshot({path:path.join(artifactDir,'replenishment-desktop-light.png'),fullPage:true});
 
   await open(page,'Claims & Settlements');
-  await panel(page).getByLabel('Organization').selectOption(f.organization);
-  await panel(page).getByLabel('Branch').selectOption(f.branch);
+  await panel(page).getByLabel('Organization', { exact: true }).selectOption(f.organization);
+  await panel(page).getByLabel('Branch', { exact: true }).selectOption(f.branch);
   await panel(page).getByLabel('Claimant').selectOption(f.customer);
   await panel(page).getByLabel('Claim amount').fill('20');
   await panel(page).getByLabel('Supporting references (comma separated)').fill('QA-DOC-001');
