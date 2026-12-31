@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import type { AuthClient } from '@sv/auth-client';
 import type { TenantBrandingDto, TenantUserDto, WorkspacePreferenceDto } from '@sv/shared-types';
 import { ApprovalProcessPanel } from '../automation/ApprovalProcessPanel.js';
 import { WorkflowManagerPanel } from '../automation/WorkflowManagerPanel.js';
@@ -191,6 +192,7 @@ interface SetupStats {
 export function SetupWorkspace({
   tenantId,
   api,
+  authClient,
   initialSection,
   navigationRevision,
   onMessage,
@@ -203,6 +205,7 @@ export function SetupWorkspace({
 }: {
   tenantId: string;
   api: ApiClient;
+  authClient: AuthClient;
   initialSection?: SetupSectionId;
   navigationRevision?: number;
   onMessage: (msg: string, kind?: 'success' | 'error') => void;
@@ -455,7 +458,7 @@ export function SetupWorkspace({
           <CompanyOrgSettingsPanel tenantId={tenantId} api={api} onMessage={onMessage} />
         )}
         {activeSection === 'security' && (
-          <SecurityCenterPanel tenantId={tenantId} api={api} onMessage={onMessage} />
+          <SecurityCenterPanel tenantId={tenantId} api={api} authClient={authClient} onMessage={onMessage} />
         )}
         {activeSection === 'subscription' && (
           <SubscriptionConsole

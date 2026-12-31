@@ -1,5 +1,30 @@
 # Engineering Memory
 
+## Approved client MFA policy revision (2026-12-31)
+
+- **Implemented documentation:** Product Owner superseded unconditional tenant-admin MFA. REQUIRED mandates client MFA for all users; OPTIONAL honors secure personal preference; DISABLED removes mandatory MFA challenges from every otherwise authorized client operation. Platform MFA remains mandatory. AGENTS.md and the MFA backend handoff record the approved semantics and Antigravity acceptance requirements.
+- **Verified baseline:** Installing dependencies inside the frontend worktree fixes parent-checkout package resolution. Full build passes; unit suite passes 137/137 with no skips when the local SMTP listener is allowed outside the sandbox. No M11 DTO source change was needed for this observed failure.
+- **Pending implementation:** P0 integration, additive migration reconciliation, authoritative tri-state policy/login enforcement, safe personal MFA preference changes, Account Takeover Protection, 66-action live acceptance and financial regression. No direct Antigravity connector or isolated PostgreSQL environment is currently available; handoff delivery/live coordination is not claimed.
+
+## Tenant-Wise MFA Control & Client Self-Service Security (frontend handoff)
+
+- **Implemented:** On branch `feature/ui-tenant-mfa-self-service`, Client Setup Security Center now has a My Security panel that reads the existing tenant MFA boolean, shows the effective supported state, and reuses Better Auth password-protected TOTP enrollment and verification. No localStorage MFA state or frontend authorization bypass was introduced.
+- **Backend gap:** The repository currently has only `mfa_required_for_all`, with no authoritative `REQUIRED | OPTIONAL | DISABLED` tenant policy, platform-admin tenant policy endpoint, or secure personal-factor disable contract. The exact handoff and release blockers are documented in `docs/qa/TENANT-MFA-POLICY-BACKEND-HANDOFF.md` and `docs/qa/TENANT-MFA-SELF-SERVICE-QA.md`.
+- **Planned:** Antigravity must add the additive policy contract, platform confirmation/audit flow, transaction-time enforcement, tenant-context DTO, and step-up-protected personal disable operation before tri-state self-service can be released.
+
+## Unified Vyapar AI frontend integration (2026-12-30)
+
+- **Implemented**: On isolated branch `feature/ui-unified-vyapar-ai-enterprise` from verified M11.3 `670ec3d`, added an additive expanded Vyapar AI workspace with Guide/Analyze/Execute/Automate presentation, conversation history, typed BI response cards, capability discovery, explicit action/workflow confirmation and cancellation, action history, scope/provider context, responsive layouts, and extended Platform Admin AI settings using the actual backend contract.
+- **Security boundary**: Confirmation tokens and payload hashes remain in component memory and are forwarded verbatim only to typed confirmation endpoints. The frontend does not authorize tenants, invent financial values, retry mutations, expose provider secrets, or present unsupported actions as executable.
+- **Verified**: Workspace package builds passed for shared types, API client, UI, auth client, client web, and Platform Admin. Authenticated browser acceptance, live database tests, hosted staging, screenshots, and P0 authentication isolation integration remain pending and are documented as release blockers.
+- **Planned**: Capture the 22 requested authenticated browser screenshots, run mutation/MFA/timeout/replay/cross-tenant regression scenarios, integrate the latest P0 auth baseline, and complete Antigravity handoff verification.
+
+## Unified Vyapar AI final QA closure (2026-12-30)
+
+- **Implemented**: Added component-level Chromium visual harness and responsive evidence for the Unified workspace. Fixed a real mobile layout defect discovered during review: the composer now remains visible in a full-height mobile flex layout while the conversation thread scrolls.
+- **Verified**: SMTP failure root cause was loopback sandbox denial (`connect EACCES`), not an email regression. With approved loopback access the full unit suite passed **137/137**. Synthetic Chromium harnesses passed and produced evidence under `docs/qa/evidence/unified-vyapar-ai/`.
+- **Evidence boundary**: The screenshots and harnesses are clearly labeled synthetic/component-level. Authenticated live backend acceptance, MFA, RLS, cross-tenant isolation, unknown transaction outcomes, and hosted staging remain unverified because no authorized synthetic accounts or disposable database configuration is present.
+
 ## M11.2 Vyapar AI Business Intelligence Assistant (2026-12-30)
 
 - **Implemented**: Created isolated `feature/m11-2-vyapar-ai-business-intelligence` from verified PR #30 head `df6faff03f86785ee32ffb2efd8ae7d23b3d41b7` (leaving PR #30, #31, #32 untouched).

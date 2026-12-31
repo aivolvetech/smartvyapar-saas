@@ -2,6 +2,7 @@ import './components/m11.css';
 import { SalesWorkspace } from './sales/SalesWorkspace.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import type { AuthClient } from '@sv/auth-client';
 import type {
   BranchDto,
   BrandingConfig,
@@ -34,6 +35,7 @@ import { WarehouseLocationsPanel } from './inventory/WarehouseLocationsPanel.js'
 import { DynamicObjectWorkspace } from './customization/DynamicObjectWorkspace.js';
 import { SetupWorkspace, SETUP_ITEMS, type SetupSectionId } from './setup/SetupWorkspace.js';
 import { VyaparAiDrawer } from './components/VyaparAiDrawer.js';
+import { UnifiedVyaparAiWorkspace } from './components/UnifiedVyaparAiWorkspace.js';
 import { DashboardBuilderPanel } from './workspace/DashboardBuilderPanel.js';
 import {
   UniversalSearchModal,
@@ -569,6 +571,7 @@ export function RdmsWorkspace({
   tenants,
   ctx,
   api,
+  authClient,
   userEmail,
   branding,
   onMessage,
@@ -583,6 +586,7 @@ export function RdmsWorkspace({
   tenants: TenantSummary[];
   ctx: TenantContext;
   api: ApiClient;
+  authClient: AuthClient;
   userEmail: string;
   branding: BrandingConfig;
   onMessage: (message: string, kind?: 'success' | 'error') => void;
@@ -642,6 +646,7 @@ export function RdmsWorkspace({
   const [notificationFeed, setNotificationFeed] = useState<InAppNotificationDto[]>([]);
   const [showProfileCard, setShowProfileCard] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiWorkspaceOpen, setAiWorkspaceOpen] = useState(false);
   const [setupNavigationRevision, setSetupNavigationRevision] = useState(0);
   const [aiRequestedView, setAiRequestedView] = useState<{ tab: 'ai' | 'tours' | 'help' | 'practice'; tourKey?: string; nonce: number }>();
 
@@ -1503,6 +1508,7 @@ export function RdmsWorkspace({
                     <SetupWorkspace
                       tenantId={tenantId}
                       api={api}
+                      authClient={authClient}
                       initialSection={setupSectionOverride}
                       navigationRevision={setupNavigationRevision}
                       onDirtyChange={(dirty) => setDirtyTabs(previous => Boolean(previous[tab.id]) === dirty ? previous : { ...previous, [tab.id]: dirty })}
@@ -1829,6 +1835,21 @@ export function RdmsWorkspace({
         currentRoute={route}
         organizationId={selectedOrgId || undefined}
         requestedView={aiRequestedView}
+        onNavigate={navigateGuidance}
+        onOpenExpanded={() => {
+          setAiDrawerOpen(false);
+          setAiWorkspaceOpen(true);
+        }}
+      />
+      <UnifiedVyaparAiWorkspace
+        open={aiWorkspaceOpen}
+        onClose={() => setAiWorkspaceOpen(false)}
+        tenantId={tenantId}
+        api={api}
+        currentRoute={route}
+        organizationId={selectedOrgId || undefined}
+        branchId={selectedBranchId || undefined}
+        warehouseId={selectedWarehouseId || undefined}
         onNavigate={navigateGuidance}
       />
     </div>
