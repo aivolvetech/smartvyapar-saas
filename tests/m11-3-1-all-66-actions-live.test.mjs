@@ -525,18 +525,23 @@ test(
       // Verify multi-step workflow creation & execution under active policy
       const wfPrev = await postAi('/workflows/preview', {
         title: 'Create Brand and Category Workflow',
+        organizationId: f.organization,
+        branchId: f.branch,
+        warehouseId: f.warehouse,
         steps: [
           { actionId: 'master_data.create_brand', rawInput: { name: 'WF Brand 66', code: 'WFBR66' } },
           { actionId: 'master_data.create_category', rawInput: { name: 'WF Category 66', code: 'WFCAT66' } }
         ]
       });
-      assert.equal(wfPrev.status, 201);
+      assert.equal(wfPrev.status, 201, JSON.stringify(wfPrev.json));
       const wfConf = await postAi(`/workflows/${wfPrev.json.id}/confirm`, {
         confirmationToken: wfPrev.json.confirmationToken,
         payloadHash: wfPrev.json.payloadHash,
-        organizationId: f.organization
+        organizationId: f.organization,
+        branchId: f.branch,
+        warehouseId: f.warehouse
       });
-      assert.equal(wfConf.status, 201);
+      assert.equal(wfConf.status, 201, JSON.stringify(wfConf.json));
       assert.equal(wfConf.json.status, 'SUCCEEDED');
     } finally {
       await stopApi(api);

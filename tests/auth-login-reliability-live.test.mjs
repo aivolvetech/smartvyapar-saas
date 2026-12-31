@@ -104,9 +104,9 @@ test(
 
       // Provision 6 client users under OPTIONAL MFA policy (Scenarios 5-10)
       await admin.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
-         VALUES ($1, 'OPTIONAL', false)
-         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, 'OPTIONAL', false, now())
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all, mfa_policy_updated_at = now()`,
         [f.tenant]
       );
       const optUsers = [];
@@ -143,9 +143,9 @@ test(
 
       // Scenarios 11-14: 4 logins under DISABLED MFA policy
       await admin.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
-         VALUES ($1, 'DISABLED', false)
-         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, 'DISABLED', false, now())
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all, mfa_policy_updated_at = now()`,
         [f.tenant]
       );
       for (let i = 0; i < 4; i++) {
@@ -158,9 +158,9 @@ test(
 
       // Scenarios 15-17: 3 logins under REQUIRED MFA policy + TOTP enrollment -> aal2
       await admin.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
-         VALUES ($1, 'REQUIRED', true)
-         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, 'REQUIRED', true, now())
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all, mfa_policy_updated_at = now()`,
         [f.tenant]
       );
       const reqUsers = [];
@@ -268,9 +268,9 @@ test(
       passedScenarios++;
 
       await admin.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
-         VALUES ($1, 'OPTIONAL', false)
-         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all, mfa_policy_updated_at)
+         VALUES ($1, 'OPTIONAL', false, now())
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all, mfa_policy_updated_at = now()`,
         [f.tenant]
       );
       const clientSess = await signInClient(optUsers[0].email, password);
