@@ -1359,8 +1359,8 @@ export class OrganizationController {
     await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, details)
-         VALUES ($1, $2, 'PERSONAL_MFA_DISABLED', 'user_mfa', $2, 'SUCCESS', $3)`,
-        [tenantId, identity.id, JSON.stringify({ sessions_revoked: revokedCount })]
+         VALUES ($1, $2, 'PERSONAL_MFA_DISABLED', 'user_mfa', $4, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify({ sessions_revoked: revokedCount }), identity.id]
       );
     });
 

@@ -120,7 +120,7 @@ test(
       );
       await admin.query(
         `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
-         VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read','admin.company','ai.action.use','sales.orders.create']::text[])`,
+         VALUES ($1, $2, 'OWNER', true, ARRAY['core.context.read','admin.company','ai.action.use','sales.order.create']::text[])`,
         [f.tenant, aal1User.id]
       );
       await admin.query(
