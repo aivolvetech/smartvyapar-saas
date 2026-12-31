@@ -99,7 +99,12 @@ const transitionDistributionOrderSchema = z.object({
 const createTargetSchema = z.object({
   organizationId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
+  code: z.string().trim().min(2).max(40).optional(),
+  metric: z.enum(['SALES_VALUE', 'COLLECTION', 'OUTLET_COVERAGE', 'PRODUCTIVE_VISIT']).default('SALES_VALUE'),
+  subjectType: z.enum(['REPRESENTATIVE', 'DISTRIBUTOR', 'RETAILER', 'TERRITORY', 'PRODUCT', 'CATEGORY', 'BRAND']).optional(),
+  subjectId: z.string().uuid().optional(),
   territoryId: z.string().uuid().optional(),
+  periodType: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
   periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   targetAmount: z.string().trim().min(1)
@@ -640,7 +645,53 @@ export function buildAdminAccountingDistCustomActionDefinitions(
           branchId: parsed.data.branchId ?? runtime.branchId
         });
         if (!scope.ok) return { valid: false, missingFields: scope.missingFields, clarificationPrompt: scope.clarificationPrompt };
-        return { valid: true, normalizedInput: { ...parsed.data, organizationId: scope.scope.organizationId, branchId: scope.scope.branchId } };
+        const subjectId = parsed.data.subjectId ?? parsed.data.territoryId;
+        const subjectType = parsed.data.subjectType ?? (parsed.data.territoryId ? 'TERRITORY' : undefined);
+        if (!subjectId || !subjectType) {
+          return {
+            valid: false,
+            missingFields: ['territoryId'],
+            clarificationPrompt: 'Provide a territoryId or subjectType + subjectId for the sales target.'
+          };
+        }
+        const starts = new Date(`${parsed.data.periodStart}T00:00:00Z`);
+        const ends = new Date(`${parsed.data.periodEnd}T00:00:00Z`);
+        const days = Math.round((ends.getTime() - starts.getTime()) / 86400000) + 1;
+        const inferredPeriodType =
+          parsed.data.periodType ??
+          (days === 1
+            ? 'DAILY'
+            : days === 7
+              ? 'WEEKLY'
+              : days >= 28 && days <= 31
+                ? 'MONTHLY'
+                : days >= 89 && days <= 92
+                  ? 'QUARTERLY'
+                  : days >= 365 && days <= 366
+                    ? 'YEARLY'
+                    : null);
+        if (!inferredPeriodType) {
+          return {
+            valid: false,
+            validationErrors: ['Target date range must match DAILY (1 day), WEEKLY (7 days), MONTHLY (28-31 days), QUARTERLY (89-92 days), or YEARLY (365-366 days).']
+          };
+        }
+        const code = parsed.data.code ?? `TGT-${Date.now().toString(36).toUpperCase()}`;
+        return {
+          valid: true,
+          normalizedInput: {
+            organizationId: scope.scope.organizationId,
+            branchId: scope.scope.branchId,
+            code,
+            metric: parsed.data.metric,
+            subjectType,
+            subjectId,
+            periodType: inferredPeriodType,
+            startsOn: parsed.data.periodStart,
+            endsOn: parsed.data.periodEnd,
+            targetAmount: parsed.data.targetAmount
+          }
+        };
       },
       async buildPreview(_runtime, input) {
         return {
@@ -649,7 +700,7 @@ export function buildAdminAccountingDistCustomActionDefinitions(
           category: 'DISTRIBUTION',
           riskLevel: 'MEDIUM',
           title: 'Create Sales Target',
-          summary: `Create sales target of ${input.targetAmount} (${input.periodStart} to ${input.periodEnd}).`,
+          summary: `Create ${input.periodType} sales target ${input.code} of ${input.targetAmount} (${input.startsOn} to ${input.endsOn}).`,
           resolvedRecords: [],
           requiredApprovals: [],
           warnings: [],
@@ -662,9 +713,9 @@ export function buildAdminAccountingDistCustomActionDefinitions(
       async execute(runtime, input) {
         const t = await deps.distribution.createTarget(runtime.client, runtime.ctx, input);
         return {
-          recordReferences: [{ entityType: 'distribution_target', id: t.id, codeOrNumber: t.id.slice(0, 8), label: `${input.targetAmount}` }],
-          data: { targetId: t.id },
-          message: `Distribution target created (${input.targetAmount}).`
+          recordReferences: [{ entityType: 'distribution_target', id: t.id, codeOrNumber: t.code ?? t.id.slice(0, 8), label: `${input.targetAmount}` }],
+          data: { targetId: t.id, code: t.code },
+          message: `Distribution target ${t.code ?? ''} created (${input.targetAmount}).`
         };
       }
     },

@@ -1574,11 +1574,11 @@ export function buildExtendedDomainActionDefinitions(deps: ExtendedDomainHandler
         };
       },
       async execute(runtime, input) {
-        const res = await deps.inventoryOps.releaseReservation(runtime.client, runtime.ctx.tenantId, runtime.ctx, input.reservationId, input.reason ?? 'Released via Vyapar AI');
+        const res = await deps.inventoryOps.releaseReservation(runtime.client, runtime.ctx.tenantId, runtime.ctx, input.reservationId, 'RELEASED');
         return {
           recordReferences: [{ entityType: 'stock_reservation', id: res.id, codeOrNumber: res.reservation_number, label: `${res.reservation_number} (${res.status})` }],
           data: { reservationId: res.id, status: res.status },
-          message: `Stock reservation ${res.reservation_number} released.`
+          message: `Stock reservation ${res.reservation_number} released${input.reason ? ` (${input.reason})` : ''}.`
         };
       }
     },

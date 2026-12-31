@@ -328,8 +328,38 @@ test(
       });
       await runAction('inventory.reverse_transaction', { transactionId: gri.result.transactionId, reason: 'Reverse test GR' });
       await runAction('inventory.create_adjustment', { productId: f.product, quantity: '5', unitCost: '100', direction: 1, reason: 'All66 adj' });
+      const balBeforeRsv = (
+        await admin.query(
+          `SELECT coalesce(sum(on_hand_qty),0)::text AS on_hand, coalesce(sum(reserved_qty),0)::text AS reserved
+           FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3`,
+          [f.tenant, f.warehouse, f.product]
+        )
+      ).rows[0];
       const rsv = await runAction('inventory.create_reservation', { productId: f.product, quantity: '10', warehouseId: f.warehouse });
+      const balDuringRsv = (
+        await admin.query(
+          `SELECT coalesce(sum(on_hand_qty),0)::text AS on_hand, coalesce(sum(reserved_qty),0)::text AS reserved
+           FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3`,
+          [f.tenant, f.warehouse, f.product]
+        )
+      ).rows[0];
+      assert.equal(Number(balDuringRsv.reserved), Number(balBeforeRsv.reserved) + 10);
+      assert.equal(balDuringRsv.on_hand, balBeforeRsv.on_hand);
       await runAction('inventory.release_reservation', { reservationId: rsv.result.reservationId, reason: 'Release test reservation' });
+      const balAfterRelease = (
+        await admin.query(
+          `SELECT coalesce(sum(on_hand_qty),0)::text AS on_hand, coalesce(sum(reserved_qty),0)::text AS reserved
+           FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3`,
+          [f.tenant, f.warehouse, f.product]
+        )
+      ).rows[0];
+      assert.equal(balAfterRelease.reserved, balBeforeRsv.reserved);
+      assert.equal(balAfterRelease.on_hand, balBeforeRsv.on_hand);
+      const rsvRow = (
+        await admin.query(`SELECT status, remaining_qty::text FROM sv_data.stock_reservation WHERE tenant_id=$1 AND id=$2`, [f.tenant, rsv.result.reservationId])
+      ).rows[0];
+      assert.equal(rsvRow.status, 'RELEASED');
+      assert.equal(Number(rsvRow.remaining_qty), 0);
       const trf = await runAction('inventory.create_transfer', {
         productId: f.product,
         quantity: '10',
@@ -353,9 +383,10 @@ test(
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'APPROVE' }, f.approver);
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'CONFIRM' });
       const grn1 = await runAction('purchase.receive_goods', { orderId: po1.result.orderId, documentDate: today, reference: 'ALL66-GRN1' });
-      await runAction('purchase.create_invoice', { orderId: po1.result.orderId, receiptId: grn1.result.receiptId, documentDate: today, reference: 'ALL66-PINV1', draft: false });
+      const pinv1 = await runAction('purchase.create_invoice', { orderId: po1.result.orderId, receiptId: grn1.result.receiptId, documentDate: today, reference: 'ALL66-PINV1', draft: false });
       const pret1 = await runAction('purchase.create_return', {
         receiptId: grn1.result.receiptId,
+        invoiceId: pinv1.result.invoiceId,
         documentDate: today,
         lines: [{ productRef: f.product, quantity: '2' }]
       });
