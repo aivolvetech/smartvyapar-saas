@@ -310,7 +310,7 @@ export class PlatformController {
         `INSERT INTO sv_control.audit (
            tenant_id, actor, action, entity_type, entity_id, outcome, reason,
            before_state, after_state, details
-         ) VALUES ($1, $2, 'TENANT_MFA_POLICY_UPDATED', 'tenant_settings', $1, 'SUCCESS', $3, $4, $5, $6)`,
+         ) VALUES ($1, $2, 'TENANT_MFA_POLICY_UPDATED', 'tenant_settings', $7, 'SUCCESS', $3, $4, $5, $6)`,
         [
           tenantId,
           identity.id,
@@ -321,7 +321,8 @@ export class PlatformController {
             previous_policy: previousPolicy,
             new_policy: data.mfaPolicy,
             reason: data.reason
-          })
+          }),
+          tenantId
         ]
       );
 
