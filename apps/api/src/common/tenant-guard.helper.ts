@@ -447,7 +447,7 @@ export async function verifyTenantContext(
       identity,
       { tenantId, userId: identity.id, active: row.active, role: row.role },
       tenantId,
-      { requireMfa: tenantMfaPolicy !== 'DISABLED' }
+      { requireMfa: effectiveMfaRequired }
     );
     if (!adminAllowed) {
       throw new ForbiddenException('Tenant administrator MFA (aal2) required');
@@ -673,7 +673,7 @@ export async function verifyTenantContext(
         role: row.role
       },
       tenantId,
-      { requireMfa: tenantMfaPolicy !== 'DISABLED' }
+      { requireMfa: effectiveMfaRequired }
     );
     if (!adminAllowed) {
       throw new ForbiddenException('Tenant administrator MFA (aal2) required');

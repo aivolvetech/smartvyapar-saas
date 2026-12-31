@@ -1250,6 +1250,26 @@ export class OrganizationController {
       ).rows[0];
       const personalEnrolled = Boolean(enrolledRow?.enrolled);
       const tenantPolicy = ctx.tenantMfaPolicy ?? 'OPTIONAL';
+      const protectedByAnotherScope = (
+        await client.query<{ protected: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM sv_control.operator o
+             WHERE o.user_id = $1 AND o.active = true
+           )
+           OR EXISTS (
+             SELECT 1
+             FROM sv_control.membership m
+             LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = m.tenant_id
+             LEFT JOIN sv_data.system_settings ss ON ss.tenant_id = m.tenant_id
+             WHERE m.user_id = $1 AND m.active = true AND m.tenant_id <> $2
+               AND COALESCE(ts.mfa_policy, ss.mfa_policy,
+                 CASE WHEN COALESCE(ss.mfa_required_for_all, false) THEN 'REQUIRED' ELSE 'OPTIONAL' END
+               ) = 'REQUIRED'
+           ) AS protected`,
+          [identity.id, tenantId]
+        )
+      ).rows[0]?.protected ?? false;
       return {
         tenant_id: tenantId,
         user_id: identity.id,
@@ -1259,7 +1279,7 @@ export class OrganizationController {
         session_aal: identity.aal,
         effective_mfa_required: ctx.effectiveMfaRequired ?? false,
         can_enroll: tenantPolicy !== 'DISABLED',
-        can_disable_personal_mfa: tenantPolicy !== 'REQUIRED' && personalEnrolled,
+        can_disable_personal_mfa: tenantPolicy !== 'REQUIRED' && personalEnrolled && !protectedByAnotherScope,
         existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'
       };
     });
@@ -1294,6 +1314,31 @@ export class OrganizationController {
       if (verified.effectiveMfaRequired && identity.aal !== 'aal2') {
         throw new ForbiddenException(
           'MFA verification (aal2) is required before disabling personal MFA'
+        );
+      }
+      const protectedByAnotherScope = (
+        await client.query<{ protected: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM sv_control.operator o
+             WHERE o.user_id = $1 AND o.active = true
+           )
+           OR EXISTS (
+             SELECT 1
+             FROM sv_control.membership m
+             LEFT JOIN sv_control.tenant_settings ts ON ts.tenant_id = m.tenant_id
+             LEFT JOIN sv_data.system_settings ss ON ss.tenant_id = m.tenant_id
+             WHERE m.user_id = $1 AND m.active = true AND m.tenant_id <> $2
+               AND COALESCE(ts.mfa_policy, ss.mfa_policy,
+                 CASE WHEN COALESCE(ss.mfa_required_for_all, false) THEN 'REQUIRED' ELSE 'OPTIONAL' END
+               ) = 'REQUIRED'
+           ) AS protected`,
+          [identity.id, tenantId]
+        )
+      ).rows[0]?.protected ?? false;
+      if (protectedByAnotherScope) {
+        throw new ForbiddenException(
+          'Personal MFA is required by another tenant membership or Platform Admin access'
         );
       }
       return verified;

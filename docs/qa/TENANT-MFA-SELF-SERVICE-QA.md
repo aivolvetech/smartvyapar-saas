@@ -23,6 +23,17 @@
 
 No customer or shared staging data was modified.
 
+## Integrated backend checkpoint (2026-12-31)
+
+- P0 portal isolation and the existing Codex Unified Vyapar AI frontend were replayed onto feature/tenant-mfa-p0-integration.
+- Platform Admin MFA policy routes require verifyPlatformRequest, so client-scoped cookies and bearer sessions fail closed.
+- The tenant guard uses effectiveMfaRequired: OPTIONAL does not force MFA for unenrolled users, and DISABLED does not force MFA for otherwise authorized client operations.
+- Personal disable uses the typed API client. The server reauthenticates, rate limits the route, revokes sessions, writes auth/control audit events, and blocks deletion when another REQUIRED membership or active Platform Admin identity depends on the factor.
+- Build, typecheck, lint, secret scan, dependency audit, Prisma validation and unit tests passed. Unit result: 148 passed, 0 failed, 0 skipped.
+- Hosted staging URL review was inaccessible from the available web tool. No hosted result is claimed.
+
+Account Takeover Protection remains a release gate. Existing Better Auth rate limits, portal isolation, password reauthentication, session revocation and audit events are covered; security notifications, password-reset/recovery abuse acceptance and the full takeover matrix still require isolated live credentials and security review.
+
 ## Baseline revalidation (2026-12-31)
 
 - Installed dependencies in this worktree with `npm ci --ignore-scripts`. Previously, module resolution reached the parent checkout's workspace packages. The earlier claim of an inherent M11 DTO incompatibility was not supported: local installation resolves the observed errors without DTO source changes.

@@ -1,5 +1,13 @@
 # Engineering Memory
 
+## Integrated P0 isolation and approved tenant MFA backend (2026-12-31)
+
+- **Implemented:** Replayed P0 portal isolation and the Codex Unified Vyapar AI frontend onto feature/tenant-mfa-p0-integration. The migration chain is 053 BI, 054 action agent, 055 tenant MFA and 056 P0 isolation; existing migration files remain unchanged.
+- **Implemented:** Tenant MFA has typed REQUIRED/OPTIONAL/DISABLED controls, personal status/disable APIs, centralized enforcement and AI action/workflow policy handling. OPTIONAL uses the effective personal requirement; DISABLED removes mandatory client MFA while preserving RBAC, RLS, licensing, approvals, validations, confirmations and audit. Platform Admin remains aal2-only.
+- **Implemented:** Personal factor deletion is blocked when another REQUIRED membership or active Platform Admin identity depends on the account-wide factor. P0 platform routes require portal-scoped authentication.
+- **Verified:** Full build, typecheck, lint, secret scan, production audit, Prisma validation and 148/148 unit tests pass. Live PostgreSQL, hosted staging, financial reconciliation, 66-action live acceptance and complete Account Takeover Protection acceptance remain unverified without the authorized isolated environment.
+- **Planned:** Run the live matrix, add security notifications and takeover-specific regression coverage if required by security review, then prepare a draft PR after live evidence is available.
+
 ## Approved client MFA policy revision (2026-12-31)
 
 - **Implemented documentation:** Product Owner superseded unconditional tenant-admin MFA. REQUIRED mandates client MFA for all users; OPTIONAL honors secure personal preference; DISABLED removes mandatory MFA challenges from every otherwise authorized client operation. Platform MFA remains mandatory. AGENTS.md and the MFA backend handoff record the approved semantics and Antigravity acceptance requirements.

@@ -1,8 +1,11 @@
 # Tenant MFA Policy & Self-Service — Backend Integration Handoff
 
-**Backend Branch:** `feature/tenant-mfa-policy-backend`  
+Integrated Codex branch: feature/tenant-mfa-p0-integration
+Migration compatibility: see docs/qa/MFA-P0-MIGRATION-COMPATIBILITY.md
+
+**Backend Branch:** `feature/tenant-mfa-p0-integration`
 **Base:** `feature/m11-3-1-universal-ai-action-coverage` (`e9da5cd737e4d30434c0ed0eba68cef36c8e790f`)  
-**Migration:** `055_tenant_mfa_policy.sql` (additive; preserves `mfa_required_for_all = true` as `REQUIRED` and keeps `sv_platform_api` isolated from `sv_data`)  
+**Migrations:** `055_tenant_mfa_policy.sql` plus `056_p0_auth_portal_isolation.sql` (additive; existing migration checksums unchanged)
 **Shared Types:** `@sv/shared-types` (`TenantMfaPolicy`, `TenantMfaPolicyDto`, `UpdatePlatformTenantMfaPolicyDto`, `PersonalMfaStatusDto`, `DisablePersonalMfaDto`, `DisablePersonalMfaResultDto`)  
 **Typed Client:** `@sv/api-client` (`getPlatformTenantMfaPolicy`, `updatePlatformTenantMfaPolicy`, `getPersonalMfaStatus`, `disablePersonalMfa`)
 
@@ -11,6 +14,10 @@
 - **`OPTIONAL`**: Default for new tenants without legacy `mfa_required_for_all = true`. Users with personal MFA enrolled require `aal2`; users without personal MFA can operate with `aal1`.
 - **`DISABLED`**: Tenant-level and client-admin MFA requirements are disabled for client operations (`canTenantAdmin(..., { requireMfa: false })` and AI actions set `requiresMfa: false`). Existing enrolled Better Auth factors are **preserved (not deleted)** (`existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT'`) unless the user explicitly disables their personal factor.
 - **Platform Admin MFA:** Independently mandatory (`aal2`) at all times regardless of any tenant's policy.
+- **Cross-scope factor preservation:** A personal factor cannot be deleted while another active REQUIRED tenant membership or active Platform Admin identity depends on the account-wide factor.
+
+OPTIONAL uses the computed effective requirement for tenant-admin authorization: an unenrolled user remains aal1, while a user with a personal factor requires aal2. DISABLED passes requireMfa false to tenant-admin authorization while retaining RBAC, RLS, licensing and business validation.
+- **Cross-scope factor preservation:** A personal factor cannot be deleted while the user has another active REQUIRED tenant membership or an active Platform Admin operator identity. DISABLED suppresses the current tenant's mandatory challenge while preserving authentication required elsewhere.
 
 ## 2. Exact Endpoints, Permissions & Contracts
 
