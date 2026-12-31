@@ -63,14 +63,20 @@ function mergeCookies(existing, headers) {
   return Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
-async function signInClient(email, password, ua = 'Mozilla/5.0 AuthReliabilityQA/1.0') {
+let ipSeq = 10;
+function nextIp() {
+  ipSeq++;
+  return `198.51.100.${(ipSeq % 240) + 10}`;
+}
+
+async function signInClient(email, password, ua = 'Mozilla/5.0 AuthReliabilityQA/1.0', ip = nextIp()) {
   const res = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin, 'user-agent': ua },
+    headers: { 'content-type': 'application/json', origin, 'user-agent': ua, 'x-forwarded-for': ip },
     body: JSON.stringify({ email, password })
   });
   const body = await res.json().catch(() => ({}));
-  return { status: res.status, cookie: mergeCookies('', res.headers), body };
+  return { status: res.status, cookie: mergeCookies('', res.headers), body, ip };
 }
 
 test(
@@ -205,7 +211,7 @@ test(
         assert.equal(preMfa.status, 403);
         const en = await fetch(`${baseUrl}/api/auth/two-factor/enable`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: s.cookie, origin },
+          headers: { 'content-type': 'application/json', cookie: s.cookie, origin, 'x-forwarded-for': s.ip },
           body: JSON.stringify({ password })
         });
         assert.equal(en.status, 200);
@@ -213,7 +219,7 @@ test(
         const secret = new URL(enData.totpURI).searchParams.get('secret');
         const ver = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: s.cookie, origin },
+          headers: { 'content-type': 'application/json', cookie: s.cookie, origin, 'x-forwarded-for': s.ip },
           body: JSON.stringify({ code: totpCode(secret) })
         });
         assert.equal(ver.status, 200);
@@ -231,7 +237,7 @@ test(
         assert.equal(Boolean(s.body.twoFactorRedirect), true);
         const ver = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: s.cookie, origin },
+          headers: { 'content-type': 'application/json', cookie: s.cookie, origin, 'x-forwarded-for': s.ip },
           body: JSON.stringify({ code: totpCode(u.secret) })
         });
         assert.equal(ver.status, 200);
@@ -250,16 +256,17 @@ test(
            ON CONFLICT (user_id) DO UPDATE SET role = 'PLATFORM_ADMIN', active = true`,
           [op.id, op.email]
         );
+        const pIp = nextIp();
         const pSign = await fetch(`${baseUrl}/api/platform-auth/sign-in/email`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', origin: platOrigin },
+          headers: { 'content-type': 'application/json', origin: platOrigin, 'x-forwarded-for': pIp },
           body: JSON.stringify({ email: op.email, password })
         });
         assert.equal(pSign.status, 200);
         const pCookie = mergeCookies('', pSign.headers);
         const pEn = await fetch(`${baseUrl}/api/platform-auth/two-factor/enable`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: pCookie, origin: platOrigin },
+          headers: { 'content-type': 'application/json', cookie: pCookie, origin: platOrigin, 'x-forwarded-for': pIp },
           body: JSON.stringify({ password })
         });
         assert.equal(pEn.status, 200);
@@ -267,7 +274,7 @@ test(
         const pSecret = new URL(pEnData.totpURI).searchParams.get('secret');
         const pVer = await fetch(`${baseUrl}/api/platform-auth/two-factor/verify-totp`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: pCookie, origin: platOrigin },
+          headers: { 'content-type': 'application/json', cookie: pCookie, origin: platOrigin, 'x-forwarded-for': pIp },
           body: JSON.stringify({ code: totpCode(pSecret) })
         });
         assert.equal(pVer.status, 200);
@@ -280,7 +287,7 @@ test(
       // Scenarios 23-24: Cross-portal isolation (client rejected on platform auth & platform dashboard)
       const clientOnPlatAuth = await fetch(`${baseUrl}/api/platform-auth/sign-in/email`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: platOrigin },
+        headers: { 'content-type': 'application/json', origin: platOrigin, 'x-forwarded-for': nextIp() },
         body: JSON.stringify({ email: optUsers[0].email, password })
       });
       assert.equal(clientOnPlatAuth.status, 403);
@@ -310,7 +317,7 @@ test(
 
       const badTotp = await fetch(`${baseUrl}/api/auth/two-factor/verify-totp`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', cookie: clientSess.cookie, origin },
+        headers: { 'content-type': 'application/json', cookie: clientSess.cookie, origin, 'x-forwarded-for': nextIp() },
         body: JSON.stringify({ code: '000000' })
       });
       assert.ok(badTotp.status === 400 || badTotp.status === 401);
@@ -319,7 +326,7 @@ test(
       // Scenario 28: Logout invalidates session & first-attempt re-login succeeds
       const signOutRes = await fetch(`${baseUrl}/api/auth/sign-out`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', cookie: clientSess.cookie, origin },
+        headers: { 'content-type': 'application/json', cookie: clientSess.cookie, origin, 'x-forwarded-for': clientSess.ip },
         body: '{}'
       });
       assert.equal(signOutRes.status, 200);
