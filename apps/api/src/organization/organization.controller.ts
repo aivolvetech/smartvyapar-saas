@@ -1328,12 +1328,13 @@ export class OrganizationController {
 
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, before_state, after_state)
-         VALUES ($1, $2, 'PERSONAL_MFA_PREFERENCE_UPDATED', 'user_mfa_preference', $2, 'SUCCESS', $3, $4)`,
+         VALUES ($1, $2, 'PERSONAL_MFA_PREFERENCE_UPDATED', 'user_mfa_preference', $5, 'SUCCESS', $3, $4)`,
         [
           tenantId,
           identity.id,
           JSON.stringify({ personal_mfa_preference: prevPref }),
-          JSON.stringify({ personal_mfa_preference: row.mfa_enabled })
+          JSON.stringify({ personal_mfa_preference: row.mfa_enabled }),
+          identity.id
         ]
       );
 
@@ -1486,8 +1487,8 @@ export class OrganizationController {
     await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await client.query(
         `INSERT INTO sv_control.audit (tenant_id, actor, action, entity_type, entity_id, outcome, details)
-         VALUES ($1, $2, 'PERSONAL_MFA_DISABLED', 'user_mfa', $2, 'SUCCESS', $3)`,
-        [tenantId, identity.id, JSON.stringify({ sessions_revoked: revokedCount })]
+         VALUES ($1, $2, 'PERSONAL_MFA_DISABLED', 'user_mfa', $4, 'SUCCESS', $3)`,
+        [tenantId, identity.id, JSON.stringify({ sessions_revoked: revokedCount }), identity.id]
       );
     });
 

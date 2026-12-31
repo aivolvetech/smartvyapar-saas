@@ -127,9 +127,10 @@ test(
       await aiRun('purchase.transition_order', { orderId: po.orderId, action: 'SUBMIT' });
       await aiRun('purchase.transition_order', { orderId: po.orderId, action: 'APPROVE' }, f.approver);
       await aiRun('purchase.transition_order', { orderId: po.orderId, action: 'CONFIRM' });
-      await aiRun('purchase.receive_goods', { orderId: po.orderId, documentDate: today, reference: 'RECON-GRN' });
+      const grn = await aiRun('purchase.receive_goods', { orderId: po.orderId, documentDate: today, reference: 'RECON-GRN' });
       const pinv = await aiRun('purchase.create_invoice', {
         orderId: po.orderId,
+        receiptId: grn.receiptId,
         documentDate: today,
         reference: 'RECON-PINV',
         draft: false

@@ -353,7 +353,7 @@ test(
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'APPROVE' }, f.approver);
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'CONFIRM' });
       const grn1 = await runAction('purchase.receive_goods', { orderId: po1.result.orderId, documentDate: today, reference: 'ALL66-GRN1' });
-      await runAction('purchase.create_invoice', { orderId: po1.result.orderId, documentDate: today, reference: 'ALL66-PINV1', draft: false });
+      await runAction('purchase.create_invoice', { orderId: po1.result.orderId, receiptId: grn1.result.receiptId, documentDate: today, reference: 'ALL66-PINV1', draft: false });
       const pret1 = await runAction('purchase.create_return', {
         receiptId: grn1.result.receiptId,
         documentDate: today,

@@ -74,6 +74,19 @@ CREATE POLICY user_mfa_preference_tenant_isolation ON sv_data.user_mfa_preferenc
 REVOKE ALL ON sv_data.user_mfa_preference FROM PUBLIC, sv_platform_api, sv_worker_api;
 GRANT SELECT, INSERT, UPDATE ON sv_data.user_mfa_preference TO sv_tenant_api;
 
+-- Narrow CURRENT_USER read policies so SECURITY DEFINER helpers can check operator and tenant MFA policies across FORCE RLS
+DROP POLICY IF EXISTS operator_definer_select ON sv_control.operator;
+CREATE POLICY operator_definer_select ON sv_control.operator
+  FOR SELECT TO CURRENT_USER USING (true);
+
+DROP POLICY IF EXISTS tenant_settings_definer_select ON sv_control.tenant_settings;
+CREATE POLICY tenant_settings_definer_select ON sv_control.tenant_settings
+  FOR SELECT TO CURRENT_USER USING (true);
+
+DROP POLICY IF EXISTS system_settings_definer_select ON sv_data.system_settings;
+CREATE POLICY system_settings_definer_select ON sv_data.system_settings
+  FOR SELECT TO CURRENT_USER USING (true);
+
 -- Check whether any OTHER active REQUIRED tenant or active platform operator assignment relies on a user's shared TOTP factor
 CREATE OR REPLACE FUNCTION sv_control.user_requires_shared_mfa_elsewhere(
   p_user_id uuid,

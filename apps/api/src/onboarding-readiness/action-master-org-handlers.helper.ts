@@ -1030,10 +1030,10 @@ export function buildMasterOrgActionDefinitions(deps: MasterOrgHandlerDeps): Bus
       async execute(runtime, input) {
         const created = (
           await runtime.client.query<{ id: string; code: string }>(
-            `INSERT INTO sv_data.financial_year (tenant_id, organization_id, code, starts_on, ends_on, is_active)
+            `INSERT INTO sv_data.financial_year (tenant_id, organization_id, code, starts_on, ends_on, status)
              VALUES ($1, $2, $3, $4::date, $5::date, $6)
              RETURNING id, code`,
-            [runtime.ctx.tenantId, input.organizationId, input.code, input.startsOn, input.endsOn, input.setActive ?? true]
+            [runtime.ctx.tenantId, input.organizationId, input.code, input.startsOn, input.endsOn, input.setActive === false ? 'CLOSED' : 'OPEN']
           )
         ).rows[0]!;
         return {
