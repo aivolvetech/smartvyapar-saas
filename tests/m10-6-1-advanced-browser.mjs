@@ -57,7 +57,7 @@ const cookie=(value)=>{const [name,...rest]=value.split('=');return {name,value:
 const waitDb=async(query,params,predicate,label)=>{for(let i=0;i<40;i++){const rows=(await admin.query(query,params)).rows;if(predicate(rows))return rows;await sleep(250);}throw new Error(`Timed out: ${label}`);};
 const panel=(page)=>page.locator('[data-testid="advanced-distribution-workspace"]:visible').last();
 const open=async(page,label)=>{await navigateWorkspace(page,label);await panel(page).waitFor();await page.waitForLoadState('networkidle');};
-const ready=async(page)=>{await page.goto(clientUrl,{waitUntil:'networkidle'});const picker=page.locator('.workspace-picker-list button').first();if(await picker.count())await picker.click();await page.locator('.rdms-app').waitFor();await page.waitForLoadState('networkidle');};
+const ready=async(page)=>{const prefsLoaded=page.waitForResponse((r)=>r.url().includes('/workspace/preferences')&&r.request().method()==='GET',{timeout:10000}).catch(()=>null);const orgsLoaded=page.waitForResponse((r)=>r.url().includes('/organizations')&&r.request().method()==='GET',{timeout:10000}).catch(()=>null);await page.goto(clientUrl,{waitUntil:'networkidle'});const picker=page.locator('.workspace-picker-list button').first();if(await picker.count())await picker.click();await page.locator('.rdms-app').waitFor();await Promise.all([prefsLoaded,orgsLoaded]);await page.waitForLoadState('networkidle');};
 try {
   const owner=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light',acceptDownloads:true});
   await owner.addCookies([cookie(f.owner.cookie)]);

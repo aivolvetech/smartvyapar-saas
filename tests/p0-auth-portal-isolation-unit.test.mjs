@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { AuthService } from '../apps/api/dist/auth/auth.service.js';
@@ -90,7 +90,33 @@ test('P0 auth isolation unit: AuthService strictly isolates CLIENT and PLATFORM 
       (err) => err.status === 403
     );
 
-    // 4. Client bearer token checked via /api/platform-auth/get-session fails closed if portalScope !== PLATFORM
+    // 4. Platform-only cookie reused against verifyRequest (client portal) -> 403 denied
+    globalThis.fetch = async (url) => {
+      assert.match(String(url), /\/api\/platform-auth\/get-session$/);
+      return new Response(
+        JSON.stringify({
+          user: { id: userId, email: 'dual@example.com', emailVerified: true, banned: false },
+          session: { id: '33333333-3333-4333-8333-333333333333', expiresAt: '2030-01-01T00:00:00Z', aal: 'aal2', portalScope: 'PLATFORM' }
+        }),
+        { status: 200 }
+      );
+    };
+    await assert.rejects(
+      () => authService.verifyRequest({ headers: { cookie: 'sv-platform-auth.session_token=plat-tok' } }),
+      (err) => err.status === 403
+    );
+
+    // 5. Client bearer token checked via /api/platform-auth/get-session fails closed if portalScope !== PLATFORM
+    globalThis.fetch = async (url) => {
+      assert.match(String(url), /\/api\/auth\/get-session$/);
+      return new Response(
+        JSON.stringify({
+          user: { id: userId, email: 'dual@example.com', emailVerified: true, banned: false },
+          session: { id: '33333333-3333-4333-8333-333333333333', expiresAt: '2030-01-01T00:00:00Z', aal: 'aal2', portalScope: 'PLATFORM' }
+        }),
+        { status: 200 }
+      );
+    };
     const provider = new BetterAuthIdentityProvider('http://127.0.0.1:3100');
     const idFromDefault = await provider.verifyBearerToken('platform-token-1234567890', '/api/auth');
     assert.equal(idFromDefault.portalScope, 'PLATFORM');

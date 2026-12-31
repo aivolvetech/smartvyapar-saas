@@ -56,6 +56,22 @@ export class AuthService {
 
     // Support HTTP-only Better Auth cookie sessions forwarded via Cookie header
     if (this.provider instanceof BetterAuthIdentityProvider && req.headers.cookie) {
+      const hasClientCookie = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/.test(
+        req.headers.cookie
+      );
+      const hasPlatformCookie = /(?:^|;\s*)(?:__Secure-)?sv-platform-auth\.session_token=/.test(
+        req.headers.cookie
+      );
+      if (!hasClientCookie && hasPlatformCookie) {
+        const platIdentity = await this.provider.verifyCookieHeader(
+          req.headers.cookie,
+          '/api/platform-auth'
+        );
+        if (platIdentity.portalScope === 'PLATFORM') {
+          throw new ForbiddenException('Client portal session required');
+        }
+        return { ...platIdentity, authMethod: 'cookie' };
+      }
       const identity = await this.provider.verifyCookieHeader(req.headers.cookie, '/api/auth');
       if (identity.portalScope === 'PLATFORM') {
         throw new ForbiddenException('Client portal session required');

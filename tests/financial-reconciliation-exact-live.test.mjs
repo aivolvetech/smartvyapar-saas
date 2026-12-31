@@ -93,7 +93,7 @@ test(
       // Step 2: Initialize accounting books via AI action
       const acctInit = await aiRun('accounting.initialize_books', { organizationId: f.organization });
       const setup = await request('/accounting', '/initialize', { organizationId: f.organization });
-      assert.equal(acctInit.bookId, setup.book.id);
+      assert.equal(acctInit.book.id, setup.book.id);
       const account = (code) => setup.accounts.find((r) => r.code === code).id;
       const periodId = setup.periods.find((r) => r.status === 'OPEN').id;
 

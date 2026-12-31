@@ -24,9 +24,9 @@ test(
         `UPDATE sv_control.subscription_plan SET max_seats=500, max_organizations=20, max_branches=20, max_warehouses=20`
       );
       await admin.query(
-        `INSERT INTO sv_control.tenant_quota (tenant_id, metric_code, limit_value, used_value)
-         VALUES ($1, 'active_users', 500, 1), ($1, 'organizations', 20, 1), ($1, 'branches', 20, 1), ($1, 'warehouses', 20, 2)
-         ON CONFLICT (tenant_id, metric_code) DO UPDATE SET limit_value = 500`,
+        `INSERT INTO sv_control.tenant_quota_usage (tenant_id, metric_code, used_count, limit_value)
+         VALUES ($1, 'active_users', 1, 500), ($1, 'organizations', 1, 20), ($1, 'branches', 1, 20), ($1, 'warehouses', 2, 20)
+         ON CONFLICT (tenant_id, metric_code) DO UPDATE SET limit_value = EXCLUDED.limit_value`,
         [f.tenant]
       );
       await admin.query(
@@ -225,8 +225,8 @@ test(
 
       // ======================== 22-23: SMART IMPORT ========================
       await runAction('data_import.csv_import', {
-        entity: 'BRAND',
-        csvText: 'code,name,description\nCSVBR1,CSV Brand One,Imported via csv_import',
+        entity: 'CUSTOMER',
+        csvText: 'customer_code,name,customer_type\nCSVCUST1,CSV Customer One,RETAILER',
         mode: 'COMMIT'
       });
       await runAction('data_import.smart_import', {
@@ -270,7 +270,7 @@ test(
 
       // ======================== 27-32: ACCOUNTING ========================
       const initAcct = await runAction('accounting.initialize_books', { organizationId: f.organization });
-      const bookId = initAcct.result.bookId;
+      const bookId = initAcct.result.book.id;
       const acctRows = (await admin.query(`SELECT id, code FROM sv_data.account WHERE tenant_id=$1 AND book_id=$2`, [f.tenant, bookId])).rows;
       const acctByCode = (c) => acctRows.find((r) => r.code === c).id;
       const periodRow = (await admin.query(`SELECT id FROM sv_data.accounting_period WHERE tenant_id=$1 AND book_id=$2 AND status='OPEN' LIMIT 1`, [f.tenant, bookId])).rows[0];
