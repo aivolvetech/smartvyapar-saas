@@ -642,7 +642,8 @@ export function buildAdminAccountingDistCustomActionDefinitions(
         if (!parsed.success) return { valid: false, validationErrors: parsed.error.issues.map((i) => i.message) };
         const scope = await resolveActionOrgBranchWarehouse(runtime.client, runtime.ctx, {
           organizationId: parsed.data.organizationId ?? runtime.organizationId,
-          branchId: parsed.data.branchId ?? runtime.branchId
+          branchId: parsed.data.branchId ?? runtime.branchId,
+          requireWarehouse: false
         });
         if (!scope.ok) return { valid: false, missingFields: scope.missingFields, clarificationPrompt: scope.clarificationPrompt };
         const subjectId = parsed.data.subjectId ?? parsed.data.territoryId;
@@ -742,7 +743,8 @@ export function buildAdminAccountingDistCustomActionDefinitions(
         if (!parsed.success) return { valid: false, validationErrors: parsed.error.issues.map((i) => i.message) };
         const scope = await resolveActionOrgBranchWarehouse(runtime.client, runtime.ctx, {
           organizationId: parsed.data.organizationId ?? runtime.organizationId,
-          branchId: parsed.data.branchId ?? runtime.branchId
+          branchId: parsed.data.branchId ?? runtime.branchId,
+          requireWarehouse: false
         });
         if (!scope.ok) return { valid: false, missingFields: scope.missingFields, clarificationPrompt: scope.clarificationPrompt };
         return { valid: true, normalizedInput: { ...parsed.data, organizationId: scope.scope.organizationId, branchId: scope.scope.branchId, claimDate: parsed.data.claimDate ?? todayIso(), supportingReferences: [] } };

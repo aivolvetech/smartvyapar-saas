@@ -103,7 +103,12 @@ test(
       passedScenarios++;
 
       // Provision 6 client users under OPTIONAL MFA policy (Scenarios 5-10)
-      await admin.query(`UPDATE sv_control.tenant SET mfa_policy = 'OPTIONAL', mfa_required_for_all = false WHERE id = $1`, [f.tenant]);
+      await admin.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
+         VALUES ($1, 'OPTIONAL', false)
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        [f.tenant]
+      );
       const optUsers = [];
       for (let i = 1; i <= 6; i++) {
         const u = await provisionBaUser(authBundle, admin, `opt-rel-${i}-${randomUUID().slice(0, 6)}@sv.local`, password);
@@ -127,7 +132,12 @@ test(
       }
 
       // Scenarios 11-14: 4 logins under DISABLED MFA policy
-      await admin.query(`UPDATE sv_control.tenant SET mfa_policy = 'DISABLED', mfa_required_for_all = false WHERE id = $1`, [f.tenant]);
+      await admin.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
+         VALUES ($1, 'DISABLED', false)
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        [f.tenant]
+      );
       for (let i = 0; i < 4; i++) {
         const s = await signInClient(optUsers[i].email, optUsers[i].password);
         assert.equal(s.status, 200);
@@ -137,7 +147,12 @@ test(
       }
 
       // Scenarios 15-17: 3 logins under REQUIRED MFA policy + TOTP enrollment -> aal2
-      await admin.query(`UPDATE sv_control.tenant SET mfa_policy = 'REQUIRED', mfa_required_for_all = true WHERE id = $1`, [f.tenant]);
+      await admin.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
+         VALUES ($1, 'REQUIRED', true)
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        [f.tenant]
+      );
       const reqUsers = [];
       for (let i = 1; i <= 3; i++) {
         const u = await provisionBaUser(authBundle, admin, `req-rel-${i}-${randomUUID().slice(0, 6)}@sv.local`, password);
@@ -233,7 +248,12 @@ test(
       assert.equal(clientOnPlatAuth.status, 403);
       passedScenarios++;
 
-      await admin.query(`UPDATE sv_control.tenant SET mfa_policy = 'OPTIONAL', mfa_required_for_all = false WHERE id = $1`, [f.tenant]);
+      await admin.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_policy, mfa_required_for_all)
+         VALUES ($1, 'OPTIONAL', false)
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_policy = excluded.mfa_policy, mfa_required_for_all = excluded.mfa_required_for_all`,
+        [f.tenant]
+      );
       const clientSess = await signInClient(optUsers[0].email, password);
       const clientOnPlatDash = await fetch(`${baseUrl}/v1/platform/dashboard`, {
         headers: { cookie: clientSess.cookie, origin: platOrigin }

@@ -557,7 +557,8 @@ export function buildInventoryAccountingDistActionDefinitions(
         if (!parsed.data.name) return { valid: false, missingFields: ['name'], clarificationPrompt: 'Please provide the territory name.' };
         const scope = await resolveActionOrgBranchWarehouse(runtime.client, runtime.ctx, {
           organizationId: parsed.data.organizationId ?? runtime.organizationId,
-          branchId: parsed.data.branchId ?? runtime.branchId
+          branchId: parsed.data.branchId ?? runtime.branchId,
+          requireWarehouse: false
         });
         if (!scope.ok) return { valid: false, missingFields: scope.missingFields, clarificationPrompt: scope.clarificationPrompt };
         const code = parsed.data.code ?? `TER-${parsed.data.name.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}-${Math.floor(10 + Math.random() * 90)}`;
@@ -694,7 +695,8 @@ export function buildInventoryAccountingDistActionDefinitions(
         const d = parsed.data;
         const scope = await resolveActionOrgBranchWarehouse(runtime.client, runtime.ctx, {
           organizationId: d.organizationId ?? runtime.organizationId,
-          branchId: d.branchId ?? runtime.branchId
+          branchId: d.branchId ?? runtime.branchId,
+          requireWarehouse: false
         });
         if (!scope.ok) return { valid: false, missingFields: scope.missingFields, clarificationPrompt: scope.clarificationPrompt };
         const retRef = d.retailerId ?? d.retailerRef;

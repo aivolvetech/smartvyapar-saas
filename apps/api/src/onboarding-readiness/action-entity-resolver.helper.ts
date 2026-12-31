@@ -19,6 +19,7 @@ export async function resolveActionOrgBranchWarehouse(
     organizationId?: string | null;
     branchId?: string | null;
     warehouseId?: string | null;
+    requireWarehouse?: boolean;
   }
 ): Promise<{
   ok: true;
@@ -112,7 +113,7 @@ export async function resolveActionOrgBranchWarehouse(
     };
   }
 
-  if (whRows.length > 1 && !hints.warehouseId) {
+  if (whRows.length > 1 && !hints.warehouseId && hints.requireWarehouse !== false) {
     return {
       ok: false,
       clarificationPrompt: 'Multiple active warehouses exist. Please specify which warehouse to use:',
