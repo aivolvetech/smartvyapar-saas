@@ -480,21 +480,29 @@ export function buildAdminAccountingDistCustomActionDefinitions(
         };
       },
       async execute(runtime, input) {
-        if (input.organizationId) {
+        if (input.organizationId && !input.branchId) {
           await runtime.client.query(
-            `INSERT INTO sv_data.user_organization_assignment (tenant_id, user_id, organization_id, active) VALUES ($1,$2,$3,true) ON CONFLICT DO NOTHING`,
+            `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id, active)
+             SELECT $1, $2, b.id, true
+             FROM sv_data.branch b
+             WHERE b.tenant_id = $1 AND b.organization_id = $3 AND b.active = true
+             ON CONFLICT (tenant_id, user_id, branch_id) DO UPDATE SET active = true`,
             [runtime.ctx.tenantId, input.targetUserId, input.organizationId]
           );
         }
         if (input.branchId) {
           await runtime.client.query(
-            `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id, active) VALUES ($1,$2,$3,true) ON CONFLICT DO NOTHING`,
+            `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id, active)
+             VALUES ($1,$2,$3,true)
+             ON CONFLICT (tenant_id, user_id, branch_id) DO UPDATE SET active = true`,
             [runtime.ctx.tenantId, input.targetUserId, input.branchId]
           );
         }
         if (input.warehouseId) {
           await runtime.client.query(
-            `INSERT INTO sv_data.user_warehouse_assignment (tenant_id, user_id, warehouse_id, active) VALUES ($1,$2,$3,true) ON CONFLICT DO NOTHING`,
+            `INSERT INTO sv_data.user_warehouse_assignment (tenant_id, user_id, warehouse_id, active)
+             VALUES ($1,$2,$3,true)
+             ON CONFLICT (tenant_id, user_id, warehouse_id) DO UPDATE SET active = true`,
             [runtime.ctx.tenantId, input.targetUserId, input.warehouseId]
           );
         }

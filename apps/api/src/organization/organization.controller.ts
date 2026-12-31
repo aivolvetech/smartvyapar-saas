@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { canDelegate } from '@sv/authorization';
@@ -1371,6 +1371,7 @@ export class OrganizationController {
   }
 
   @Post('mfa/disable')
+  @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Securely disable personal TOTP MFA after password reauthentication (blocked if policy is REQUIRED or shared factor is needed elsewhere)' })
   async disablePersonalMfa(

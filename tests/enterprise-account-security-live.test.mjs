@@ -245,7 +245,13 @@ test(
         body: JSON.stringify({ code: totpCode(clientOnly.totpSecret) })
       });
       assert.equal(newDevTotp.status, 200);
-      const clientNewDevCookie = newDevTotp.headers.get('set-cookie').split(';')[0];
+      const totpCookies =
+        typeof newDevTotp.headers.getSetCookie === 'function'
+          ? newDevTotp.headers.getSetCookie().map((c) => c.split(';')[0])
+          : (newDevTotp.headers.get('set-cookie') ?? '').split(/,\s*/).map((c) => c.split(';')[0]);
+      const clientNewDevCookie =
+        totpCookies.find((c) => c.includes('session_token=') && !c.endsWith('=')) ??
+        totpCookies.filter((c) => !c.endsWith('=')).join('; ');
 
       const tenantAOkAfterTotp = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/system-settings`, {
         headers: { cookie: clientNewDevCookie, origin }

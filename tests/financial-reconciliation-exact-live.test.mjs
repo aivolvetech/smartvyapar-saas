@@ -212,7 +212,7 @@ test(
         [f.tenant]
       )).rows;
       const invoiceItem = open.find((r) => r.document_type === 'INVOICE_POSTED' && r.document_id === sinv.id);
-      const creditItem = open.find((r) => r.document_type === 'CREDIT_NOTE_POSTED' && r.document_id === scn.documentId);
+      const creditItem = open.find((r) => r.document_type === 'CREDIT_NOTE_POSTED' && r.document_id === scn.creditNoteId);
       const receiptItem = open.find((r) => r.document_type === 'RECEIPT');
       const payableItem = open.find((r) => r.document_type === 'INVOICE_POSTED' && r.document_id !== sinv.id);
       const paymentItem = open.find((r) => r.document_type === 'PAYMENT');
