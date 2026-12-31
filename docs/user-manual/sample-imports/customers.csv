@@ -1,0 +1,6 @@
+customer_code,name,customer_type,contact_person,phone,email,gstin,pan,credit_limit,credit_days,city,state_code
+CUST-1001,Shree Ganesh Kirana Store,RETAILER,Ramesh Gupta,9876543210,ganesh.kirana@demo.invalid,27AABCG1234F1Z5,AABCG1234F,50000.00,15,Mumbai,27
+CUST-1002,Mahalaxmi Super Market,RETAILER,Sunita Patil,9876543211,mahalaxmi.mart@demo.invalid,27AABCM5678G1Z2,AABCM5678G,120000.00,30,Pune,27
+CUST-1003,Narmada Cash & Carry,WHOLESALER,Vikram Joshi,9876543212,narmada.cc@demo.invalid,27AABCN9012H1Z8,AABCN9012H,250000.00,30,Thane,27
+CUST-1004,Balaji Provision Mart,RETAILER,Mahesh Kulkarni,9876543213,balaji.prov@demo.invalid,,,25000.00,7,Nashik,27
+CUST-1005,Metro Fresh Distributors,DISTRIBUTOR,Anil Deshmukh,9876543214,metro.fresh@demo.invalid,27AABCM3456K1Z1,AABCM3456K,500000.00,45,Nagpur,27

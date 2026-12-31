@@ -1,0 +1,6 @@
+product_code,name,sku,primary_barcode,category_code,brand_code,hsn_sac_code,base_uom_code,tax_rate_code,tax_inclusive,purchase_price,selling_price,mrp,min_selling_price,batch_tracking,expiry_tracking,serial_tracking,reorder_level,description
+PRD-1001,AIVOLVE Basmati Rice 5kg,SKU-1001,8901234567001,,,10063020,PCS,GST_5,false,380.00,450.00,490.00,420.00,true,true,false,25,Premium aged basmati rice
+PRD-1002,AIVOLVE Mustard Oil 1L,SKU-1002,8901234567002,,,15141920,PCS,GST_5,false,135.00,165.00,180.00,150.00,true,true,false,40,Cold-pressed mustard oil
+PRD-1003,AIVOLVE Masala Tea 500g,SKU-1003,8901234567003,,,09024020,PCS,GST_5,false,190.00,240.00,260.00,215.00,true,true,false,30,Spiced Assam tea blend
+PRD-1004,AIVOLVE Dishwash Gel 500ml,SKU-1004,8901234567004,,,34025000,PCS,GST_18,false,75.00,105.00,120.00,92.00,false,false,false,50,Lemon dishwash liquid
+PRD-1005,AIVOLVE Bath Soap 4x100g,SKU-1005,8901234567005,,,34011190,PCS,GST_18,false,100.00,150.00,165.00,130.00,false,false,false,60,Moisturizing bath soap pack
