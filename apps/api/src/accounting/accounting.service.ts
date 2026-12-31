@@ -717,7 +717,7 @@ export class AccountingService {
     const status =
       action === 'SOFT_CLOSE' ? 'SOFT_CLOSED' : action === 'HARD_CLOSE' ? 'HARD_CLOSED' : 'OPEN';
     await client.query(
-      "UPDATE sv_data.accounting_period SET status=$3,closed_at=CASE WHEN $3='OPEN' THEN NULL ELSE now() END,closed_by=CASE WHEN $3='OPEN' THEN NULL ELSE $4 END WHERE tenant_id=$1 AND id=$2",
+      "UPDATE sv_data.accounting_period SET status=$3::text,closed_at=CASE WHEN $3::text='OPEN' THEN NULL ELSE now() END,closed_by=CASE WHEN $3::text='OPEN' THEN NULL::uuid ELSE $4::uuid END WHERE tenant_id=$1 AND id=$2",
       [ctx.tenantId, periodId, status, ctx.userId]
     );
     await client.query(
