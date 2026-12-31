@@ -81,12 +81,12 @@ test(
         `plat-aal2-${randomUUID().slice(0, 6)}@test.invalid`,
         'PlatPass!12345'
       );
-      for (const opId of [platAal1.id, platAal2.id]) {
+      for (const op of [platAal1, platAal2]) {
         await admin.query(
-          `INSERT INTO sv_control.platform_operator (user_id, role, active)
-           VALUES ($1, 'PLATFORM_ADMIN', true)
+          `INSERT INTO sv_control.operator (user_id, email, role, active)
+           VALUES ($1, $2, 'PLATFORM_ADMIN', true)
            ON CONFLICT (user_id) DO UPDATE SET role = 'PLATFORM_ADMIN', active = true`,
-          [opId]
+          [op.id, op.email]
         );
       }
 
