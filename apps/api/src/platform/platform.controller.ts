@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  HttpCode,
   Inject,
   Optional,
   Param,
@@ -703,6 +704,7 @@ export class PlatformController {
   }
 
   @Post('security/users/:userId/revoke-sessions')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Platform operator forced revocation of all active sessions for a user' })
   async revokePlatformUserSessions(
     @Req() req: Request,
@@ -759,6 +761,7 @@ export class PlatformController {
   }
 
   @Post('security/users/:userId/suspend')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Suspend compromised account, revoke sessions and clear login throttle only after investigation' })
   async suspendPlatformUser(
     @Req() req: Request,
@@ -825,6 +828,7 @@ export class PlatformController {
   }
 
   @Post('security/users/:userId/recover')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Recover suspended account and clear temporary lockouts with immutable audit' })
   async recoverPlatformUser(
     @Req() req: Request,

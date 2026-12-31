@@ -272,7 +272,7 @@ test(
       const initAcct = await runAction('accounting.initialize_books', { organizationId: f.organization });
       const bookId = initAcct.result.book.id;
       const acctRows = (await admin.query(`SELECT id, code FROM sv_data.account WHERE tenant_id=$1 AND book_id=$2`, [f.tenant, bookId])).rows;
-      const acctByCode = (c) => acctRows.find((r) => r.code === c).id;
+      const acctByCode = (c) => acctRows.find((r) => r.code === c)?.id;
       const periodRow = (await admin.query(`SELECT id FROM sv_data.accounting_period WHERE tenant_id=$1 AND book_id=$2 AND status='OPEN' LIMIT 1`, [f.tenant, bookId])).rows[0];
       await runAction('accounting.create_bank_account', {
         bookId,

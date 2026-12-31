@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type {
@@ -54,6 +54,7 @@ export class AccountSecurityController {
   }
 
   @Post('sessions/revoke-others')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Revoke all active sessions except the current session' })
   async revokeOtherSessions(@Req() req: Request): Promise<{ ok: true; revokedCount: number }> {
     const identity = await this.authService.verifyRequest(req);
@@ -89,6 +90,7 @@ export class AccountSecurityController {
   }
 
   @Post('alerts/:alertId/ack')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Acknowledge a personal security alert' })
   async acknowledgeAlert(
     @Req() req: Request,
@@ -100,6 +102,7 @@ export class AccountSecurityController {
   }
 
   @Post('change-password')
+  @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Change personal password with enterprise strength + breached-password screening and session invalidation'
