@@ -62,12 +62,12 @@ test(
       );
       await admin.query(
         `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
-         VALUES ($1, $2, 'VIEWER', true, ARRAY['core.context.read']::text[])`,
+         VALUES ($1, $2, 'OPERATOR', true, ARRAY['core.context.read']::text[])`,
         [f.tenant, restrictedUser.id]
       );
       await admin.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, assigned_by)
-         SELECT $1, $2, license_type_id, 'ACTIVE', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
         [f.tenant, restrictedUser.id, f.owner.id]
       );
 
@@ -351,6 +351,7 @@ test(
       });
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'SUBMIT' });
       await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'APPROVE' }, f.approver);
+      await runAction('purchase.transition_order', { orderId: po1.result.orderId, action: 'CONFIRM' });
       const grn1 = await runAction('purchase.receive_goods', { orderId: po1.result.orderId, documentDate: today, reference: 'ALL66-GRN1' });
       await runAction('purchase.create_invoice', { orderId: po1.result.orderId, documentDate: today, reference: 'ALL66-PINV1', draft: false });
       const pret1 = await runAction('purchase.create_return', {
@@ -368,6 +369,7 @@ test(
       });
       await runAction('purchase.transition_order', { orderId: poRev.result.orderId, action: 'SUBMIT' });
       await runAction('purchase.transition_order', { orderId: poRev.result.orderId, action: 'APPROVE' }, f.approver);
+      await runAction('purchase.transition_order', { orderId: poRev.result.orderId, action: 'CONFIRM' });
       const grnRev = await runAction('purchase.receive_goods', { orderId: poRev.result.orderId, documentDate: today, reference: 'ALL66-GRN-REV' });
       await runAction('purchase.reverse_document', { kind: 'RECEIPT', documentId: grnRev.result.receiptId, reason: 'QA purchase reversal' });
 

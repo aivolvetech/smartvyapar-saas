@@ -193,8 +193,8 @@ test(
         [tenantB, clientOnly.id, f.tenant]
       );
       await admin.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, assigned_by)
-         SELECT $1, $2, license_type_id, 'ACTIVE', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
         [f.tenant, clientOnly.id, f.owner.id]
       );
 
