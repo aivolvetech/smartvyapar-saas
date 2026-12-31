@@ -124,8 +124,8 @@ test(
         [f.tenant, aal1User.id]
       );
       await admin.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, assigned_by)
-         SELECT $1, $2, license_type_id, 'ACTIVE', $3
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3
          FROM sv_control.license_assignment
          WHERE tenant_id = $1 AND user_id = $3
          LIMIT 1`,
@@ -210,12 +210,12 @@ test(
       );
       await admin.query(
         `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
-         VALUES ($1, $2, 'MANAGER', true, ARRAY['core.context.read']::text[])`,
+         VALUES ($1, $2, 'OPERATOR', true, ARRAY['core.context.read']::text[])`,
         [f.tenant, optEnrolled.id]
       );
       await admin.query(
-        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, assigned_by)
-         SELECT $1, $2, license_type_id, 'ACTIVE', $3
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3
          FROM sv_control.license_assignment
          WHERE tenant_id = $1 AND user_id = $3
          LIMIT 1`,
