@@ -33,6 +33,7 @@ export interface ObjectListViewProps {
   hidePagination?: boolean;
   primaryAction?: React.ReactNode;
   secondaryActions?: React.ReactNode;
+  rowActions?: (record: ListRecord) => React.ReactNode;
   pageSize?: number;
   onBulkAction?: (recordIds: string[]) => void;
   bulkActionLabel?: string;
@@ -61,6 +62,7 @@ export function ObjectListView({
   hidePagination = false,
   primaryAction,
   secondaryActions,
+  rowActions,
   pageSize = 20,
   onBulkAction,
   bulkActionLabel = 'Apply action'
@@ -168,12 +170,12 @@ export function ObjectListView({
               {shownColumns.map((column) => <th key={column.id} aria-sort={sort.id === column.id ? sort.descending ? 'descending' : 'ascending' : 'none'}>
                 {column.sortable !== false ? <button type="button" onClick={() => setSort((currentSort) => currentSort.id === column.id ? { ...currentSort, descending: !currentSort.descending } : { id: column.id, descending: false })}>{column.label}{sort.id === column.id ? (sort.descending ? ' ↓' : ' ↑') : ''}</button> : column.label}
               </th>)}
-              {onOpen && <th>Actions</th>}
+              {(onOpen || rowActions) && <th>Actions</th>}
             </tr></thead>
             <tbody>{currentRecords.map((record) => <tr key={record.id}>
               {onBulkAction && <td><input type="checkbox" aria-label={`Select ${record.name}`} checked={selected.includes(record.id)} onChange={(event) => setSelected((currentSelected) => event.target.checked ? [...currentSelected, record.id] : currentSelected.filter((id) => id !== record.id))} /></td>}
               {shownColumns.map((column) => <td key={column.id}>{column.id === 'name' && onOpen ? <button type="button" className="object-record-link" onClick={() => onOpen(record)}>{column.render?.(record) ?? record.name}</button> : column.render?.(record) ?? String(getColumnValue(record, column) ?? '—')}</td>)}
-              {onOpen && <td><button type="button" onClick={() => onOpen(record)}>Open</button></td>}
+              {(onOpen || rowActions) && <td className="object-row-actions">{onOpen && <button type="button" onClick={() => onOpen(record)}>Open</button>}{rowActions?.(record)}</td>}
             </tr>)}</tbody>
           </table>
         </div>

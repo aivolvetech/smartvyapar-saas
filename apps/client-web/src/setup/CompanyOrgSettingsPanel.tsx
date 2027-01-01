@@ -14,6 +14,7 @@ type ApiClient = ReturnType<typeof createApiClient>;
 
 function SetupEntityList({ apiName, title, items, onToggle, onDelete, rowActions }: {
   apiName: string;
+  title?: string;
   items: Array<{ id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }>;
   onToggle?: (id: string, active: boolean) => void;
   onDelete?: (item: { id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }) => void;
@@ -24,6 +25,7 @@ function SetupEntityList({ apiName, title, items, onToggle, onDelete, rowActions
   return <>
     <ObjectListView
       objectApiName={apiName}
+      title={title ? `${title} (${items.length})` : undefined}
       records={items.map((item) => ({ id: item.id, name: item.name, status: item.active === undefined ? 'ACTIVE' : item.active ? 'ACTIVE' : 'INACTIVE', fields: { code: item.code, ...item.fields } }))}
       columns={[{ id: 'name', label: 'Name', defaultVisible: true }, { id: 'code', label: 'Code', defaultVisible: true }, { id: 'status', label: 'Status', defaultVisible: true }]}
       rowActions={(record) => { const item = items.find((entry) => entry.id === record.id); return item ? <>{onToggle && <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}{onDelete && <button type="button" onClick={() => onDelete(item)}>Delete</button>}{rowActions?.(item)}</> : null; }}

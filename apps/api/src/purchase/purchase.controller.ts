@@ -29,11 +29,12 @@ import {
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { purchaseCatalog } from './purchase-catalog.js';
+import { PurchaseImportService } from './purchase-import.service.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 import { PurchasePostingService } from './purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase-receipt.service.js';
+import { PurchaseSchemeService } from './purchase-scheme.service.js';
 import { PurchaseTemplateService } from './purchase-template.service.js';
-import { buildXlsxBuffer } from '../onboarding-readiness/xlsx-ooxml.helper.js';
 import { parseXlsxBase64 } from '../onboarding-readiness/xlsx-ooxml.helper.js';
 import { parseCsvText } from '../onboarding-readiness/csv-import.helper.js';
 import {
@@ -53,6 +54,15 @@ import {
   purchaseTemplateCreate,
   purchaseTemplateEdit,
   purchaseTemplateList,
+  purchaseOrderImportPreviewSchema,
+  purchaseSchemeCreateSchema,
+  purchaseSchemeEditSchema,
+  purchaseSchemeListSchema,
+  purchaseSchemeTransitionSchema,
+  purchaseSchemeEligibleQuerySchema,
+  purchaseSchemePreviewSchema,
+  purchaseApplyLineSchemeSchema,
+  purchaseRemoveLineSchemeSchema,
   type PurchaseKind
 } from './purchase.schemas.js';
 
@@ -67,7 +77,9 @@ export class PurchaseController {
     @Inject(PurchaseOrderService) private readonly orders: PurchaseOrderService,
     @Inject(PurchaseReceiptService) private readonly receipts: PurchaseReceiptService,
     @Inject(PurchasePostingService) private readonly posting: PurchasePostingService,
-    @Inject(PurchaseTemplateService) private readonly templates: PurchaseTemplateService
+    @Inject(PurchaseTemplateService) private readonly templates: PurchaseTemplateService,
+    @Inject(PurchaseImportService) private readonly imports: PurchaseImportService,
+    @Inject(PurchaseSchemeService) private readonly schemes: PurchaseSchemeService
   ) {}
 
   private async run<T>(
@@ -173,11 +185,225 @@ export class PurchaseController {
 
   @Get('templates/download/xlsx')
   async downloadTemplateXlsx(@Req() request: Request, @Param('tenantId') tenantId: string) {
-    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () => ({
-      filename: 'purchase-order-template.xlsx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      base64Content: buildXlsxBuffer('Purchase Order', [['Product Code', 'Product Name', 'Quantity', 'UOM', 'Purchase Rate', 'Discount', 'Scheme Code', 'Remarks'], ['SKU-001', 'Example product', '10', 'PCS', '', '', '', '']]).toString('base64')
-    }));
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () =>
+      this.imports.buildImportTemplate('XLSX')
+    );
+  }
+
+  @Get('orders/import-template')
+  async downloadOrderImportTemplate(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Query('format') rawFormat?: string
+  ) {
+    const format = validateInput(z.enum(['CSV', 'XLSX']).default('XLSX'), rawFormat);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.create', false, false, async () =>
+      this.imports.buildImportTemplate(format)
+    );
+  }
+
+  @Post('orders/import-preview')
+  async previewOrderImport(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(purchaseOrderImportPreviewSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.create', false, false, (client, ctx) =>
+      this.imports.previewOrderImport(client, ctx, input)
+    );
+  }
+
+  @Get('schemes')
+  async listSchemes(@Req() request: Request, @Param('tenantId') tenantId: string, @Query() raw: unknown) {
+    const query = validateInput(purchaseSchemeListSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.list(client, ctx, query)
+    );
+  }
+
+  @Get('schemes/eligible')
+  async discoverEligibleSchemes(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Query() raw: unknown
+  ) {
+    const query = validateInput(purchaseSchemeEligibleQuerySchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.discoverEligible(client, ctx, query)
+    );
+  }
+
+  @Post('schemes/preview')
+  async previewScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(purchaseSchemePreviewSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.previewBenefit(client, ctx, input)
+    );
+  }
+
+  @Get('schemes/:schemeId')
+  async getScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.detail(client, ctx, schemeId)
+    );
+  }
+
+  @Post('schemes')
+  async createScheme(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(purchaseSchemeCreateSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.create(client, ctx, input)
+    );
+  }
+
+  @Patch('schemes/:schemeId')
+  async editScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const input = validateInput(purchaseSchemeEditSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.update(client, ctx, schemeId, input)
+    );
+  }
+
+  @Post('schemes/:schemeId/submit')
+  async submitScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'SUBMIT', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/approve')
+  async approveScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.approve', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'APPROVE', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/reject')
+  async rejectScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.approve', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'REJECT', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/activate')
+  async activateScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.activate', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'ACTIVATE', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/deactivate')
+  async deactivateScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.activate', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'DEACTIVATE', version, reason)
+    );
+  }
+
+  @Post('orders/:id/lines/:lineId/scheme')
+  async applyOrderLineScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string,
+    @Param('lineId') rawLineId: string,
+    @Body() raw: unknown
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    const lineId = validateInput(uuidSchema, rawLineId);
+    const { schemeId, reason } = validateInput(purchaseApplyLineSchemeSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.applyToOrderLine(client, ctx, orderId, lineId, schemeId, reason)
+    );
+  }
+
+  @Delete('orders/:id/lines/:lineId/scheme')
+  async removeOrderLineScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string,
+    @Param('lineId') rawLineId: string,
+    @Body() raw: unknown
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    const lineId = validateInput(uuidSchema, rawLineId);
+    const { schemeId, reason } = validateInput(purchaseRemoveLineSchemeSchema, raw ?? {});
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.removeFromOrderLine(client, ctx, orderId, lineId, schemeId, reason)
+    );
+  }
+
+  @Post('orders/:id/recalculate-schemes')
+  async recalculateOrderSchemes(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.recalculateOrderSchemes(client, ctx, orderId)
+    );
+  }
+
+  @Get('orders/:id/schemes/history')
+  async listOrderSchemeHistory(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.read', false, false, (client, ctx) =>
+      this.schemes.appliedHistory(client, ctx, orderId)
+    );
   }
 
   @Post('imports/preview')

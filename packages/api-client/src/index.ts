@@ -52,6 +52,17 @@ import type {
   PurchaseStockTracking,
   PurchaseTemplateDetail,
   PurchaseTemplateSummary,
+  PurchaseOrderImportPreviewRequest,
+  PurchaseOrderImportPreviewResponse,
+  PurchaseSchemeDto,
+  PurchaseSchemeType,
+  PurchaseSchemeCommercialMode,
+  PurchaseSchemeApprovalStatus,
+  PurchaseSchemeLifecycleStatus,
+  PurchaseSchemeSlabRule,
+  PurchaseSchemePreviewBenefitDto,
+  PurchaseAppliedSchemeDto,
+  PurchaseAppliedSchemeHistoryDto,
   ResolvedPriceDto,
   StandardMasterObjectApiName,
   StockAlertStatus,
@@ -3056,8 +3067,200 @@ export function createApiClient(config: ApiClientConfig) {
       request<PurchaseTemplateDetail>(`/tenants/${tenantId}/purchase/templates/${id}`),
     downloadPurchaseTemplateXlsx: (tenantId: string) =>
       request<{ filename: string; mimeType: string; base64Content: string }>(`/tenants/${tenantId}/purchase/templates/download/xlsx`),
+    downloadPurchaseOrderImportTemplate: (tenantId: string, format: 'CSV' | 'XLSX' = 'XLSX') =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(
+        `/tenants/${tenantId}/purchase/orders/import-template?format=${format}`
+      ),
     previewPurchaseImport: (tenantId: string, input: { sourceFormat: 'CSV' | 'XLSX'; csvText?: string; xlsxBase64?: string }) =>
       request<{ headers: string[]; rows: Array<Record<string, string>>; sourceFormat: 'CSV' | 'XLSX' }>(`/tenants/${tenantId}/purchase/imports/preview`, 'POST', input),
+    previewPurchaseOrderImport: (tenantId: string, input: PurchaseOrderImportPreviewRequest) =>
+      request<PurchaseOrderImportPreviewResponse>(`/tenants/${tenantId}/purchase/orders/import-preview`, 'POST', input),
+    listPurchaseSchemes: (
+      tenantId: string,
+      query?: {
+        supplierId?: string;
+        organizationId?: string;
+        branchId?: string;
+        productId?: string;
+        status?: PurchaseSchemeApprovalStatus;
+        lifecycleStatus?: PurchaseSchemeLifecycleStatus;
+        search?: string;
+        offset?: number;
+        limit?: number;
+      }
+    ) => {
+      const params = new URLSearchParams();
+      if (query?.supplierId) params.set('supplierId', query.supplierId);
+      if (query?.organizationId) params.set('organizationId', query.organizationId);
+      if (query?.branchId) params.set('branchId', query.branchId);
+      if (query?.productId) params.set('productId', query.productId);
+      if (query?.status) params.set('status', query.status);
+      if (query?.lifecycleStatus) params.set('lifecycleStatus', query.lifecycleStatus);
+      if (query?.search) params.set('search', query.search);
+      if (query?.offset !== undefined) params.set('offset', String(query.offset));
+      if (query?.limit !== undefined) params.set('limit', String(query.limit));
+      const suffix = params.toString() ? `?${params}` : '';
+      return request<{ items: PurchaseSchemeDto[]; hasMore: boolean }>(`/tenants/${tenantId}/purchase/schemes${suffix}`);
+    },
+    getPurchaseScheme: (tenantId: string, schemeId: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}`),
+    createPurchaseScheme: (
+      tenantId: string,
+      input: {
+        organizationId: string;
+        branchId?: string | null;
+        supplierId: string;
+        productId?: string | null;
+        categoryId?: string | null;
+        brandId?: string | null;
+        uomId?: string | null;
+        code: string;
+        name: string;
+        description?: string;
+        schemeType: PurchaseSchemeType;
+        commercialMode?: PurchaseSchemeCommercialMode;
+        supplierAgreementRef?: string | null;
+        confirmedByName?: string | null;
+        startsOn: string;
+        endsOn: string;
+        minQuantity?: string;
+        minValue?: string;
+        discountPercent?: string;
+        discountAmount?: string;
+        perUnitDiscount?: string;
+        promotionalUnitPrice?: string | null;
+        slabs?: PurchaseSchemeSlabRule[];
+        buyQuantity?: string | null;
+        freeQuantity?: string | null;
+        freeProductId?: string | null;
+        freeUomId?: string | null;
+        maximumBenefit?: string | null;
+        budgetCap?: string | null;
+        priority?: number;
+        stackable?: boolean;
+        exclusive?: boolean;
+      }
+    ) => request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes`, 'POST', input),
+    updatePurchaseScheme: (
+      tenantId: string,
+      schemeId: string,
+      input: {
+        organizationId: string;
+        branchId?: string | null;
+        supplierId: string;
+        productId?: string | null;
+        categoryId?: string | null;
+        brandId?: string | null;
+        uomId?: string | null;
+        code: string;
+        name: string;
+        description?: string;
+        schemeType: PurchaseSchemeType;
+        commercialMode?: PurchaseSchemeCommercialMode;
+        supplierAgreementRef?: string | null;
+        confirmedByName?: string | null;
+        startsOn: string;
+        endsOn: string;
+        minQuantity?: string;
+        minValue?: string;
+        discountPercent?: string;
+        discountAmount?: string;
+        perUnitDiscount?: string;
+        promotionalUnitPrice?: string | null;
+        slabs?: PurchaseSchemeSlabRule[];
+        buyQuantity?: string | null;
+        freeQuantity?: string | null;
+        freeProductId?: string | null;
+        freeUomId?: string | null;
+        maximumBenefit?: string | null;
+        budgetCap?: string | null;
+        priority?: number;
+        stackable?: boolean;
+        exclusive?: boolean;
+        version: number;
+        reason?: string;
+      }
+    ) => request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}`, 'PATCH', input),
+    submitPurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/submit`, 'POST', { version, reason }),
+    approvePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/approve`, 'POST', { version, reason }),
+    rejectPurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/reject`, 'POST', { version, reason }),
+    activatePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/activate`, 'POST', { version, reason }),
+    deactivatePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/deactivate`, 'POST', { version, reason }),
+    discoverEligiblePurchaseSchemes: (
+      tenantId: string,
+      query: {
+        organizationId: string;
+        branchId?: string;
+        supplierId: string;
+        productId: string;
+        uomId: string;
+        quantity: string;
+        unitPrice: string;
+        documentDate: string;
+      }
+    ) => {
+      const params = new URLSearchParams({
+        organizationId: query.organizationId,
+        supplierId: query.supplierId,
+        productId: query.productId,
+        uomId: query.uomId,
+        quantity: query.quantity,
+        unitPrice: query.unitPrice,
+        documentDate: query.documentDate
+      });
+      if (query.branchId) params.set('branchId', query.branchId);
+      return request<PurchaseSchemePreviewBenefitDto[]>(`/tenants/${tenantId}/purchase/schemes/eligible?${params}`);
+    },
+    previewPurchaseSchemeBenefit: (
+      tenantId: string,
+      input: {
+        schemeId: string;
+        organizationId: string;
+        branchId?: string;
+        supplierId: string;
+        productId: string;
+        uomId: string;
+        quantity: string;
+        unitPrice: string;
+        documentDate: string;
+      }
+    ) => request<PurchaseSchemePreviewBenefitDto>(`/tenants/${tenantId}/purchase/schemes/preview`, 'POST', input),
+    applyPurchaseOrderLineScheme: (
+      tenantId: string,
+      orderId: string,
+      lineId: string,
+      input: { schemeId: string; reason?: string }
+    ) =>
+      request<PurchaseAppliedSchemeDto>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/lines/${lineId}/scheme`,
+        'POST',
+        input
+      ),
+    removePurchaseOrderLineScheme: (
+      tenantId: string,
+      orderId: string,
+      lineId: string,
+      input?: { schemeId?: string; reason?: string }
+    ) =>
+      request<{ removedCount: number }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/lines/${lineId}/scheme`,
+        'DELETE',
+        input ?? {}
+      ),
+    recalculatePurchaseOrderSchemes: (tenantId: string, orderId: string) =>
+      request<{ recalculated: PurchaseAppliedSchemeDto[]; removedCount: number }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/recalculate-schemes`,
+        'POST'
+      ),
+    listPurchaseOrderSchemeHistory: (tenantId: string, orderId: string) =>
+      request<{ activeSchemes: PurchaseAppliedSchemeDto[]; history: PurchaseAppliedSchemeHistoryDto[] }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/schemes/history`
+      ),
     createPurchaseTemplate: (tenantId: string, input: {
       name: string; description?: string; supplierId?: string | null; organizationId?: string | null;
       branchId?: string | null; warehouseId?: string | null; visibility?: 'PERSONAL' | 'SHARED';
