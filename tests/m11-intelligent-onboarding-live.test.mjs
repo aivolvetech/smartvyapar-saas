@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
@@ -197,6 +198,59 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Mumbai,Maharashtra,400001',
       idempotencyKey: `m11-addr-${f.tenant}`
     });
+    const addrSkip = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER_ADDRESS',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Mumbai,Maharashtra,400001',
+      duplicatePolicy: 'SKIP_EXISTING',
+      idempotencyKey: `m11-addr-skip-${f.tenant}`
+    });
+    assert.equal(addrSkip.skippedCount, 1);
+    const addrUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER_ADDRESS',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Pune,Maharashtra,411001',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      idempotencyKey: `m11-addr-upd-${f.tenant}`
+    });
+    assert.equal(addrUpd.updatedCount, 1);
+
+    // PRODUCT UPDATE_EXISTING must update normalized_name while preserving existing prices when omitted (DEF-BE-03)
+    const prodUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRODUCT',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'product_code,name,base_uom_code,selling_price,purchase_price\nM11-001,M11 Basmati Gold,PCS,,',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-prod-upd-${f.tenant}`
+    });
+    assert.equal(prodUpd.updatedCount, 1);
+    const prodRowCheck = (await admin.query(`SELECT name, normalized_name, selling_price::text sp FROM sv_data.product WHERE tenant_id=$1 AND lower(normalized_code)='m11-001'`, [f.tenant])).rows[0];
+    assert.equal(prodRowCheck.normalized_name, 'm11 basmati gold');
+    assert.ok(Number(prodRowCheck.sp) > 0, `Existing selling_price must not be zeroed on blank UPDATE_EXISTING, got ${prodRowCheck.sp}`);
+
+    // Multi-org OPENING_STOCK without defaultOrganizationId derives org/branch from warehouseId (DEF-BE-03)
+    const org2 = randomUUID(), br2 = randomUUID(), wh2 = randomUUID();
+    await admin.query(`INSERT INTO sv_data.organization (id,tenant_id,code,name,legal_name) VALUES ($1,$2,'ORG2','Second Org','Second Org')`, [org2, f.tenant]);
+    await admin.query(`INSERT INTO sv_data.branch (id,tenant_id,organization_id,code,name) VALUES ($1,$2,$3,'BR2','Second Branch')`, [br2, f.tenant, org2]);
+    await admin.query(`INSERT INTO sv_data.warehouse (id,tenant_id,organization_id,branch_id,code,name) VALUES ($1,$2,$3,$4,'WH2','Second Warehouse')`, [wh2, f.tenant, org2, br2]);
+    await admin.query(`INSERT INTO sv_data.financial_year (tenant_id,organization_id,code,starts_on,ends_on) VALUES ($1,$2,'FY2',current_date-30,current_date+30)`, [f.tenant, org2]);
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_STOCK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'product_code,quantity,unit_cost\nM11-001,5,15.00',
+      warehouseId: wh2,
+      effectiveDate: today,
+      idempotencyKey: `m11-os-org2-${f.tenant}`
+    });
+    const txOrg2 = (await admin.query(`SELECT organization_id, branch_id FROM sv_data.inventory_transaction WHERE tenant_id=$1 AND warehouse_id=$2 LIMIT 1`, [f.tenant, wh2])).rows[0];
+    assert.equal(txOrg2.organization_id, org2);
+    assert.equal(txOrg2.branch_id, br2);
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'SUPPLIER_PRODUCT',
       mode: 'COMMIT',

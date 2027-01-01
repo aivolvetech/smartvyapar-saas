@@ -4,6 +4,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
+import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
 import { baseUrl, fixture, localQa, origin, startApi, stopApi } from './helpers/sales-fixture.mjs';
 
 test(
@@ -282,6 +283,88 @@ test(
       ).json();
       assert.equal(coExec.status, 'SUCCEEDED');
       assert.ok(coExec.result.data.recordId);
+
+      // 7. DEF-BE-02 & DEF-BE-04 LIVE: Delegated non-admin OPERATOR (Accountant) + dynamic ai_action_plan.requires_mfa
+      const acctUser = await createBaUserWithSession(
+        auth,
+        admin,
+        baseUrl,
+        origin,
+        `acct-op-${randomUUID().slice(0, 6)}@test.invalid`,
+        'AcctOp!12345'
+      );
+      await admin.query(
+        `INSERT INTO sv_control.membership (tenant_id, user_id, role, active, grants)
+         VALUES ($1, $2, 'OPERATOR', true, ARRAY['core.context.read','ai.action.use','accounting.read','accounting.accounts.manage','accounting.voucher.create']::text[])`,
+        [f.tenant, acctUser.id]
+      );
+      await admin.query(
+        `INSERT INTO sv_control.license_assignment (tenant_id, user_id, license_type_id, status, expires_at, assigned_by)
+         SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
+        [f.tenant, acctUser.id, f.owner.id]
+      );
+      const acctCapsRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/capabilities`, {
+        headers: { cookie: acctUser.cookie, origin }
+      });
+      assert.equal(acctCapsRes.status, 200);
+      const acctCaps = await acctCapsRes.json();
+      assert.equal(acctCaps.find((c) => c.actionId === 'accounting.create_voucher')?.authorizedForUser, true);
+      assert.equal(acctCaps.find((c) => c.actionId === 'sales.create_order')?.authorizedForUser, false);
+
+      // Initialize accounting book + verify delegated non-admin executes accounting.create_voucher cleanly
+      const acctInitRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/accounting/initialize`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: f.owner.cookie, origin },
+        body: JSON.stringify({ organizationId: f.organization })
+      });
+      assert.equal(acctInitRes.status, 201);
+      const acctSetup = await acctInitRes.json();
+      const cashAcctId = acctSetup.accounts.find((a) => a.code === '1000').id;
+      const apAcctId = acctSetup.accounts.find((a) => a.code === '2000').id;
+
+      // Under tenant_mfa_policy = DISABLED, persisted ai_action_plan.requires_mfa must be false (DEF-BE-04)
+      await admin.query(
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_required_for_all, mfa_policy)
+         VALUES ($1, false, 'DISABLED')
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_required_for_all = false, mfa_policy = 'DISABLED'`,
+        [f.tenant]
+      );
+      const vPrevRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: acctUser.cookie, origin },
+        body: JSON.stringify({
+          actionId: 'accounting.create_voucher',
+          organizationId: f.organization,
+          branchId: f.branch,
+          rawInput: {
+            voucherType: 'PAYMENT',
+            partyType: 'SUPPLIER',
+            partyId: f.supplier,
+            lines: [
+              { accountId: apAcctId, debit: '50', partyType: 'SUPPLIER', partyId: f.supplier },
+              { accountId: cashAcctId, credit: '50' }
+            ]
+          }
+        })
+      });
+      assert.equal(vPrevRes.status, 201);
+      const vPrev = await vPrevRes.json();
+      assert.equal(vPrev.plan.requiresMfa, false, 'DISABLED policy must persist requiresMfa=false on ai_action_plan');
+      const vExecRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/${vPrev.plan.id}/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: acctUser.cookie, origin },
+        body: JSON.stringify({ confirmationToken: vPrev.plan.confirmationToken, payloadHash: vPrev.plan.payloadHash })
+      });
+      assert.equal(vExecRes.status, 201);
+      assert.equal((await vExecRes.json()).status, 'SUCCEEDED');
+
+      // Non-admin Accountant must still be denied unauthorized domain actions (sales.create_order -> 403)
+      const deniedSalesRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: acctUser.cookie, origin },
+        body: JSON.stringify({ actionId: 'sales.create_order', rawInput: {} })
+      });
+      assert.equal(deniedSalesRes.status, 403);
     } finally {
       await stopApi(api);
       await admin.end();
