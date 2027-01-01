@@ -174,7 +174,7 @@ export function PurchaseOrderForm({
   useEffect(() => {
     let active = true;
     void api.listPurchaseTemplates(tenantId, { status: templateStatus, limit: 100 })
-      .then(({ items }) => { if (active) setTemplates(items); })
+      .then((res) => { if (active) setTemplates(Array.isArray(res?.items) ? res.items : []); })
       .catch(() => { if (active) setTemplates([]); });
     return () => { active = false; };
   }, [api, tenantId, templateStatus]);

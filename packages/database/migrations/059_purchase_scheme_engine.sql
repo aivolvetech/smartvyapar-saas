@@ -218,8 +218,13 @@ CREATE INDEX IF NOT EXISTS purchase_scheme_history_idx
 
 DROP TRIGGER IF EXISTS purchase_scheme_history_immutable ON sv_data.purchase_scheme_history;
 CREATE TRIGGER purchase_scheme_history_immutable
-  BEFORE UPDATE OR DELETE OR TRUNCATE ON sv_data.purchase_scheme_history
+  BEFORE UPDATE OR DELETE ON sv_data.purchase_scheme_history
   FOR EACH ROW EXECUTE FUNCTION sv_data.prevent_purchase_scheme_mutation();
+
+DROP TRIGGER IF EXISTS purchase_scheme_history_no_truncate ON sv_data.purchase_scheme_history;
+CREATE TRIGGER purchase_scheme_history_no_truncate
+  BEFORE TRUNCATE ON sv_data.purchase_scheme_history
+  FOR EACH STATEMENT EXECUTE FUNCTION sv_data.prevent_purchase_scheme_mutation();
 
 ALTER TABLE sv_data.purchase_scheme_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_data.purchase_scheme_history FORCE ROW LEVEL SECURITY;
@@ -335,8 +340,13 @@ CREATE TABLE IF NOT EXISTS sv_data.purchase_applied_scheme_history (
 
 DROP TRIGGER IF EXISTS purchase_applied_scheme_history_immutable ON sv_data.purchase_applied_scheme_history;
 CREATE TRIGGER purchase_applied_scheme_history_immutable
-  BEFORE UPDATE OR DELETE OR TRUNCATE ON sv_data.purchase_applied_scheme_history
+  BEFORE UPDATE OR DELETE ON sv_data.purchase_applied_scheme_history
   FOR EACH ROW EXECUTE FUNCTION sv_data.prevent_purchase_scheme_mutation();
+
+DROP TRIGGER IF EXISTS purchase_applied_scheme_history_no_truncate ON sv_data.purchase_applied_scheme_history;
+CREATE TRIGGER purchase_applied_scheme_history_no_truncate
+  BEFORE TRUNCATE ON sv_data.purchase_applied_scheme_history
+  FOR EACH STATEMENT EXECUTE FUNCTION sv_data.prevent_purchase_scheme_mutation();
 
 ALTER TABLE sv_data.purchase_applied_scheme_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sv_data.purchase_applied_scheme_history FORCE ROW LEVEL SECURITY;

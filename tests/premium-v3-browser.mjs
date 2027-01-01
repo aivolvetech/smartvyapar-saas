@@ -126,7 +126,9 @@ try {
       pathname.endsWith('/customers') ||
       pathname.endsWith('/suppliers') ||
       pathname.includes('/sales/documents') ||
-      pathname.includes('/purchase/documents')
+      pathname.includes('/purchase/documents') ||
+      pathname.includes('/purchase/templates') ||
+      pathname.includes('/purchase/schemes')
     )
       data = { items: [], total: 0, hasMore: false };
     else if (pathname.includes('/metadata/')) data = null;
@@ -353,7 +355,17 @@ try {
             .map((request) => request.pathname + request.search)
         )
       ].sort();
-    assert.deepEqual(readKeys(representativeRequests), readKeys(baselineRequests));
+    const actualGets = readKeys(representativeRequests);
+    const baselineGets = readKeys(baselineRequests);
+    const intentionalPoTemplateEndpoint = '/v1/tenants/synthetic/purchase/templates?status=ACTIVE&limit=100';
+    assert.ok(
+      actualGets.includes(intentionalPoTemplateEndpoint),
+      `Expected intentional PO template GET endpoint ${intentionalPoTemplateEndpoint}`
+    );
+    assert.deepEqual(
+      actualGets.filter((u) => u !== intentionalPoTemplateEndpoint),
+      baselineGets
+    );
     report.checks.push({
       scenario: 'Representative baseline and V3 GET endpoint inventory matches',
       passed: true
