@@ -5,6 +5,9 @@ import fs from 'node:fs';
 const controller = fs.readFileSync(new URL('../apps/api/src/organization/organization.controller.ts', import.meta.url), 'utf8');
 const migration = fs.readFileSync(new URL('../packages/database/migrations/057_financial_year_lifecycle.sql', import.meta.url), 'utf8');
 const purchase = fs.readFileSync(new URL('../apps/api/src/purchase/purchase-order.service.ts', import.meta.url), 'utf8');
+const organization = fs.readFileSync(new URL('../apps/api/src/organization/organization.controller.ts', import.meta.url), 'utf8');
+const apiClient = fs.readFileSync(new URL('../packages/api-client/src/index.ts', import.meta.url), 'utf8');
+const setup = fs.readFileSync(new URL('../apps/client-web/src/setup/CompanyOrgSettingsPanel.tsx', import.meta.url), 'utf8');
 
 test('financial year lifecycle exposes tenant-scoped edit, close and dependency-checked delete', () => {
   assert.match(controller, /@Patch\('financial-years\/:financialYearId'\)/);
@@ -29,4 +32,23 @@ test('purchase order validation requires one open financial year covering the pu
   assert.match(purchase, /status = 'OPEN'/);
   assert.match(purchase, /Select an open financial year covering the purchase date/);
   assert.match(purchase, /LIMIT 2 FOR SHARE/);
+});
+
+test('tenant structure lifecycle exposes dependency-guarded APIs and real setup actions', () => {
+  for (const route of [
+    "@Delete('organizations/:orgId')",
+    "@Delete('branches/:branchId')",
+    "@Patch('departments/:departmentId')",
+    "@Delete('departments/:departmentId')",
+    "@Delete('warehouses/:warehouseId')"
+  ]) assert.match(organization, new RegExp(route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(organization, /SAVEPOINT organization_delete/);
+  assert.match(organization, /SAVEPOINT branch_delete/);
+  assert.match(organization, /SAVEPOINT warehouse_delete/);
+  for (const method of ['deleteOrganization', 'deleteBranch', 'updateDepartment', 'deleteDepartment', 'deleteWarehouse']) {
+    assert.match(apiClient, new RegExp(`${method}:`));
+  }
+  assert.match(setup, /deleteStructureRecord/);
+  assert.match(setup, /onDelete=/);
+  assert.match(setup, /api\.updateDepartment/);
 });

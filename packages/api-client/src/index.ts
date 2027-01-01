@@ -899,6 +899,18 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         payload
       ),
+    deleteOrganization: (tenantId: string, organizationId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(organizationId)}`, 'DELETE'),
+    deleteBranch: (tenantId: string, branchId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}`, 'DELETE'),
+    updateDepartment: (tenantId: string, departmentId: string, payload: { name?: string; active?: boolean }) =>
+      request<{ id: string; tenant_id: string; organization_id: string; branch_id: string | null; code: string; name: string; active: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/departments/${encodeURIComponent(departmentId)}`, 'PATCH', payload
+      ),
+    deleteDepartment: (tenantId: string, departmentId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/departments/${encodeURIComponent(departmentId)}`, 'DELETE'),
+    deleteWarehouse: (tenantId: string, warehouseId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}`, 'DELETE'),
     listDepartments: (tenantId: string) =>
       request<
         Array<{

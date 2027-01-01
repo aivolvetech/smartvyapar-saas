@@ -150,6 +150,13 @@ const createDeptSchema = z
   })
   .strict();
 
+const updateDeptSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    active: z.boolean().optional()
+  })
+  .strict();
+
 const createWarehouseSchema = z
   .object({
     organizationId: z.uuid(),
@@ -362,6 +369,31 @@ export class OrganizationController {
     });
   }
 
+  @Delete('organizations/:orgId')
+  @ApiOperation({ summary: 'Delete an organization only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteOrganization(@Req() req: Request, @Param('id') rawId: string, @Param('orgId') rawOrgId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const orgId = validateInput(uuidSchema, rawOrgId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req), targetOrganizationId: orgId });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.organization WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, orgId])).rows[0];
+      if (!existing) throw new NotFoundException('Organization not found');
+      await client.query('SAVEPOINT organization_delete');
+      try {
+        await client.query('DELETE FROM sv_data.organization_settings WHERE tenant_id = $1 AND organization_id = $2', [tenantId, orgId]);
+        await client.query('DELETE FROM sv_data.organization WHERE tenant_id = $1 AND id = $2', [tenantId, orgId]);
+        await client.query('RELEASE SAVEPOINT organization_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT organization_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Organization cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'organizations', -1);
+    });
+  }
+
   @Get('branches')
   @ApiOperation({ summary: 'List branches scoped by organization and user branch assignments' })
   async listBranches(
@@ -490,6 +522,30 @@ export class OrganizationController {
     });
   }
 
+  @Delete('branches/:branchId')
+  @ApiOperation({ summary: 'Delete a branch only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteBranch(@Req() req: Request, @Param('id') rawId: string, @Param('branchId') rawBranchId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const branchId = validateInput(uuidSchema, rawBranchId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.branch WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, branchId])).rows[0];
+      if (!existing) throw new NotFoundException('Branch not found');
+      await client.query('SAVEPOINT branch_delete');
+      try {
+        await client.query('DELETE FROM sv_data.branch WHERE tenant_id = $1 AND id = $2', [tenantId, branchId]);
+        await client.query('RELEASE SAVEPOINT branch_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT branch_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Branch cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'branches', -1);
+    });
+  }
+
   @Get('departments')
   @ApiOperation({ summary: 'List departments for tenant' })
   async listDepartments(
@@ -557,6 +613,41 @@ export class OrganizationController {
           [tenantId, data.organizationId, data.branchId ?? null, data.code, data.name]
         )
       ).rows[0];
+    });
+  }
+
+  @Patch('departments/:departmentId')
+  @ApiOperation({ summary: 'Update or deactivate a department' })
+  async updateDepartment(@Req() req: Request, @Param('id') rawId: string, @Param('departmentId') rawDepartmentId: string, @Body() body: unknown) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const departmentId = validateInput(uuidSchema, rawDepartmentId);
+    const data = validateInput(updateDeptSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.department WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, departmentId])).rows[0];
+      if (!existing) throw new NotFoundException('Department not found');
+      return (await client.query(
+        `UPDATE sv_data.department SET name = COALESCE($3, name), active = COALESCE($4, active)
+         WHERE tenant_id = $1 AND id = $2
+         RETURNING id, tenant_id, organization_id, branch_id, code, name, active`,
+        [tenantId, departmentId, data.name ?? null, data.active ?? null]
+      )).rows[0];
+    });
+  }
+
+  @Delete('departments/:departmentId')
+  @ApiOperation({ summary: 'Delete an unused department' })
+  @HttpCode(204)
+  async deleteDepartment(@Req() req: Request, @Param('id') rawId: string, @Param('departmentId') rawDepartmentId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const departmentId = validateInput(uuidSchema, rawDepartmentId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query('SELECT id FROM sv_data.department WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, departmentId])).rows[0];
+      if (!existing) throw new NotFoundException('Department not found');
+      await client.query('DELETE FROM sv_data.department WHERE tenant_id = $1 AND id = $2', [tenantId, departmentId]);
     });
   }
 
@@ -691,6 +782,30 @@ export class OrganizationController {
         await assertAndConsumeQuota(client, tenantId, 'warehouses', -1);
       }
       return updated;
+    });
+  }
+
+  @Delete('warehouses/:warehouseId')
+  @ApiOperation({ summary: 'Delete a warehouse only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteWarehouse(@Req() req: Request, @Param('id') rawId: string, @Param('warehouseId') rawWarehouseId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const warehouseId = validateInput(uuidSchema, rawWarehouseId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, warehouseId])).rows[0];
+      if (!existing) throw new NotFoundException('Warehouse not found');
+      await client.query('SAVEPOINT warehouse_delete');
+      try {
+        await client.query('DELETE FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2', [tenantId, warehouseId]);
+        await client.query('RELEASE SAVEPOINT warehouse_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT warehouse_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Warehouse cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'warehouses', -1);
     });
   }
 

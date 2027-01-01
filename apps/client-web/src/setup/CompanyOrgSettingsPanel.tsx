@@ -12,10 +12,11 @@ import type {
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
-function SetupEntityList({ apiName, title, items, onToggle, rowActions }: {
+function SetupEntityList({ apiName, title, items, onToggle, onDelete, rowActions }: {
   apiName: string;
   items: Array<{ id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }>;
   onToggle?: (id: string, active: boolean) => void;
+  onDelete?: (item: { id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }) => void;
   rowActions?: (item: { id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }) => ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -25,7 +26,7 @@ function SetupEntityList({ apiName, title, items, onToggle, rowActions }: {
       objectApiName={apiName}
       records={items.map((item) => ({ id: item.id, name: item.name, status: item.active === undefined ? 'ACTIVE' : item.active ? 'ACTIVE' : 'INACTIVE', fields: { code: item.code, ...item.fields } }))}
       columns={[{ id: 'name', label: 'Name', defaultVisible: true }, { id: 'code', label: 'Code', defaultVisible: true }, { id: 'status', label: 'Status', defaultVisible: true }]}
-      rowActions={(record) => { const item = items.find((entry) => entry.id === record.id); return item ? <>{onToggle && <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}{rowActions?.(item)}</> : null; }}
+      rowActions={(record) => { const item = items.find((entry) => entry.id === record.id); return item ? <>{onToggle && <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}{onDelete && <button type="button" onClick={() => onDelete(item)}>Delete</button>}{rowActions?.(item)}</> : null; }}
       onOpen={(record) => setSelectedId(record.id)}
     />
     {selected && <RecordDetail objectApiName={apiName} title={selected.name} fields={{ Code: selected.code, ...selected.fields, ...(selected.active === undefined ? {} : { Status: selected.active ? 'ACTIVE' : 'INACTIVE' }) }} actions={<button type="button" onClick={() => setSelectedId(null)}>Close detail</button>} />}
@@ -47,7 +48,7 @@ export function CompanyOrgSettingsPanel({
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [depts, setDepts] = useState<Array<{ id: string; code: string; name: string; organization_id: string }>>([]);
+  const [depts, setDepts] = useState<Array<{ id: string; code: string; name: string; organization_id: string; active: boolean }>>([]);
   const [fys, setFys] = useState<Array<{ id: string; code: string; starts_on: string; ends_on: string; status: string }>>([]);
   const [sequences, setSequences] = useState<NumberSequenceDto[]>([]);
 
@@ -209,6 +210,20 @@ export function CompanyOrgSettingsPanel({
       await loadAll();
     } catch (err: unknown) {
       onMessage(err instanceof Error ? err.message : 'Financial year deletion failed.', 'error');
+    }
+  };
+
+  const deleteStructureRecord = async (kind: 'organization' | 'branch' | 'department' | 'warehouse', item: { id: string; code: string }) => {
+    if (!window.confirm(`Delete unused ${kind} ${item.code}? The server will reject deletion if records reference it.`)) return;
+    try {
+      if (kind === 'organization') await api.deleteOrganization(tenantId, item.id);
+      if (kind === 'branch') await api.deleteBranch(tenantId, item.id);
+      if (kind === 'department') await api.deleteDepartment(tenantId, item.id);
+      if (kind === 'warehouse') await api.deleteWarehouse(tenantId, item.id);
+      onMessage(`${kind[0]?.toUpperCase()}${kind.slice(1)} deleted.`, 'success');
+      await loadAll();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : `${kind} deletion failed.`, 'error');
     }
   };
 
@@ -595,10 +610,10 @@ export function CompanyOrgSettingsPanel({
 
           <div className="panel">
             <h4 style={{ marginTop: 0 }}>Branches & Warehouses Status Control</h4>
-            <SetupEntityList apiName="organization" title="Organizations" items={orgs.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active }))} onToggle={(id, active) => void api.updateOrganization(tenantId, id, { active }).then(() => { onMessage('Organization status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-            <SetupEntityList apiName="branch" title="Branches" items={branches.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateBranch(tenantId, id, { active }).then(() => { onMessage('Branch status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-            <SetupEntityList apiName="warehouse" title="Warehouses" items={warehouses.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Branch: item.branch_id } }))} onToggle={(id, active) => void api.updateWarehouse(tenantId, id, { active }).then(() => { onMessage('Warehouse status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-            <SetupEntityList apiName="department" title="Departments" items={depts.map((item) => ({ id: item.id, name: item.name, code: item.code, fields: { Organization: item.organization_id } }))} />
+            <SetupEntityList apiName="organization" title="Organizations" items={orgs.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active }))} onToggle={(id, active) => void api.updateOrganization(tenantId, id, { active }).then(() => { onMessage('Organization status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('organization', item)} />
+            <SetupEntityList apiName="branch" title="Branches" items={branches.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateBranch(tenantId, id, { active }).then(() => { onMessage('Branch status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('branch', item)} />
+            <SetupEntityList apiName="warehouse" title="Warehouses" items={warehouses.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Branch: item.branch_id } }))} onToggle={(id, active) => void api.updateWarehouse(tenantId, id, { active }).then(() => { onMessage('Warehouse status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('warehouse', item)} />
+            <SetupEntityList apiName="department" title="Departments" items={depts.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateDepartment(tenantId, id, { active }).then(() => { onMessage('Department status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('department', item)} />
             {editingFyId && <div className="note" role="dialog" aria-label="Edit financial year">
               <div className="rdms-grid-2">
                 <label>Code<input value={editingFyCode} onChange={(event) => setEditingFyCode(event.target.value.toUpperCase())} /></label>
