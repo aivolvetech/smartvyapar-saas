@@ -339,46 +339,73 @@ export class TenantKnowledgeBaseService {
     const clean = query.trim();
     if (!clean) return [];
 
-    // 1. Parameterized Postgres full-text search
-    const ftsRows = (
-      await client.query<{
-        document_id: string;
-        document_title: string;
-        category: VyaparAiKnowledgeCategory;
-        version: number;
-        heading: string | null;
-        content: string;
-      }>(
-        `SELECT d.id AS document_id, d.title AS document_title, d.category, d.version, c.heading, c.content
-         FROM sv_data.ai_knowledge_chunk c
-         JOIN sv_data.ai_knowledge_document d ON d.tenant_id = c.tenant_id AND d.id = c.document_id
-         WHERE c.tenant_id = $1
-           AND d.active = true
-           AND d.archived = false
-           AND c.search_vector @@ websearch_to_tsquery('english', $2)
-         ORDER BY ts_rank_cd(c.search_vector, websearch_to_tsquery('english', $2)) DESC
-         LIMIT $3`,
-        [tenantId, clean, limit]
-      )
-    ).rows;
+    const stopwords = new Set([
+      'what', 'when', 'where', 'which', 'who', 'whom', 'whose', 'why', 'how',
+      'this', 'that', 'these', 'those', 'our', 'your', 'their', 'the', 'for',
+      'and', 'with', 'from', 'into', 'about', 'are', 'was', 'were', 'has',
+      'have', 'had', 'can', 'could', 'will', 'would', 'should', 'does', 'did',
+      'kya', 'hai', 'hain', 'kaise', 'kaun', 'mein', 'par', 'batao', 'dikhao'
+    ]);
 
-    if (ftsRows.length > 0) {
-      return ftsRows.map((r) => ({
-        documentId: r.document_id,
-        documentTitle: r.document_title,
-        category: r.category,
-        version: r.version,
-        heading: r.heading,
-        excerpt: r.content.slice(0, 360)
-      }));
+    const meaningfulTerms = clean
+      .split(/[^a-zA-Z0-9\p{Script=Devanagari}_-]+/u)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 3 && !stopwords.has(t.toLowerCase()))
+      .slice(0, 8);
+
+    const asciiLexemes = meaningfulTerms
+      .map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''))
+      .filter((t) => t.length >= 2)
+      .slice(0, 6);
+
+    // 1. Parameterized Postgres full-text search across document title, heading, and chunk body
+    if (asciiLexemes.length > 0) {
+      const orTsQuery = asciiLexemes.map((t) => `${t}:*`).join(' | ');
+      const ftsRows = (
+        await client.query<{
+          document_id: string;
+          document_title: string;
+          category: VyaparAiKnowledgeCategory;
+          version: number;
+          heading: string | null;
+          content: string;
+        }>(
+          `SELECT d.id AS document_id, d.title AS document_title, d.category, d.version, c.heading, c.content
+           FROM sv_data.ai_knowledge_chunk c
+           JOIN sv_data.ai_knowledge_document d ON d.tenant_id = c.tenant_id AND d.id = c.document_id
+           WHERE c.tenant_id = $1
+             AND d.active = true
+             AND d.archived = false
+             AND (
+               setweight(to_tsvector('english', d.title), 'A') ||
+               setweight(to_tsvector('english', coalesce(c.heading, '')), 'B') ||
+               c.search_vector
+             ) @@ to_tsquery('english', $2)
+           ORDER BY ts_rank_cd(
+             setweight(to_tsvector('english', d.title), 'A') ||
+             setweight(to_tsvector('english', coalesce(c.heading, '')), 'B') ||
+             c.search_vector,
+             to_tsquery('english', $2)
+           ) DESC, d.updated_at DESC, c.chunk_index ASC
+           LIMIT $3`,
+          [tenantId, orTsQuery, limit]
+        )
+      ).rows;
+
+      if (ftsRows.length > 0) {
+        return ftsRows.map((r) => ({
+          documentId: r.document_id,
+          documentTitle: r.document_title,
+          category: r.category,
+          version: r.version,
+          heading: r.heading,
+          excerpt: r.content.slice(0, 360)
+        }));
+      }
     }
 
-    // 2. Substring fallback for company acronyms/SKUs/Hinglish keywords
-    const terms = clean
-      .split(/[^a-zA-Z0-9\p{Script=Devanagari}_-]+/u)
-      .filter((t) => t.length >= 3)
-      .slice(0, 4);
-    if (terms.length === 0) return [];
+    // 2. Substring fallback for non-ASCII / Devanagari / SKU acronyms / Hinglish terms
+    if (meaningfulTerms.length === 0) return [];
 
     const likeRows = (
       await client.query<{
@@ -395,14 +422,16 @@ export class TenantKnowledgeBaseService {
          WHERE c.tenant_id = $1
            AND d.active = true
            AND d.archived = false
-           AND (
-             c.content ILIKE '%' || $2 || '%'
-             OR d.title ILIKE '%' || $2 || '%'
-             OR coalesce(c.heading, '') ILIKE '%' || $2 || '%'
+           AND EXISTS (
+             SELECT 1
+             FROM unnest($2::text[]) AS term
+             WHERE c.content ILIKE '%' || term || '%'
+                OR d.title ILIKE '%' || term || '%'
+                OR coalesce(c.heading, '') ILIKE '%' || term || '%'
            )
          ORDER BY d.updated_at DESC, c.chunk_index ASC
          LIMIT $3`,
-        [tenantId, terms[0]!, limit]
+        [tenantId, meaningfulTerms, limit]
       )
     ).rows;
 

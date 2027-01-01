@@ -146,3 +146,30 @@ test('Vyapar AI 2.0 unit: planner routes clone/restore actions and cash flow / m
     assert.equal(routed.kind, 'ONBOARDING_GUIDANCE', `Expected ONBOARDING_GUIDANCE for: ${copilotPrompt}`);
   }
 });
+
+test('Vyapar AI 2.0 unit: TenantKnowledgeBaseService builds parameterized OR FTS across title/body and skips stopwords', async () => {
+  const kb = new TenantKnowledgeBaseService();
+  const captured = [];
+  const fakeClient = {
+    async query(sql, params) {
+      captured.push({ sql, params });
+      return {
+        rows: [
+          {
+            document_id: 'doc-kb-1',
+            document_title: 'Wholesale Credit SOP',
+            category: 'SOP',
+            version: 2,
+            heading: null,
+            content: 'Wholesale partners get 30 days net credit after supervisor approval.'
+          }
+        ]
+      };
+    }
+  };
+  const hits = await kb.searchRelevantChunks(fakeClient, '11111111-1111-1111-1111-111111111111', 'What is our Wholesale Credit SOP guideline?', 4);
+  assert.equal(hits.length, 1);
+  assert.match(captured[0].sql, /d\.title/);
+  assert.match(captured[0].sql, /to_tsquery\('english', \$2\)/);
+  assert.equal(captured[0].params[1], 'wholesale:* | credit:* | sop:* | guideline:*');
+});

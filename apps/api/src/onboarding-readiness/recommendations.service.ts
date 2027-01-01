@@ -95,11 +95,12 @@ export class RecommendationsService {
     if (hasPerm('accounting.read') || hasPerm('sales.read')) {
       const arCount = (
         await client.query<{ cnt: number; amt: string }>(
-          `SELECT count(*)::int AS cnt, coalesce(sum(outstanding_amount), 0)::text AS amt
+          `SELECT count(*)::int AS cnt, coalesce(sum(original_amount - allocated_amount), 0)::text AS amt
            FROM sv_data.accounting_open_item
-           WHERE tenant_id = $1 AND party_type = 'CUSTOMER' AND status IN ('OPEN', 'PARTIAL')
-             AND due_date IS NOT NULL AND due_date < $2::date`,
-          [ctx.tenantId, calendar.todayIso]
+           WHERE tenant_id = $1 AND party_type = 'CUSTOMER' AND status IN ('OPEN', 'PARTIALLY_ALLOCATED')
+             AND due_date IS NOT NULL AND due_date < $2::date
+             AND ($3::uuid IS NULL OR organization_id = $3)`,
+          [ctx.tenantId, calendar.todayIso, organizationId ?? null]
         )
       ).rows[0];
       if ((arCount?.cnt ?? 0) > 0) {
@@ -118,11 +119,12 @@ export class RecommendationsService {
     if (hasPerm('accounting.read') || hasPerm('purchase.read')) {
       const apCount = (
         await client.query<{ cnt: number; amt: string }>(
-          `SELECT count(*)::int AS cnt, coalesce(sum(outstanding_amount), 0)::text AS amt
+          `SELECT count(*)::int AS cnt, coalesce(sum(original_amount - allocated_amount), 0)::text AS amt
            FROM sv_data.accounting_open_item
-           WHERE tenant_id = $1 AND party_type = 'SUPPLIER' AND status IN ('OPEN', 'PARTIAL')
-             AND due_date IS NOT NULL AND due_date < $2::date`,
-          [ctx.tenantId, calendar.todayIso]
+           WHERE tenant_id = $1 AND party_type = 'SUPPLIER' AND status IN ('OPEN', 'PARTIALLY_ALLOCATED')
+             AND due_date IS NOT NULL AND due_date < $2::date
+             AND ($3::uuid IS NULL OR organization_id = $3)`,
+          [ctx.tenantId, calendar.todayIso, organizationId ?? null]
         )
       ).rows[0];
       if ((apCount?.cnt ?? 0) > 0) {

@@ -34,7 +34,7 @@ export class ErrorDiagnosisService {
     const [fyRes, overlapRes, closedPeriodRes] = await Promise.all([
       client.query<{ cnt: number; active_codes: string[] }>(
         `SELECT count(*)::int AS cnt,
-                coalesce(array_agg(code ORDER BY starts_on DESC) FILTER (WHERE active = true), '{}'::text[]) AS active_codes
+                coalesce(array_agg(code ORDER BY starts_on DESC) FILTER (WHERE status = 'OPEN'), '{}'::text[]) AS active_codes
          FROM sv_data.financial_year
          WHERE tenant_id = $1
            AND ($2::uuid IS NULL OR organization_id = $2)`,
@@ -53,9 +53,10 @@ export class ErrorDiagnosisService {
       ),
       client.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
-         FROM sv_data.accounting_period
-         WHERE tenant_id = $1 AND status <> 'OPEN'
-           AND ($2::uuid IS NULL OR organization_id = $2)`,
+         FROM sv_data.accounting_period ap
+         JOIN sv_data.financial_year fy ON fy.tenant_id = ap.tenant_id AND fy.id = ap.financial_year_id
+         WHERE ap.tenant_id = $1 AND ap.status <> 'OPEN'
+           AND ($2::uuid IS NULL OR fy.organization_id = $2)`,
         [ctx.tenantId, orgId]
       )
     ]);
