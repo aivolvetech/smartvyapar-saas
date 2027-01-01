@@ -8,10 +8,12 @@ type Tour = {
   steps: Array<{ targetSelector: string; title: string; explanation: string }>;
 };
 type Reply = {
-  answer: string;
-  steps: string[];
-  navigationLinks: Array<{ label: string; route: string }>;
-  providerMode: string;
+  answer?: string;
+  summary?: string;
+  steps?: string[];
+  nextSteps?: string[];
+  navigationLinks?: Array<{ label: string; route: string }>;
+  providerMode?: string;
 };
 type Practice = {
   demo_dataset_json: {
@@ -314,28 +316,42 @@ export function VyaparAiDrawer({
             </button>
           </form>
           {!reply && !busy && <p>Ask about setup, imports or your current screen.</p>}
-          {reply && (
-            <section aria-live="polite">
-              <p className="field-hint">
-                {reply.providerMode === 'DETERMINISTIC'
-                  ? 'Built-in guidance · no external provider used'
-                  : `Server-reported provider: ${reply.providerMode}`}
-              </p>
-              <p>{reply.answer}</p>
-              <ol>
-                {reply.steps.map((text, index) => (
-                  <li key={index}>{text}</li>
-                ))}
-              </ol>
-              <div className="actions">
-                {reply.navigationLinks.map((link) => (
-                  <button key={link.route} type="button" onClick={() => onNavigate(link.route)}>
-                    {link.label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          {reply && (() => {
+            const replySteps = Array.isArray(reply.steps)
+              ? reply.steps
+              : Array.isArray(reply.nextSteps)
+                ? reply.nextSteps
+                : [];
+            const replyLinks = Array.isArray(reply.navigationLinks) ? reply.navigationLinks : [];
+            const replyText = reply.answer || reply.summary || 'Vyapar AI returned no summary.';
+            const replyProvider = reply.providerMode ?? 'DETERMINISTIC';
+            return (
+              <section aria-live="polite">
+                <p className="field-hint">
+                  {replyProvider === 'DETERMINISTIC'
+                    ? 'Built-in guidance · no external provider used'
+                    : `Server-reported provider: ${replyProvider}`}
+                </p>
+                <p>{replyText}</p>
+                {replySteps.length > 0 && (
+                  <ol>
+                    {replySteps.map((text, index) => (
+                      <li key={index}>{text}</li>
+                    ))}
+                  </ol>
+                )}
+                {replyLinks.length > 0 && (
+                  <div className="actions">
+                    {replyLinks.map((link) => (
+                      <button key={link.route} type="button" onClick={() => onNavigate(link.route)}>
+                        {link.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
         </>
       )}
       {tab === 'tours' && (

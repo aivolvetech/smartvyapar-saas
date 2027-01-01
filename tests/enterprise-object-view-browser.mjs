@@ -93,6 +93,12 @@ try {
        ai_enabled=true, bi_enabled=true, action_agent_enabled=true, multi_step_workflow_enabled=true`,
     [f.tenant]
   );
+  await admin.query(
+    `INSERT INTO sv_data.unit_of_measure (tenant_id, code, normalized_code, name, normalized_name, created_by, updated_by)
+     VALUES ($1, 'PCS', 'pcs', 'Pieces', 'pieces', $2, $2)
+     ON CONFLICT DO NOTHING`,
+    [f.tenant, f.owner.id]
+  );
 
   // Provision an aal2 Platform Admin operator via /api/platform-auth
   const platEmail = `plat-eov-${randomUUID().slice(0, 6)}@sv.local`;
@@ -194,6 +200,38 @@ try {
   const secText = await cPage.locator('section[aria-label="My Security"]').textContent();
   assert.ok(secText && /REQUIRED|OPTIONAL|DISABLED/.test(secText), 'Tri-state policy label missing in Security Center');
   await cPage.screenshot({ path: path.join(artifactDir, 'client-security-mfa-1440.png'), fullPage: true });
+
+  // Verify Compact Vyapar AI Drawer + Unified Vyapar AI Workspace against live PostgreSQL API
+  await cPage.getByRole('button', { name: 'Open Vyapar AI Assistant' }).click();
+  await cPage.locator('aside[aria-label="Vyapar AI Assistant"]').waitFor({ state: 'visible' });
+  await cPage.getByLabel('Your question').fill('How do I start using Smart Vyapar?');
+  await cPage.getByRole('button', { name: 'Ask Vyapar AI', exact: true }).click();
+  await cPage.getByText('Built-in guidance', { exact: false }).first().waitFor();
+  await assertNoHorizontalOverflow(cPage, 'client-ai-drawer-1440');
+
+  await cPage.getByRole('button', { name: 'Expand workspace', exact: true }).click();
+  await cPage.getByLabel('Message Vyapar AI').waitFor({ state: 'visible' });
+
+  // Live Guidance / Clarification -> clickable BI follow-up
+  await cPage.getByLabel('Message Vyapar AI').fill('Show summary');
+  await cPage.getByRole('button', { name: 'Send', exact: true }).click();
+  await cPage.getByRole('button', { name: 'Show this month sales summary', exact: true }).first().waitFor();
+  await cPage.getByRole('button', { name: 'Show this month sales summary', exact: true }).first().click();
+  await cPage.getByText('Authorized tenant scope', { exact: false }).first().waitFor();
+
+  // Live Action Preview + Confirmation
+  await cPage.getByLabel('Message Vyapar AI').fill('Create product QA AI Biscuit price 45');
+  await cPage.getByRole('button', { name: 'Send', exact: true }).click();
+  await cPage.getByRole('button', { name: 'Confirm and execute', exact: true }).last().click();
+  await cPage.getByText('Executed successfully', { exact: false }).first().waitFor();
+
+  // Live Multi-Step Workflow Preview + Confirmation
+  await cPage.getByLabel('Message Vyapar AI').fill('Create customer QA WF Buyer and then create product QA WF Item price 55');
+  await cPage.getByRole('button', { name: 'Send', exact: true }).click();
+  await cPage.getByRole('button', { name: 'Confirm workflow', exact: true }).last().click();
+  await cPage.getByText('Workflow completed', { exact: false }).first().waitFor();
+  await cPage.screenshot({ path: path.join(artifactDir, 'client-unified-ai-1440.png'), fullPage: true });
+  await cPage.locator('div[aria-label="Vyapar AI workspace"]').getByRole('button', { name: 'Close', exact: true }).click();
 
   // Return to Products & test all 6 viewports
   await navigateWorkspace(cPage, 'Products');

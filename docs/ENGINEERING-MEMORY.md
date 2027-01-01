@@ -26,6 +26,8 @@
 
 ## Unified Vyapar AI final QA closure (2026-12-30)
 
+- **P1 frontend closure:** Normalized optional/legacy Vyapar AI response fields before rendering, preventing a blank expanded workspace when an older M11 response omits structured arrays or provenance. The existing response cards, action previews, confirmation tokens and workflow controls remain intact.
+- **UI refinement:** Compactened the existing contextual assistant drawer to a 360px desktop rail and bounded mobile sheet; the expanded Unified workspace remains available through the existing drawer action.
 - **Implemented**: Added component-level Chromium visual harness and responsive evidence for the Unified workspace. Fixed a real mobile layout defect discovered during review: the composer now remains visible in a full-height mobile flex layout while the conversation thread scrolls.
 - **Verified**: SMTP failure root cause was loopback sandbox denial (`connect EACCES`), not an email regression. With approved loopback access the full unit suite passed **137/137**. Synthetic Chromium harnesses passed and produced evidence under `docs/qa/evidence/unified-vyapar-ai/`.
 - **Evidence boundary**: The screenshots and harnesses are clearly labeled synthetic/component-level. Authenticated live backend acceptance, MFA, RLS, cross-tenant isolation, unknown transaction outcomes, and hosted staging remain unverified because no authorized synthetic accounts or disposable database configuration is present.
