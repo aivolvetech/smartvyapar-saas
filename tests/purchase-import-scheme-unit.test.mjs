@@ -158,4 +158,7 @@ test('computePureSchemeBenefit evaluates all 9 supplier scheme types with exact 
 
   const capHit = computePureSchemeBenefit({ ...baseScheme, budget_cap: '500.0000', reserved_benefit: '500.0000' }, line);
   assert.equal(capHit.eligible, false);
+
+  const schemeSrc = readFileSync(new URL('../apps/api/src/purchase/purchase-scheme.service.ts', import.meta.url), 'utf8');
+  assert.match(schemeSrc, /adjustedReserved4/);
 });

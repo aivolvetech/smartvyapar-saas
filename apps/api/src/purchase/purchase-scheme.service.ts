@@ -913,9 +913,10 @@ export class PurchaseSchemeService {
       quantity: string;
       unitPrice: string;
       documentDate: string;
-    }
+    },
+    schemeOverride?: PurchaseSchemeRow
   ): Promise<PurchaseSchemePreviewBenefitDto> {
-    const scheme = await this.getRow(client, ctx, input.schemeId);
+    const scheme = schemeOverride ?? (await this.getRow(client, ctx, input.schemeId));
     const product = (
       await client.query<{ category_id: string | null; brand_id: string | null }>(
         `SELECT category_id, brand_id FROM sv_data.product WHERE tenant_id=$1 AND id=$2`,
@@ -1020,24 +1021,6 @@ export class PurchaseSchemeService {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${ctx.tenantId}:pscheme:${schemeId}`]);
     const scheme = await this.getRow(client, ctx, schemeId, true);
 
-    const preview = await this.previewBenefit(client, ctx, {
-      schemeId,
-      organizationId: order.organization_id,
-      branchId: order.branch_id,
-      supplierId: order.supplier_id,
-      productId: line.product_id,
-      uomId: line.uom_id,
-      quantity: line.quantity,
-      unitPrice: line.unit_price,
-      documentDate: order.document_date
-    });
-    if (!preview.eligible) {
-      if (preview.reason?.includes('budget cap')) {
-        throw new ConflictException(preview.reason);
-      }
-      throw new BadRequestException(preview.reason ?? 'Purchase scheme is not eligible for this order line');
-    }
-
     const existingApplied = (
       await client.query<{ id: string; scheme_id: string; exclusive: boolean; stackable: boolean; preview_discount_amount: string }>(
         `SELECT a.id, a.scheme_id, s.exclusive, s.stackable, a.preview_discount_amount::text
@@ -1055,6 +1038,36 @@ export class PurchaseSchemeService {
 
     const currentForSameScheme = existingApplied.find((a) => a.scheme_id === schemeId);
     const oldDiscount4 = currentForSameScheme ? parseDecimalScaled(currentForSameScheme.preview_discount_amount, 4) : 0n;
+    const reserved4Before = parseDecimalScaled(scheme.reserved_benefit, 4);
+    const adjustedReserved4 = reserved4Before > oldDiscount4 ? reserved4Before - oldDiscount4 : 0n;
+    const effectiveScheme: PurchaseSchemeRow =
+      oldDiscount4 > 0n
+        ? { ...scheme, reserved_benefit: formatScaledDecimal(adjustedReserved4, 4, 4) }
+        : scheme;
+
+    const preview = await this.previewBenefit(
+      client,
+      ctx,
+      {
+        schemeId,
+        organizationId: order.organization_id,
+        branchId: order.branch_id,
+        supplierId: order.supplier_id,
+        productId: line.product_id,
+        uomId: line.uom_id,
+        quantity: line.quantity,
+        unitPrice: line.unit_price,
+        documentDate: order.document_date
+      },
+      effectiveScheme
+    );
+    if (!preview.eligible) {
+      if (preview.reason?.includes('budget cap')) {
+        throw new ConflictException(preview.reason);
+      }
+      throw new BadRequestException(preview.reason ?? 'Purchase scheme is not eligible for this order line');
+    }
+
     const newDiscount4 = parseDecimalScaled(preview.previewDiscountAmount, 4);
     const delta4 = newDiscount4 - oldDiscount4;
 
