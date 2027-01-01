@@ -134,4 +134,15 @@ test('Vyapar AI 2.0 unit: planner routes clone/restore actions and cash flow / m
   assert.equal(marginIntent.kind, 'BI_TOOL');
   assert.equal(marginIntent.toolName, 'get_accounting_summary');
   assert.equal(marginIntent.args.focus, 'pnl');
+
+  for (const copilotPrompt of [
+    'Is live NIC e-Invoice IRN or e-Way Bill supported?',
+    'Why did sales invoice fail with insufficient stock?',
+    'What permissions are needed for purchase orders?',
+    'What is our Wholesale Credit SOP guideline?',
+    'Aaj kaunse alerts par dhyan dein recommendations dikhao?'
+  ]) {
+    const routed = planBiIntentDeterministically(copilotPrompt, 'en', {});
+    assert.equal(routed.kind, 'ONBOARDING_GUIDANCE', `Expected ONBOARDING_GUIDANCE for: ${copilotPrompt}`);
+  }
 });
