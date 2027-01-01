@@ -33,6 +33,7 @@ export function PriceBookPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  onOpenRecordTab,
   onDirtyChange,
   onMessage
 }: {
@@ -43,6 +44,7 @@ export function PriceBookPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
@@ -488,8 +490,10 @@ export function PriceBookPanel({
         <section className="panel">
           <RecordList
             records={listRecords}
+            objectApiName="price_book"
             loading={loading}
             onOpen={(rec) => {
+              if (onOpenRecordTab) { onOpenRecordTab('price_book', rec.id, rec.name); return; }
               setSelectedBookId(rec.id);
               setBookFormMode('none');
               onDirtyChange?.(false);
@@ -500,6 +504,7 @@ export function PriceBookPanel({
         <div>
           {selectedBook ? (
             <RecordDetail
+              objectApiName="price_book"
               title={`${selectedBook.code} — ${selectedBook.name}`}
               highlights={[
                 { label: 'Type', value: selectedBook.book_type },

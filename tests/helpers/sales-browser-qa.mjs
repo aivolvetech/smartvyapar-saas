@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -56,8 +57,7 @@ export async function verifySalesBrowser({ baseUrl, f, stock }) {
       return page;
     };
     const page = await open(f.owner);
-    const nav = async (p, name) =>
-      p.getByRole('button', { name, exact: true }).first().click({ timeout: 20000 });
+    const nav = navigateWorkspace;
     await nav(page, 'Purchase Invoices');
     await page
       .getByLabel('Purchase warehouse', { exact: true })
@@ -196,7 +196,7 @@ export async function verifySalesBrowser({ baseUrl, f, stock }) {
       fullPage: true
     });
     await approver.setViewportSize({ width: 390, height: 844 });
-    await approver.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+    if (await approver.locator('.rdms-mobile-nav-open').count()) await approver.keyboard.press('Escape');
     await approver.screenshot({
       path: path.join(screenshots, 'm10-4-sales-mobile.png'),
       fullPage: true

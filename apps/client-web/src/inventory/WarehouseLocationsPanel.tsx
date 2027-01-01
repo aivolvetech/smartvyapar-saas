@@ -16,11 +16,13 @@ export function WarehouseLocationsPanel({
   api,
   tenantId,
   warehouses,
+  onOpenRecordTab,
   onMessage
 }: {
   api: MasterDataApiClient;
   tenantId: string;
   warehouses: WarehouseDto[];
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
   const onMessageRef = useRef(onMessage);
@@ -224,8 +226,9 @@ export function WarehouseLocationsPanel({
           </div>
           <RecordList
             records={listItems}
+            objectApiName="warehouse_location"
             loading={loading}
-            onOpen={(item) => setSelectedId(item.id)}
+            onOpen={(item) => onOpenRecordTab ? onOpenRecordTab('warehouse_location', item.id, item.name) : setSelectedId(item.id)}
           />
           {!loading && locations.length === 0 && (
             <p className="muted">No locations configured yet.</p>
@@ -234,6 +237,7 @@ export function WarehouseLocationsPanel({
         <div>
           {selected ? (
             <RecordDetail
+              objectApiName="warehouse_location"
               title={`${selected.code} — ${selected.name}`}
               highlights={[
                 { label: 'Warehouse', value: `${selected.warehouse_code || ''} — ${selected.warehouse_name || ''}` },

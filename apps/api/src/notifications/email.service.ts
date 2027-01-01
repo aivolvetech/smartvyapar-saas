@@ -179,7 +179,52 @@ export class EmailService {
     return { subject, html, text };
   }
 
+  async sendSecurityNotificationEmail(params: {
+    toEmail: string;
+    recipientName?: string | null;
+    title: string;
+    summary: string;
+    eventType: string;
+    occurredAtIso?: string;
+  }): Promise<EmailDeliveryResult> {
+    const productName = DEFAULT_BRANDING.productName;
+    const companyOwner = DEFAULT_BRANDING.companyName;
+    const supportEmail = this.env?.SUPPORT_EMAIL ?? 'support@aivolvetech.in';
+    const recipientName = params.recipientName?.trim() || params.toEmail.split('@')[0] || 'User';
+    const whenLabel = formatExpiry(params.occurredAtIso ?? new Date().toISOString());
+    const subject = `[${productName} Security] ${sanitizeHeader(params.title)}`;
+    const text = [
+      `Hello ${recipientName},`,
+      '',
+      params.title,
+      params.summary,
+      '',
+      `Event Type: ${params.eventType}`,
+      `Time: ${whenLabel}`,
+      '',
+      'If you did not initiate this change, revoke active sessions immediately and contact your administrator.',
+      `Support: ${supportEmail}`,
+      `© ${companyOwner} · ${productName}`
+    ].join('\n');
+    const html = `<!doctype html><html lang="en"><body style="font-family:sans-serif;padding:20px;color:#111827;">
+      <div style="max-width:560px;margin:0 auto;border:1px solid #e5e7eb;border-radius:8px;padding:20px;">
+        <h2 style="margin:0 0 8px 0;">${escapeHtml(params.title)}</h2>
+        <p>${escapeHtml(params.summary)}</p>
+        <p style="font-size:13px;color:#4b5563;">Event: ${escapeHtml(params.eventType)} · ${escapeHtml(whenLabel)}</p>
+        <p style="font-size:12px;color:#6b7280;">If this was not you, revoke all other sessions immediately or contact ${escapeHtml(supportEmail)}.</p>
+      </div></body></html>`;
+    return this.deliverEmail(params.toEmail, { subject, html, text });
+  }
+
   async sendInvitationEmail(params: InvitationEmailParams): Promise<EmailDeliveryResult> {
+    const emailContent = this.buildInvitationEmail(params);
+    return this.deliverEmail(params.toEmail, emailContent);
+  }
+
+  private async deliverEmail(
+    toEmail: string,
+    emailContent: { subject: string; html: string; text: string }
+  ): Promise<EmailDeliveryResult> {
     const provider = this.env?.EMAIL_PROVIDER ?? 'none';
     const from = this.env?.EMAIL_FROM;
 
@@ -190,11 +235,9 @@ export class EmailService {
         error:
           provider === 'none'
             ? 'Email provider not configured (EMAIL_PROVIDER=none).'
-            : 'EMAIL_FROM is required to send invitation emails.'
+            : 'EMAIL_FROM is required to send notification emails.'
       };
     }
-
-    const emailContent = this.buildInvitationEmail(params);
 
     if (provider === 'resend') {
       const apiKey = this.env?.RESEND_API_KEY;
@@ -214,7 +257,7 @@ export class EmailService {
           },
           body: JSON.stringify({
             from,
-            to: [params.toEmail],
+            to: [toEmail],
             reply_to: this.env?.EMAIL_REPLY_TO ?? this.env?.SUPPORT_EMAIL,
             subject: emailContent.subject,
             html: emailContent.html,
@@ -263,7 +306,7 @@ export class EmailService {
         user: this.env?.SMTP_USER,
         pass: this.env?.SMTP_PASS,
         from,
-        to: params.toEmail,
+        to: toEmail,
         replyTo: this.env?.EMAIL_REPLY_TO ?? this.env?.SUPPORT_EMAIL,
         subject: emailContent.subject,
         html: emailContent.html,

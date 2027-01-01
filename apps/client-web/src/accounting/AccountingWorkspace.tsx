@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import { ObjectListView, RecordDetail } from '@sv/ui';
 import type { BranchDto, OrganizationDto } from '@sv/shared-types';
 import './accounting.css';
 
@@ -38,6 +39,7 @@ const titles: Record<string, string> = {
   receipts: 'Receipts',
   outstanding: 'Outstanding Balances'
 };
+const accountingObjects: Record<string, string> = { 'chart-of-accounts': 'accounting_account', 'journal-entries': 'accounting_journal', 'receipt-vouchers': 'accounting_voucher', 'payment-vouchers': 'accounting_voucher', 'contra-vouchers': 'accounting_voucher', 'journal-vouchers': 'accounting_voucher', 'expense-vouchers': 'accounting_voucher', 'opening-balances': 'accounting_voucher', 'pending-approvals': 'accounting_voucher', 'customer-ledger': 'accounting_open_item', 'supplier-ledger': 'accounting_open_item', allocations: 'accounting_allocation', 'bank-accounts': 'accounting_bank_account', 'bank-reconciliation': 'accounting_bank_reconciliation', 'financial-periods': 'accounting_period', 'accounting-events': 'accounting_event' };
 const voucherTypes: Record<string, string> = {
   'receipt-vouchers': 'RECEIPT',
   'payment-vouchers': 'PAYMENT',
@@ -72,6 +74,8 @@ export function AccountingWorkspace({
   const [accounts, setAccounts] = useState<Row[]>([]);
   const [periods, setPeriods] = useState<Row[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  useEffect(() => setSelectedRecordId(null), [route]);
   const [reconciliationRows, setReconciliationRows] = useState<Row[]>([]);
   const [parties, setParties] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
@@ -812,6 +816,7 @@ export function AccountingWorkspace({
                 Export CSV
               </button>
             </div>
+            {!accountingObjects[route] && (
             <table className="accounting-table">
               <thead>
                 <tr>
@@ -895,7 +900,15 @@ export function AccountingWorkspace({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </table>            )}
+            {accountingObjects[route] && <ObjectListView
+              objectApiName={accountingObjects[route]}
+              records={rows.map((row,index)=>({id:String(row.id ?? index),name:String(row.name ?? row.account_name ?? row.journal_number ?? row.voucher_number ?? row.code ?? row.id ?? `Record ${index+1}`),status:String(row.status ?? 'ACTIVE'),fields:row}))}
+              columns={[{id:'name',label:'Record',defaultVisible:true},...Object.keys(rows[0] ?? {}).filter((key)=>!['id','organization_id','book_id','name','status'].includes(key)).slice(0,7).map((key)=>({id:key,label:key.replaceAll('_',' '),defaultVisible:true})),{id:'status',label:'Status',defaultVisible:true},...((route==='allocations'||route==='pending-approvals'||route==='financial-periods'||Boolean(voucherTypes[route]))?[{id:'actions',label:'Actions',sortable:false,render:(record:{id:string})=><div className="actions">{route==='allocations'&&<button type="button" onClick={()=>void reverseAllocation(record.id)}>Reverse</button>}{(route==='pending-approvals'||Boolean(voucherTypes[route]))&&<><button type="button" onClick={()=>void voucherAction(record.id,'approve')}>Approve</button><button type="button" onClick={()=>void voucherAction(record.id,'post')}>Post</button></>}{route==='financial-periods'&&<><button type="button" onClick={()=>void _periodAction(record.id,'SOFT_CLOSE')}>Soft close</button><button type="button" onClick={()=>void _periodAction(record.id,'HARD_CLOSE')}>Hard close</button><button type="button" onClick={()=>void _periodAction(record.id,'REOPEN')}>Reopen</button></>}</div>}] : [])]}
+              loading={busy}
+              onOpen={(record)=>setSelectedRecordId(record.id)}
+            />}
+            {selectedRecordId && accountingObjects[route] && (()=>{const row=rows.find((item)=>String(item.id)===selectedRecordId);return row?<RecordDetail objectApiName={accountingObjects[route]} title={String(row.name ?? row.account_name ?? row.journal_number ?? row.voucher_number ?? row.code ?? row.id)} fields={Object.fromEntries(Object.entries(row).filter(([key,value])=>!['organization_id','book_id'].includes(key)&&value!==null&&typeof value!=='object').map(([key,value])=>[key.replaceAll('_',' '),String(value)]))} actions={<button type="button" onClick={()=>setSelectedRecordId(null)}>Close detail</button>} />:null;})()}
           </div>
         </>
       ) : (

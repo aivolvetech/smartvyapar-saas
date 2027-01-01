@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './helpers/workspace-navigation.mjs';
 import './helpers/neon-dns-preload.mjs';
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
@@ -231,7 +232,7 @@ async function run() {
     await invInputs.nth(1).fill('Ananya Client Admin');
     await invInputs.nth(2).fill(clientPw);
     await clientPage.click('button:has-text("Register & Accept Invitation")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 25000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 25000 });
 
     const cUser = (await adminPool.query(`SELECT id FROM sv_auth.user WHERE email = $1`, [clientAdminEmail])).rows[0];
     if (cUser) createdUserIds.push(cUser.id);
@@ -244,7 +245,7 @@ async function run() {
     const clientSecret = (await clientPage.locator('code').first().innerText()).trim();
     await clientPage.fill('input[placeholder="000000"]', generateTotp(clientSecret));
     await clientPage.click('button:has-text("Verify code")');
-    await clientPage.waitForSelector('text=LIVE ENTITLEMENT ACTIVE', { timeout: 20000 });
+    await clientPage.waitForSelector('.rdms-status:has-text("ACTIVE")', { timeout: 20000 });
     console.info('✓ 2. Client Admin Registered & MFA Verified');
 
     // Ensure 2 real warehouses exist via Client Session API inside page context
@@ -281,15 +282,15 @@ async function run() {
       { tId: createdTenantId }
     );
     assert.equal(createWhRes, 201);
-    await clientPage.waitForSelector('aside >> button:has-text("Units of Measure")', { timeout: 25000 });
+    await clientPage.locator('.rdms-app').waitFor({ timeout: 25000 });
 
     // 3. Seed UOMs & Create Product
-    await clientPage.click('aside >> button:has-text("Units of Measure")');
+    await navigateWorkspace(clientPage, 'Units of Measure');
     await clientPage.waitForSelector('button:has-text("Seed Standard 8 Units"):visible', { timeout: 30000 });
     await clientPage.click('button:has-text("Seed Standard 8 Units"):visible');
     await clientPage.waitForSelector('text=PCS — Piece', { timeout: 30000 });
 
-    await clientPage.click('aside >> button:has-text("Products")');
+    await navigateWorkspace(clientPage, 'Products');
     await clientPage.waitForSelector('button:has-text("+ New Product"):visible', { timeout: 15000 });
     await clientPage.click('button:has-text("+ New Product"):visible');
     const prodForm = clientPage.locator('section[aria-label="Product Form"] form:visible');
@@ -303,7 +304,7 @@ async function run() {
     console.info('✓ 3. Units & Product Master Created');
 
     // 4. Warehouse Management -> Create Location MAIN-A1
-    await clientPage.click('aside >> button:has-text("Warehouse Management")');
+    await navigateWorkspace(clientPage, 'Warehouse Management');
     await clientPage.waitForSelector('h3:has-text("Create Warehouse Storage Location"):visible', { timeout: 20000 });
     await clientPage.waitForSelector('option:has-text("WH-A")', { state: 'attached', timeout: 15000 });
     await clientPage.fill('input[placeholder*="A1-R01-B02"]:visible', 'MAIN-A1');
@@ -316,7 +317,7 @@ async function run() {
     console.info('✓ 4. Warehouse Storage Location Created & Verified');
 
     // 5. Stock Ledger -> Post Opening Stock of 100 units
-    await clientPage.click('aside >> button:has-text("Stock Ledger")');
+    await navigateWorkspace(clientPage, 'Stock Ledger');
     await clientPage.waitForSelector('button:has-text("Opening Stock & Transactions"):visible', { timeout: 20000 });
     await clientPage.click('button:has-text("Opening Stock & Transactions"):visible');
     await clientPage.waitForSelector('button:has-text("Save Transaction"):visible', { timeout: 15000 });
@@ -334,7 +335,7 @@ async function run() {
     console.info('✓ 5. Opening Stock Posted & Ledger Verified');
 
     // 6. Stock Transfers -> Create, Dispatch & Partial Receive 20 of 30 units
-    await clientPage.click('aside >> button:has-text("Stock Transfers")');
+    await navigateWorkspace(clientPage, 'Stock Transfers');
     await clientPage.waitForSelector('button:has-text("Create Transfer Request"):visible', { timeout: 20000 });
     await clientPage.waitForSelector('option:has-text("INV-BAG-01")', { state: 'attached', timeout: 15000 });
     await clientPage.locator('label:has-text("Quantity"):visible >> input').first().fill('30');
@@ -351,7 +352,7 @@ async function run() {
     console.info('✓ 6. Inter-Warehouse Transfer Dispatch & Partial Receipt Verified');
 
     // 7. Stock Overview & Balance Reconciliation + Dark Classic & Mobile Responsive
-    await clientPage.click('aside >> button:has-text("Stock Overview")');
+    await navigateWorkspace(clientPage, 'Stock Overview');
     await clientPage.waitForSelector('h3:has-text("Real-Time Stock Balances"):visible', { timeout: 20000 });
     await clientPage.waitForSelector('td:has-text("INV-BAG-01"):visible', { timeout: 20000 });
     const ovShot = path.join(ARTIFACT_DIR, 'm10-2-04-stock-overview.png');

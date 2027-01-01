@@ -136,7 +136,7 @@ test('EmailService delivers branded invitation over SMTP and handles unreachable
       expiresAt: '2027-01-01T00:00:00.000Z'
     });
 
-    assert.equal(sent.status, 'SENT');
+    assert.equal(sent.status, 'SENT', `SMTP delivery failed: ${sent.error ?? 'unknown error'}`);
     assert.equal(sent.provider, 'smtp');
     assert.ok(sent.messageId);
     assert.ok(receivedData.includes(`https://staging.aivolvetech.in/?invite=${encodeURIComponent(token)}`));

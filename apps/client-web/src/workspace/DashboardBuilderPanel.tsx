@@ -458,9 +458,9 @@ export function DashboardBuilderPanel({
   }
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div className="rdms-dashboard-builder" style={{ display: 'grid', gap: 14 }}>
       <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div className="actions rdms-dashboard-controls" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div className="actions" style={{ flexWrap: 'wrap' }}>
             <select
               aria-label="Select dashboard"
@@ -548,6 +548,8 @@ export function DashboardBuilderPanel({
           </form>
         )}
       </section>
+
+      {!selectedDash && !showCreateForm && <section className="panel" role="status"><h2>Business charts</h2><p className="rdms-muted">No dashboard is configured yet. Create a dashboard to choose authorized charts, recent records, pending approvals and tasks.</p></section>}
 
       {editMode && selectedDash && (
         <section className="panel" style={{ display: 'grid', gap: 12 }}>

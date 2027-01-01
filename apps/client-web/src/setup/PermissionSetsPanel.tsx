@@ -129,7 +129,7 @@ export function PermissionSetsPanel({
 
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Permission Sets ({sets.length})</h3>
-          <RecordList records={records} onOpen={(rec) => setSelectedId(rec.id)} />
+          <RecordList records={records} objectApiName="permission_set" onOpen={(rec) => setSelectedId(rec.id)} />
         </div>
       </div>
 

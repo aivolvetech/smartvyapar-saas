@@ -24,6 +24,13 @@ const titles: Record<PurchaseDocumentKind, string> = {
 };
 const PAGE_SIZE = 20;
 const stateLabel = (status: string) => status.replaceAll('_', ' ');
+const objectNames: Record<PurchaseDocumentKind, string> = {
+  ORDER: 'purchase_order',
+  RECEIPT: 'goods_receipt',
+  INVOICE: 'purchase_invoice',
+  RETURN: 'purchase_return',
+  DEBIT_NOTE: 'supplier_debit_note'
+};
 
 export function PurchaseWorkspace({
   api,
@@ -31,6 +38,7 @@ export function PurchaseWorkspace({
   warehouses,
   initialKind,
   initialDocumentId,
+  onOpenRecordTab,
   dashboard,
   onMessage
 }: {
@@ -39,6 +47,7 @@ export function PurchaseWorkspace({
   warehouses: WarehouseDto[];
   initialKind: PurchaseDocumentKind;
   initialDocumentId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   dashboard?: boolean;
   onMessage: (message: string, kind: 'success' | 'error') => void;
 }) {
@@ -322,16 +331,23 @@ export function PurchaseWorkspace({
       )}
       <section className="panel">
         <RecordList
+          objectApiName={objectNames[kind]}
           records={items.map((item) => ({
             id: item.id,
             name: item.reference ? `${item.number} · ${item.reference}` : item.number,
             status: stateLabel(item.status)
           }))}
           loading={loading}
+          error={error || null}
+          hideToolbar
+          hidePagination
           onOpen={(item) => {
-            if (selection !== item.id) setCurrent(null);
-            setSelection(item.id);
-            setForm(null);
+            if (onOpenRecordTab) onOpenRecordTab(objectNames[kind], item.id, item.name);
+            else {
+              if (selection !== item.id) setCurrent(null);
+              setSelection(item.id);
+              setForm(null);
+            }
           }}
         />
         <div className="actions">
@@ -354,6 +370,7 @@ export function PurchaseWorkspace({
       {current && (
         <div>
           <RecordDetail
+            objectApiName={objectNames[kind]}
             title={current.number}
             highlights={[
               { label: 'Status', value: stateLabel(current.status) },
@@ -370,6 +387,8 @@ export function PurchaseWorkspace({
               'Expected delivery': current.expected_delivery_date ?? '—',
               Remarks: current.remarks || '—'
             }}
+            related={<RecordList title="Document Lines" records={current.lines.map((line) => ({ id: line.id, name: `Line ${line.line_number} · quantity ${line.quantity}` + (line.outstanding_base_quantity ? ` · outstanding ${line.outstanding_base_quantity} base units` : ''), status: line.gross_amount === null ? '' : `${current.currency} ${line.gross_amount}` }))} />}
+            history={<ul>{current.history.map((entry) => <li key={entry.version}>{stateLabel(entry.action)} · {stateLabel(entry.status)} · {new Date(entry.created_at).toLocaleString()}{entry.reason && ` · ${entry.reason}`}</li>)}</ul>}
             actions={
               <div className="actions">
                 {current.kind === 'ORDER' && current.status === 'DRAFT' && (
@@ -457,30 +476,7 @@ export function PurchaseWorkspace({
               </div>
             }
           />
-          <section className="panel">
-            <h3>Lines</h3>
-            <RecordList
-              records={current.lines.map((line) => ({
-                id: line.id,
-                name:
-                  `Line ${line.line_number} · quantity ${line.quantity}` +
-                  (line.outstanding_base_quantity
-                    ? ` · outstanding ${line.outstanding_base_quantity} base units`
-                    : ''),
-                status: line.gross_amount === null ? '' : `${current.currency} ${line.gross_amount}`
-              }))}
-            />
-            <h3>History</h3>
-            <ul>
-              {current.history.map((entry) => (
-                <li key={entry.version}>
-                  {stateLabel(entry.action)} · {stateLabel(entry.status)} ·{' '}
-                  {new Date(entry.created_at).toLocaleString()}
-                  {entry.reason && ` · ${entry.reason}`}
-                </li>
-              ))}
-            </ul>
-          </section>
+
         </div>
       )}
     </div>

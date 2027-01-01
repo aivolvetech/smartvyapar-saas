@@ -131,7 +131,7 @@ export class PlatformLicensingController {
   @Get('license-types')
   @ApiOperation({ summary: 'List configurable license types' })
   async listLicenseTypes(@Req() req: Request): Promise<LicenseTypeDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -148,7 +148,7 @@ export class PlatformLicensingController {
   @Post('license-types')
   @ApiOperation({ summary: 'Create configurable license type' })
   async createLicenseType(@Req() req: Request, @Body() body: unknown): Promise<LicenseTypeDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const data = validateInput(createLicenseTypeSchema, body);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity, ['SUPER_ADMIN', 'BILLING_ADMIN']);
@@ -186,7 +186,7 @@ export class PlatformLicensingController {
     @Param('typeId') rawTypeId: string,
     @Body() body: unknown
   ): Promise<LicenseTypeDto> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const typeId = validateInput(uuidSchema, rawTypeId);
     const data = validateInput(updateLicenseTypeSchema, body);
 
@@ -240,7 +240,7 @@ export class PlatformLicensingController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(tenantLicenseAllocSchema, body);
 
@@ -290,7 +290,7 @@ export class PlatformLicensingController {
   @Get('subscriptions')
   @ApiOperation({ summary: 'List tenant subscriptions' })
   async listSubscriptions(@Req() req: Request) {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -314,7 +314,7 @@ export class PlatformLicensingController {
     @Param('tenantId') rawTenantId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawTenantId);
     const data = validateInput(renewSubscriptionSchema, body);
 
@@ -374,7 +374,7 @@ export class PlatformLicensingController {
     @Param('tenantId') rawTenantId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawTenantId);
     const data = validateInput(changePlanSchema, body);
 
@@ -576,7 +576,7 @@ export class PlatformLicensingController {
     @Param('tenantId') rawTenantId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawTenantId);
     const data = validateInput(subStatusSchema, body);
 
@@ -666,7 +666,7 @@ export class PlatformLicensingController {
     @Req() req: Request,
     @Param('id') rawId: string
   ): Promise<LicenseHistoryDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
@@ -683,7 +683,7 @@ export class PlatformLicensingController {
   @Get('tenants/:id/quotas')
   @ApiOperation({ summary: 'List tenant usage quotas' })
   async listQuotas(@Req() req: Request, @Param('id') rawId: string): Promise<TenantQuotaDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
@@ -704,7 +704,7 @@ export class PlatformLicensingController {
     @Param('id') rawId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(quotaUpdateSchema, body);
     return this.databaseService.withPlatform(async (client) => {
@@ -723,7 +723,7 @@ export class PlatformLicensingController {
   @Get('upgrade-requests')
   @ApiOperation({ summary: 'List client-submitted upgrade requests' })
   async listUpgradeRequests(@Req() req: Request): Promise<UpgradeRequestDto[]> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     return this.databaseService.withPlatform(async (client) => {
       await verifyPlatformOperator(client, identity);
       return (
@@ -742,7 +742,7 @@ export class PlatformLicensingController {
     @Param('reqId') rawReqId: string,
     @Body() body: unknown
   ): Promise<{ ok: boolean }> {
-    const identity = await this.authService.verifyRequest(req);
+    const identity = await this.authService.verifyPlatformRequest(req);
     const reqId = validateInput(uuidSchema, rawReqId);
     const data = validateInput(reviewUpgradeSchema, body);
     return this.databaseService.withPlatform(async (client) => {

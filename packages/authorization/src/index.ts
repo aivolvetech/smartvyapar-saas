@@ -170,22 +170,26 @@ export function canPlatformAdmin(
   return (
     Boolean(identity?.id) &&
     identity?.aal === 'aal2' &&
+    identity?.portalScope !== 'CLIENT' &&
     operator?.active === true &&
     operator.userId === identity?.id
   );
 }
 
 /**
- * Tenant administrative actions (OWNER / ADMIN) require active membership AND MFA (aal2).
+ * Tenant administrative actions (OWNER / ADMIN) require active membership AND MFA (aal2)
+ * unless the tenant's effective MFA policy explicitly disables MFA (`requireMfa: false`).
  */
 export function canTenantAdmin(
   identity: AuthenticatedIdentity | null,
   membership: (MembershipRecord & { role: string }) | null,
-  targetTenantId: string
+  targetTenantId: string,
+  options?: { requireMfa?: boolean }
 ): boolean {
+  const requireMfa = options?.requireMfa ?? true;
   return (
     Boolean(identity?.id) &&
-    identity?.aal === 'aal2' &&
+    (!requireMfa || identity?.aal === 'aal2') &&
     membership?.active === true &&
     membership.userId === identity?.id &&
     membership.tenantId === targetTenantId &&

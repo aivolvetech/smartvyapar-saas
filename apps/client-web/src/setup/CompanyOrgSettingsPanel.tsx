@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
+import { ObjectListView, RecordDetail } from '@sv/ui';
 import type {
   BranchDto,
   CompanyProfileDto,
@@ -10,6 +11,24 @@ import type {
 } from '@sv/shared-types';
 
 type ApiClient = ReturnType<typeof createApiClient>;
+
+function SetupEntityList({ apiName, items, onToggle }: {
+  apiName: string;
+  items: Array<{ id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }>;
+  onToggle?: (id: string, active: boolean) => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = items.find((item) => item.id === selectedId);
+  return <>
+    <ObjectListView
+      objectApiName={apiName}
+      records={items.map((item) => ({ id: item.id, name: item.name, status: item.active === undefined ? 'ACTIVE' : item.active ? 'ACTIVE' : 'INACTIVE', fields: { code: item.code, ...item.fields } }))}
+      columns={[{ id: 'name', label: 'Name', defaultVisible: true }, { id: 'code', label: 'Code', defaultVisible: true }, { id: 'status', label: 'Status', defaultVisible: true }, ...(onToggle ? [{ id: 'actions', label: 'Actions', sortable: false, render: (record: { id: string }) => { const item = items.find((entry) => entry.id === record.id); return item ? <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button> : null; } }] : [])]}
+      onOpen={(record) => setSelectedId(record.id)}
+    />
+    {selected && <RecordDetail objectApiName={apiName} title={selected.name} fields={{ Code: selected.code, ...selected.fields, ...(selected.active === undefined ? {} : { Status: selected.active ? 'ACTIVE' : 'INACTIVE' }) }} actions={<button type="button" onClick={() => setSelectedId(null)}>Close detail</button>} />}
+  </>;
+}
 
 export function CompanyOrgSettingsPanel({
   tenantId,
@@ -521,91 +540,11 @@ export function CompanyOrgSettingsPanel({
 
           <div className="panel">
             <h4 style={{ marginTop: 0 }}>Branches & Warehouses Status Control</h4>
-            <table>
-              <thead>
-                <tr>
-                  <th>Type</th>
-                  <th>Code</th>
-                  <th>Name</th>
-                  <th>Status</th>
-                  <th>Toggle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orgs.map((o) => (
-                  <tr key={o.id}>
-                    <td>Organization</td>
-                    <td>{o.code}</td>
-                    <td>{o.name}</td>
-                    <td>{o.active ? 'ACTIVE' : 'INACTIVE'}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void api
-                            .updateOrganization(tenantId, o.id, { active: !o.active })
-                            .then(() => {
-                              onMessage('Organization status updated.', 'success');
-                              return loadAll();
-                            })
-                            .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
-                        }
-                      >
-                        {o.active ? 'Deactivate' : 'Reactivate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {branches.map((b) => (
-                  <tr key={b.id}>
-                    <td>Branch</td>
-                    <td>{b.code}</td>
-                    <td>{b.name}</td>
-                    <td>{b.active ? 'ACTIVE' : 'INACTIVE'}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void api
-                            .updateBranch(tenantId, b.id, { active: !b.active })
-                            .then(() => {
-                              onMessage('Branch status updated.', 'success');
-                              return loadAll();
-                            })
-                            .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
-                        }
-                      >
-                        {b.active ? 'Deactivate' : 'Reactivate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {warehouses.map((w) => (
-                  <tr key={w.id}>
-                    <td>Warehouse</td>
-                    <td>{w.code}</td>
-                    <td>{w.name}</td>
-                    <td>{w.active ? 'ACTIVE' : 'INACTIVE'}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void api
-                            .updateWarehouse(tenantId, w.id, { active: !w.active })
-                            .then(() => {
-                              onMessage('Warehouse status updated.', 'success');
-                              return loadAll();
-                            })
-                            .catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))
-                        }
-                      >
-                        {w.active ? 'Deactivate' : 'Reactivate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <SetupEntityList apiName="organization" items={orgs.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active }))} onToggle={(id, active) => void api.updateOrganization(tenantId, id, { active }).then(() => { onMessage('Organization status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
+<SetupEntityList apiName="branch" items={branches.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateBranch(tenantId, id, { active }).then(() => { onMessage('Branch status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
+<SetupEntityList apiName="warehouse" items={warehouses.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Branch: item.branch_id } }))} onToggle={(id, active) => void api.updateWarehouse(tenantId, id, { active }).then(() => { onMessage('Warehouse status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
+<SetupEntityList apiName="department" items={depts.map((item) => ({ id: item.id, name: item.name, code: item.code, fields: { Organization: item.organization_id } }))} />
+<SetupEntityList apiName="financial_year" items={fys.map((item) => ({ id: item.id, name: item.code, code: item.code, fields: { Starts: item.starts_on, Ends: item.ends_on, Status: item.status } }))} />
           </div>
         </div>
       )}
@@ -671,30 +610,7 @@ export function CompanyOrgSettingsPanel({
             </button>
           </form>
 
-          <table>
-            <thead>
-              <tr>
-                <th>Document Type</th>
-                <th>Prefix</th>
-                <th>Next Number</th>
-                <th>Padding</th>
-                <th>Version</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sequences.map((seq) => (
-                <tr key={seq.id}>
-                  <td>{seq.document_type}</td>
-                  <td>
-                    <code>{seq.prefix}</code>
-                  </td>
-                  <td>{seq.next_value}</td>
-                  <td>{seq.padding}</td>
-                  <td>v{seq.version}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <SetupEntityList apiName="number_sequence" items={sequences.map((item) => ({ id: item.id, name: item.document_type, code: item.document_type, fields: { Prefix: item.prefix, Next: String(item.next_value), Padding: String(item.padding), Version: String(item.version) } }))} />
         </div>
       )}
     </div>

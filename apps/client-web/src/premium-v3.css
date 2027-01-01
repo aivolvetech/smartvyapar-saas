@@ -1,0 +1,986 @@
+/* Approved V3 composition, scoped to Client Portal. Domain forms remain intact. */
+.client-portal-root {
+  min-height: 100vh;
+}
+.rdms-app {
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 100vh;
+  transition: none;
+}
+.rdms-app.rdms-sidebar-collapsed {
+  grid-template-columns: 65px minmax(0, 1fr);
+}
+.rdms-app .rdms-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: 0 11px 16px;
+  background: #232428;
+  color: #d9dae2;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.rdms-app .rdms-sidebar-brand {
+  height: 70px;
+  padding: 0 8px;
+  border-bottom: 1px solid #ffffff15;
+  margin-bottom: 13px;
+  gap: 6px;
+}
+.rdms-app .rdms-sidebar-brand img {
+  width: 172px;
+  height: auto;
+  max-height: 46px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 3px;
+  padding: 4px;
+}
+.rdms-app .rdms-sidebar-brand strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.rdms-app .rdms-sidebar-brand:has(strong) img {
+  width: 38px;
+}
+.rdms-app .rdms-nav-group {
+  margin: 2px 0;
+}
+.rdms-app .rdms-nav-group button,
+.rdms-app .rdms-nav-group summary {
+  min-height: 41px;
+  padding: 9px 12px;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 400;
+  border: 0;
+  border-radius: 5px;
+  color: #d9dae2;
+  background: transparent;
+}
+.rdms-app .rdms-nav-group summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.rdms-app .rdms-nav-group summary::-webkit-details-marker {
+  display: none;
+}
+.rdms-app .rdms-nav-group button:hover,
+.rdms-app .rdms-nav-group summary:hover {
+  background: #ffffff0e;
+  color: #fff;
+}
+.rdms-app .rdms-nav-group button.active,
+.rdms-app .rdms-nav-group button[aria-current='page'] {
+  background: #493e55;
+  color: #fff;
+  border-left: 0;
+  box-shadow: inset 2px 0 #60c5c8;
+}
+.rdms-app .rdms-nav-icon {
+  color: #b7bcc9;
+  width: 18px;
+  display: grid;
+  place-items: center;
+}
+.rdms-app .rdms-nav-group button.active .rdms-nav-icon {
+  color: #60c5c8;
+}
+.rdms-app .rdms-nav-heading > .enterprise-icon {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+}
+.rdms-app .rdms-nav-heading > .enterprise-icon.expanded {
+  transform: rotate(90deg);
+}
+.rdms-app .rdms-nav-submenu {
+  margin: 3px 0 8px 20px;
+  border-left: 1px solid #ffffff22;
+  padding-left: 7px;
+}
+.rdms-app .rdms-nav-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transition: grid-template-rows 160ms ease, opacity 120ms ease, visibility 0s linear 160ms;
+}
+.rdms-app .rdms-nav-panel.is-open { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
+.rdms-app .rdms-nav-panel .rdms-nav-submenu { min-height: 0; overflow: hidden; }
+.rdms-app .rdms-nav-submenu button {
+  min-height: 34px;
+  padding: 7px 10px;
+}
+.rdms-app .rdms-sidebar-help {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff15;
+}
+.rdms-app .rdms-sidebar :focus-visible {
+  outline-color: #60c5c8;
+  outline-offset: -2px;
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-sidebar {
+  padding-inline: 7px;
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-sidebar-brand {
+  padding: 0;
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-sidebar-brand img {
+  width: 42px;
+  height: 37px;
+  object-fit: cover;
+  object-position: left;
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-nav-heading > .enterprise-icon,
+.rdms-app.rdms-sidebar-collapsed summary span {
+  display: none;
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-nav-group button {
+  justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rdms-app .rdms-nav-panel { transition: none; }
+}
+.rdms-app.rdms-sidebar-collapsed .rdms-nav-group button:focus-visible::after {
+  content: attr(title);
+  position: fixed;
+  left: 70px;
+  z-index: 90;
+  padding: 6px 10px;
+  border: 1px solid var(--rdms-border);
+  border-radius: 4px;
+  color: var(--rdms-ink);
+  background: var(--rdms-surface);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.rdms-app .rdms-main {
+  min-width: 0;
+}
+.rdms-app .rdms-content [style*='grid-template-columns'] > *,
+.rdms-app [role='tabpanel'] {
+  min-width: 0;
+}
+.rdms-app .subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rdms-app .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rdms-app .rdms-topbar {
+  height: 62px;
+  min-height: 62px;
+  padding: 0 23px;
+  gap: 10px;
+  top: 0;
+  z-index: 30;
+  background: var(--rdms-surface);
+  border-bottom: 1px solid var(--rdms-border);
+  box-shadow: none;
+  flex-wrap: nowrap;
+}
+.rdms-app .rdms-topbar > button,
+.rdms-app .rdms-topbar .enterprise-menu > button {
+  flex: 0 0 auto;
+  min-width: 35px;
+  width: 35px;
+  height: 37px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+}
+.rdms-app .rdms-search {
+  flex: 1 1 220px;
+  max-width: 355px;
+  min-width: 80px;
+  height: 38px;
+  padding: 0 9px;
+  background: var(--rdms-page);
+  border-radius: 5px;
+}
+.rdms-app .rdms-search input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 5px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.rdms-app .rdms-search > button {
+  min-height: 26px;
+  white-space: nowrap;
+  background: var(--rdms-surface);
+}
+.rdms-app .rdms-search input:focus-visible {
+  outline-offset: -3px;
+}
+.rdms-app .rdms-context {
+  margin-left: auto;
+  position: relative;
+}
+.rdms-app .rdms-context-panel,
+.rdms-app .rdms-selectors {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.rdms-app .rdms-context-trigger {
+  display: none;
+}
+.rdms-app .rdms-context-panel select {
+  font-size: 13px;
+  width: 145px;
+  max-width: 170px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px;
+}
+.rdms-app .rdms-profile em {
+  display: none;
+}
+.rdms-app .rdms-profile span {
+  color: #286b64;
+  background: #e4f0ee;
+  font-size: 12px;
+  font-weight: 700;
+  width: 35px;
+  height: 35px;
+}
+.rdms-app .rdms-tabbar {
+  position: sticky;
+  top: 62px;
+  z-index: 20;
+  height: 45px;
+  min-height: 45px;
+  padding: 0 23px;
+  gap: 0;
+  background: var(--rdms-surface);
+  overflow: visible;
+  flex-wrap: nowrap;
+}
+.rdms-app .rdms-tabbar-list {
+  gap: 0;
+  height: 44px;
+  width: auto;
+  overflow: hidden;
+}
+.rdms-app .rdms-wtab {
+  height: 44px;
+  padding: 0 6px 0 11px;
+  gap: 3px;
+  flex: 0 1 210px;
+  min-width: 0;
+  max-width: 235px;
+  border: 0;
+  border-right: 1px solid var(--rdms-border);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--rdms-muted);
+}
+.rdms-app .rdms-wtab.active {
+  border-bottom-color: var(--rdms-teal);
+  color: var(--rdms-ink);
+  background: var(--rdms-page);
+  border-top: 0;
+}
+.rdms-app .rdms-wtab-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  font-weight: 400;
+  min-height: 36px;
+  padding: 0;
+  color: inherit;
+}
+.rdms-app .rdms-wtab-title > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rdms-app .rdms-wtab.active .rdms-wtab-title {
+  font-weight: 700;
+}
+.rdms-app .rdms-wtab-iconbtn {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 1;
+}
+.rdms-app .rdms-wtab-iconbtn .enterprise-icon {
+  width: 13px;
+  height: 13px;
+}
+.rdms-app .rdms-wtab:not(.pinned) .rdms-wtab-iconbtn:first-of-type {
+  opacity: 0.7;
+}
+.rdms-app .rdms-dirty-indicator {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rdms-focus);
+}
+.rdms-app .rdms-tab-overflow {
+  margin-left: auto;
+}
+.rdms-app .rdms-tab-overflow > button {
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  padding: 5px 7px;
+}
+.rdms-app .rdms-tab-overflow > button .enterprise-icon {
+  width: 12px;
+  transform: rotate(90deg);
+}
+.rdms-app .rdms-content {
+  min-width: 0;
+  padding: 23px 25px 30px;
+  width: 100%;
+  max-width: 1800px;
+  margin: 0 auto;
+}
+.rdms-app .rdms-content > .actions:first-child {
+  gap: 12px;
+}
+.rdms-app .rdms-content > .actions:first-child > button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.rdms-app .rdms-content > .actions:first-child > button .enterprise-icon {
+  width: 13px;
+  height: 13px;
+}
+.rdms-app .rdms-breadcrumb {
+  font-size: 12px;
+}
+.rdms-app .rdms-title-row {
+  margin: 10px 0 17px;
+}
+.rdms-app .rdms-title-row h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+.rdms-app .rdms-title-row p {
+  margin: 0;
+  font-size: 14px;
+}
+.rdms-app .rdms-dashboard-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.rdms-app .rdms-dashboard-main {
+  min-width: 0;
+}
+.rdms-app .rdms-dashboard-controls {
+  gap: 12px;
+}
+.rdms-app .rdms-dashboard-controls > .actions {
+  flex: 1 1 auto;
+  align-items: center;
+}
+.rdms-app .rdms-dashboard-controls select {
+  width: auto;
+  max-width: 100%;
+  flex: 1 1 160px;
+  margin: 0;
+}
+.rdms-app .rdms-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+}
+.rdms-app .rdms-quick-actions h2 {
+  grid-column: 1 / -1;
+  padding-bottom: 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--rdms-border);
+}
+.rdms-app .rdms-quick-actions > button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 5px;
+  min-height: 55px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--rdms-border);
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 400;
+}
+.rdms-app .rdms-quick-actions > button:hover {
+  background: var(--rdms-page);
+}
+.rdms-app .rdms-quick-actions .rdms-nav-icon {
+  color: var(--rdms-focus);
+}
+.rdms-app .rdms-welcome {
+  padding: 14px 17px;
+  border: 1px solid var(--rdms-border);
+  border-radius: 7px;
+  background: var(--rdms-surface);
+}
+.rdms-app .rdms-welcome h2 {
+  margin: 0 0 5px;
+}
+.rdms-app .rdms-welcome p {
+  margin: 0;
+  font-size: 13px;
+}
+.rdms-app .rdms-footer {
+  flex-wrap: wrap;
+  gap: 10px;
+  border-top: 1px solid var(--rdms-border);
+  background: var(--rdms-surface);
+  color: var(--rdms-muted);
+}
+.rdms-app .rdms-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.rdms-app .rdms-footer button {
+  font-size: 12px;
+  min-height: 30px;
+}
+.rdms-app :is(.sales-workspace, .accounting-workspace, .distribution-workspace) {
+  padding: 0;
+  gap: 16px;
+  max-width: none;
+}
+.rdms-app
+  :is(
+    .sales-heading,
+    .sales-entry,
+    .sales-detail,
+    .sales-session,
+    .client-order-entry,
+    .m11-drop,
+    .onboarding-check,
+    .setup-tile
+  ) {
+  border: 1px solid var(--rdms-border);
+  border-radius: 7px;
+  background: var(--rdms-surface);
+  box-shadow: none;
+  padding: 17px;
+}
+.rdms-app :is(.sales-heading, .onboarding-hero) {
+  background: var(--rdms-surface);
+  color: var(--rdms-ink);
+}
+.rdms-app .sales-heading {
+  position: static;
+  top: auto;
+}
+.rdms-app :is(.sales-fields, .form-grid) {
+  gap: 16px;
+}
+.rdms-app .sales-workspace input,
+.rdms-app .sales-workspace select {
+  background: var(--rdms-surface);
+}
+.rdms-app .sales-table :is(th, td):nth-child(4) {
+  text-align: right;
+}
+.rdms-app .client-order-entry .sales-actions {
+  background: var(--rdms-surface);
+}
+.rdms-app fieldset {
+  min-width: 0;
+  border: 1px solid var(--rdms-border);
+  border-radius: 5px;
+}
+.rdms-app legend {
+  font-size: 13px;
+  font-weight: 700;
+  padding-inline: 6px;
+}
+.rdms-app .setup-rail {
+  background: var(--rdms-surface);
+  border: 1px solid var(--rdms-border);
+  border-radius: 7px;
+}
+.rdms-app .setup-nav-item.active {
+  color: var(--rdms-ink);
+  border-color: var(--rdms-teal);
+  background: var(--rdms-page);
+}
+.rdms-app .onboarding-progress-track span {
+  background: var(--rdms-teal);
+}
+.rdms-app .m11-drawer {
+  background: var(--rdms-surface);
+  color: var(--rdms-ink);
+  border-color: var(--rdms-border);
+}
+.client-portal-root > header {
+  height: 62px;
+  min-height: 62px;
+  box-shadow: none;
+  background: #fff;
+  border-bottom: 1px solid #dfe3e9;
+}
+.client-portal-root .login {
+  max-width: 1000px;
+  gap: 48px;
+}
+.client-portal-root .login h1 {
+  font-size: 32px;
+  line-height: 1.2;
+  letter-spacing: -0.7px;
+}
+.client-portal-root .login .panel {
+  border-radius: 7px;
+  box-shadow: 0 1px 2px #17233a04;
+}
+.rdms-app .rdms-mobile-nav-close,
+.rdms-app .rdms-nav-scrim {
+  display: none;
+}
+@media (max-width: 1250px) {
+  .rdms-app .rdms-topbar {
+    padding-inline: 16px;
+    gap: 7px;
+  }
+  .rdms-app .rdms-context-panel select {
+    width: 120px;
+  }
+  .rdms-app .rdms-search > button {
+    font-size: 0 !important;
+    padding: 3px !important;
+  }
+  .rdms-app .rdms-search > button::after {
+    content: 'Alt+K';
+    font-size: 11px;
+  }
+}
+@media (max-width: 1050px) {
+  /* Existing inventory split declares 300px + 340px minimum tracks inline. */
+  .rdms-app .rdms-content [style*='grid-template-columns: minmax(300px'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rdms-app .rdms-dashboard-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rdms-app .rdms-context-trigger {
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 37px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .rdms-app .rdms-context-panel {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 46px;
+    width: min(320px, calc(100vw - 24px));
+    border: 1px solid var(--rdms-border);
+    border-radius: 7px;
+    padding: 12px;
+    background: var(--rdms-surface);
+    box-shadow: 0 8px 22px #2328381a;
+  }
+  .rdms-app .rdms-context.is-open .rdms-context-panel {
+    display: grid;
+    gap: 10px;
+  }
+  .rdms-app .rdms-context-panel .rdms-selectors {
+    display: grid;
+    width: 100%;
+    margin: 0;
+    gap: 10px;
+  }
+  .rdms-app .rdms-context-panel select {
+    width: 100%;
+    max-width: none !important;
+  }
+}
+@media (max-width: 700px) {
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed .rdms-sidebar-brand img {
+    width: 172px;
+    height: auto;
+    object-fit: contain;
+  }
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed
+    .rdms-nav-group
+    button
+    span:not(.rdms-nav-icon),
+  .rdms-app.rdms-mobile-nav-open.rdms-sidebar-collapsed summary span {
+    display: inline;
+  }
+  .rdms-app,
+  .rdms-app.rdms-sidebar-collapsed {
+    display: block;
+    min-height: 100vh;
+  }
+  .rdms-app .rdms-sidebar,
+  .rdms-app.rdms-sidebar-collapsed .rdms-sidebar,
+  .rdms-app:not(.rdms-sidebar-collapsed) .rdms-sidebar {
+    display: none;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 250px;
+    height: 100dvh;
+    max-height: none;
+    padding: 0 11px 16px;
+    z-index: 80;
+  }
+  .rdms-app.rdms-mobile-nav-open .rdms-sidebar {
+    display: block;
+  }
+  .rdms-app.rdms-mobile-nav-open .rdms-nav-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    background: #181a2680;
+    z-index: 70;
+  }
+  .rdms-app .rdms-mobile-nav-close {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    width: 28px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    margin-left: auto;
+  }
+  .rdms-app .rdms-topbar {
+    position: sticky;
+    height: 59px;
+    min-height: 59px;
+    padding: 0 10px;
+    gap: 5px;
+  }
+  .rdms-app .rdms-topbar > button,
+  .rdms-app .rdms-topbar .enterprise-menu > button {
+    width: 30px;
+    min-width: 30px;
+  }
+  .rdms-app .rdms-search {
+    min-width: 0;
+    padding: 0 5px;
+  }
+  .rdms-app .rdms-search {
+    order: 0;
+    flex: 1 1 auto;
+  }
+  .rdms-app .rdms-search > .enterprise-icon {
+    display: none;
+  }
+  .rdms-app .rdms-search > button {
+    display: none;
+  }
+  .rdms-app .rdms-search input {
+    font-size: 12px;
+    padding: 7px 3px;
+  }
+  .rdms-app .rdms-tabbar {
+    top: 59px;
+    height: 45px;
+    padding-inline: 10px;
+  }
+  .rdms-app .rdms-tabbar-list {
+    width: auto;
+  }
+  .rdms-app .rdms-wtab {
+    flex-basis: 155px;
+    padding-left: 6px;
+  }
+  .rdms-app .rdms-wtab-title {
+    font-size: 12px;
+  }
+  .rdms-app .rdms-wtab-iconbtn {
+    min-width: 24px;
+  }
+  .rdms-app .rdms-content,
+  .rdms-app.rdms-classic .rdms-content {
+    padding: 15px 12px;
+  }
+  .rdms-app .rdms-title-row h1 {
+    font-size: 23px;
+  }
+  .rdms-app .rdms-kpi {
+    padding: 13px 11px;
+  }
+  .rdms-app .rdms-kpi strong {
+    font-size: 21px;
+  }
+  .rdms-app .rdms-welcome {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rdms-app :is(.rdms-grid-2, .setup-shell, .setup-cards, .form-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rdms-app .rdms-footer {
+    padding: 12px;
+  }
+  .rdms-app .rdms-footer > span {
+    font-size: 11px;
+  }
+  .client-portal-root .login {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    margin: 20px auto;
+    padding: 16px;
+  }
+}
+@media print {
+  .rdms-app {
+    display: block;
+  }
+  .rdms-app :is(.rdms-sidebar, .rdms-topbar, .rdms-tabbar, .rdms-footer, .rdms-nav-scrim) {
+    display: none !important;
+  }
+  .rdms-app .rdms-content {
+    padding: 0;
+    max-width: none;
+  }
+}
+
+/* Application-wide enterprise density pass. Keep module markup/API contracts stable. */
+.rdms-app {
+  overflow-x: hidden;
+}
+.rdms-app .rdms-content {
+  width: min(100%, 1920px);
+  padding: 16px clamp(14px, 1.8vw, 28px) 28px;
+}
+.rdms-app .rdms-title-row {
+  align-items: center;
+  min-height: 48px;
+  margin: 8px 0 12px;
+}
+.rdms-app .rdms-title-row h1 {
+  font-size: clamp(20px, 1.8vw, 25px);
+  letter-spacing: -.45px;
+}
+.rdms-app .rdms-title-row p {
+  font-size: 12px;
+}
+.rdms-app .panel {
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.rdms-app .rdms-kpi-grid {
+  margin-bottom: 12px !important;
+}
+.rdms-app .rdms-kpi {
+  min-height: 76px;
+  padding: 11px 13px;
+}
+.rdms-app .rdms-kpi p,
+.rdms-app .rdms-kpi span {
+  font-size: 11px;
+}
+.rdms-app .rdms-kpi strong {
+  margin-top: 6px;
+  font-size: 20px;
+}
+.rdms-app .rdms-kpi small {
+  margin-top: 4px;
+  font-size: 10px;
+}
+.rdms-app :is(.enterprise-filter-grid, .accounting-form-grid, .sales-fields) {
+  min-width: 0;
+}
+.rdms-app .accounting-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+}
+.rdms-app .accounting-form-grid > button,
+.rdms-app .accounting-form-grid > label,
+.rdms-app .accounting-form-grid > input,
+.rdms-app .accounting-form-grid > select {
+  min-width: 0;
+}
+.rdms-app :is(.accounting-table-wrap, .sales-table, .scroll, .data-panel) {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.rdms-app :is(.accounting-table, .sales-table table, .data-table) {
+  width: 100%;
+  min-width: 0;
+}
+.rdms-app :is(.accounting-table th, .accounting-table td, .sales-table th, .sales-table td) {
+  height: 38px;
+  padding: 8px 10px;
+}
+.rdms-app .actions {
+  align-items: center;
+  gap: 7px;
+}
+.rdms-app .actions > button {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.rdms-app .record-list > details {
+  margin-bottom: 8px !important;
+}
+.rdms-app .record-list > label,
+.rdms-app .record-list-search {
+  margin: 0 0 8px;
+}
+.rdms-app .record-list table {
+  table-layout: auto;
+}
+.rdms-app .record-list th,
+.rdms-app .record-list td {
+  white-space: nowrap;
+}
+.rdms-app .record-detail {
+  min-width: 0;
+}
+.rdms-app .record-detail .rdms-highlights {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.rdms-app .client-product-master {
+  display: grid;
+  gap: 12px;
+}
+.rdms-app .product-command-panel {
+  padding: 12px;
+}
+.rdms-app .product-command-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.rdms-app .product-filter-grid {
+  grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(140px, 1fr)) minmax(220px, 1.3fr) auto !important;
+  gap: 8px 10px !important;
+  align-items: end;
+}
+.rdms-app .product-filter-grid label {
+  min-width: 0;
+  margin: 0;
+}
+.rdms-app .product-filter-grid input,
+.rdms-app .product-filter-grid select {
+  width: 100%;
+}
+.rdms-app .product-barcode-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px;
+  min-width: 0;
+}
+.rdms-app .product-barcode-lookup label {
+  min-width: 0;
+  margin: 0;
+}
+.rdms-app .product-barcode-lookup button {
+  width: auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.rdms-app .product-archive-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  margin: 0;
+  white-space: nowrap;
+}
+.rdms-app .product-archive-toggle input {
+  width: auto;
+  margin: 0;
+}
+.rdms-app .client-product-master > .setup-split {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.rdms-app .client-product-master > .setup-split > section,
+.rdms-app .client-product-master > .setup-split > div {
+  min-width: 0;
+}
+.rdms-app .client-product-master .setup-split table {
+  table-layout: auto;
+}
+.rdms-app .client-product-master .setup-split td,
+.rdms-app .client-product-master .setup-split th {
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .rdms-app .product-filter-grid {
+    grid-template-columns: repeat(3, minmax(150px, 1fr)) !important;
+  }
+  .rdms-app .product-filter-grid > label:first-child,
+  .rdms-app .product-barcode-lookup {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 700px) {
+  .rdms-app .rdms-content {
+    padding: 12px 10px 22px;
+  }
+  .rdms-app .panel {
+    padding: 11px;
+  }
+  .rdms-app .rdms-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rdms-app .product-filter-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .rdms-app .product-filter-grid > label:first-child,
+  .rdms-app .product-barcode-lookup {
+    grid-column: auto;
+  }
+  .rdms-app .product-command-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .rdms-app .product-command-actions button {
+    width: 100%;
+  }
+  .rdms-app .product-barcode-lookup {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rdms-app .record-detail .actions {
+    width: 100%;
+  }
+  .rdms-app .record-detail .actions button {
+    flex: 1 1 auto;
+  }
+}

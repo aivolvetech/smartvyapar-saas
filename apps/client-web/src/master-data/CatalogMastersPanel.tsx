@@ -34,6 +34,7 @@ export function CatalogMastersPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  onOpenRecordTab,
   onDirtyChange,
   onMessage
 }: {
@@ -45,6 +46,7 @@ export function CatalogMastersPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
@@ -813,8 +815,10 @@ export function CatalogMastersPanel({
         <section className="panel">
           <RecordList
             records={listRecords}
+            objectApiName={mode === 'categories' ? 'product_category' : mode === 'brands' ? 'brand' : mode === 'tax' ? 'tax_rate' : 'unit_of_measure'}
             loading={loading}
             onOpen={(rec) => {
+              if (onOpenRecordTab) { onOpenRecordTab(mode === 'categories' ? 'product_category' : mode === 'brands' ? 'brand' : mode === 'tax' ? 'tax_rate' : 'unit_of_measure', rec.id, rec.name); return; }
               setSelectedId(rec.id);
               setFormMode('none');
               onDirtyChange?.(false);
@@ -825,6 +829,7 @@ export function CatalogMastersPanel({
         <div>
           {Object.keys(detailFields).length > 0 ? (
             <RecordDetail
+              objectApiName={mode === 'categories' ? 'product_category' : mode === 'brands' ? 'brand' : mode === 'tax' ? 'tax_rate' : 'unit_of_measure'}
               title={
                 selectedCategory?.name ||
                 selectedBrand?.name ||

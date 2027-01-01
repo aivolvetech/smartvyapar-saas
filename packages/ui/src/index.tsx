@@ -1,13 +1,31 @@
 import React from 'react';
 import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
-export { RecordList, RecordDetail, type ListRecord } from './RecordViews.js';
+export {
+  EnterpriseObjectList,
+  EnterpriseRecordDetail,
+  ObjectListView,
+  RecordList,
+  RecordDetail,
+  type ListRecord,
+  type ObjectListColumn,
+  type ObjectListViewProps,
+  type RecordDetailSection
+} from './RecordViews.js';
+export {
+  ENTERPRISE_OBJECT_METADATA,
+  resolveEnterpriseObjectMetadata,
+  type EnterpriseObjectMetadata,
+  type EnterpriseObjectSource
+} from './object-metadata.js';
+export { expandedGroupForRoute, toggleSingleExpandedGroup } from './navigation.js';
+export type { NavigationGroupLike } from './navigation.js';
 
 export interface BrandHeaderProps {
   branding?: BrandingConfig;
   subtitle: string;
   authenticated: boolean;
   onSignOut?: () => void;
-  apiStatus?: 'checking' | 'online' | 'offline';
+  apiStatus?: 'checking' | 'waking' | 'online' | 'offline';
 }
 
 export function BrandHeader({
@@ -45,6 +63,7 @@ export interface LoginPanelProps {
   description: string;
   notice: string;
   busy: boolean;
+  statusMessage?: string;
   onSubmit: (email: string, password: string) => Promise<void>;
 }
 
@@ -54,10 +73,12 @@ export function LoginPanel({
   description,
   notice,
   busy,
+  statusMessage,
   onSubmit
 }: LoginPanelProps) {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '');
     const password = String(form.get('password') ?? '');
@@ -75,6 +96,11 @@ export function LoginPanel({
       <form className="panel" onSubmit={handleSubmit}>
         <h2>Sign in</h2>
         <p>Use your provisioned account.</p>
+        {statusMessage && (
+          <div className="note" role="status" aria-live="polite" style={{ marginBottom: 12 }}>
+            {statusMessage}
+          </div>
+        )}
         <label>
           Email
           <input name="email" type="email" required autoComplete="username" />
@@ -84,7 +110,7 @@ export function LoginPanel({
           <input name="password" type="password" required autoComplete="current-password" />
         </label>
         <button className="primary" type="submit" disabled={busy}>
-          Sign in securely
+          {busy ? 'Signing in…' : 'Sign in securely'}
         </button>
       </form>
     </main>

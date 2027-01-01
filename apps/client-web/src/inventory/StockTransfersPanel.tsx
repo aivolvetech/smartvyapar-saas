@@ -19,11 +19,13 @@ export function StockTransfersPanel({
   api,
   tenantId,
   warehouses,
+  onOpenRecordTab,
   onMessage
 }: {
   api: MasterDataApiClient;
   tenantId: string;
   warehouses: WarehouseDto[];
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
 }) {
   const onMessageRef = useRef(onMessage);
@@ -330,11 +332,11 @@ export function StockTransfersPanel({
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 1fr) minmax(360px, 1.4fr)', gap: 16 }}>
         <section className="panel">
-          <h3>Stock Transfers ({transfers.length})</h3>
           <RecordList
             records={listItems}
+            objectApiName="stock_transfer"
             loading={loading}
-            onOpen={(item) => setSelectedId(item.id)}
+            onOpen={(item) => onOpenRecordTab ? onOpenRecordTab('stock_transfer', item.id, item.name) : setSelectedId(item.id)}
           />
           {!loading && transfers.length === 0 && (
             <p className="muted">No stock transfers created yet.</p>
@@ -345,6 +347,7 @@ export function StockTransfersPanel({
           {detail ? (
             <div style={{ display: 'grid', gap: 14 }}>
               <RecordDetail
+                objectApiName="stock_transfer"
                 title={`${detail.transfer_number} (${detail.status})`}
                 highlights={[
                   { label: 'Source', value: detail.source_warehouse_name || detail.source_warehouse_id },

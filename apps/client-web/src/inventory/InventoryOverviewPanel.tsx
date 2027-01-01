@@ -257,9 +257,9 @@ export function InventoryOverviewPanel({
       {tab === 'balances' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 1fr) minmax(340px, 1.3fr)', gap: 16 }}>
           <section className="panel">
-            <h3>Real-Time Stock Balances ({balances.length})</h3>
             <RecordList
               records={listItems}
+              title="Real-Time Stock Balances"
               loading={loading}
               onOpen={(item) => setSelectedBalanceId(item.id)}
             />
@@ -270,6 +270,7 @@ export function InventoryOverviewPanel({
           <div>
             {selectedBalance ? (
               <RecordDetail
+                objectApiName="product"
                 title={`${selectedBalance.product_code || ''} — ${selectedBalance.product_name || selectedBalance.product_id}`}
                 highlights={[
                   { label: 'Warehouse / Location', value: `${selectedBalance.warehouse_name || ''} / ${selectedBalance.location_code || ''}` },

@@ -25,6 +25,26 @@ import {
   StandardCustomFieldsEditor
 } from './masterDataShared.js';
 
+function formatDisplayDecimal(value: string | number | null | undefined, minimumFractionDigits = 0): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const [integer = '0', fraction = ''] = String(value).split('.');
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const normalizedFraction = fraction || '0'.repeat(Math.max(0, minimumFractionDigits));
+  return normalizedFraction ? `${grouped}.${normalizedFraction}` : grouped;
+}
+
+function formatDisplayCurrency(value: string | number | null | undefined): string {
+  const formatted = formatDisplayDecimal(value, 2);
+  return formatted === '—' ? formatted : `₹${formatted}`;
+}
+
+function formatStockStatus(status: StockAlertStatus | string | null | undefined): string {
+  return String(status || 'IN_STOCK')
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 export function ProductMasterPanel({
   api,
   tenantId,
@@ -33,6 +53,7 @@ export function ProductMasterPanel({
   selectedOrgId,
   selectedBranchId,
   initialSelectedId,
+  onOpenRecordTab,
   inventoryEntitled,
   onDirtyChange,
   onMessage
@@ -44,6 +65,7 @@ export function ProductMasterPanel({
   selectedOrgId: string;
   selectedBranchId: string;
   initialSelectedId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   inventoryEntitled: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onMessage: (text: string, type: 'success' | 'error') => void;
@@ -224,7 +246,8 @@ export function ProductMasterPanel({
       products.map((p) => ({
         id: p.id,
         name: `${p.product_code} — ${p.name}${p.base_uom_code ? ` (${p.base_uom_code})` : ''}`,
-        status: `${p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE'} · ₹${p.selling_price ?? '0.00'}`
+        status: p.archived ? 'ARCHIVED' : p.active ? 'ACTIVE' : 'INACTIVE',
+        fields: { sku: p.sku ?? '—', barcode: p.primary_barcode ?? '—', category: p.category_name ?? '—', brand: p.brand_name ?? '—', sellingPrice: p.selling_price }
       })),
     [products]
   );
@@ -520,10 +543,10 @@ export function ProductMasterPanel({
     detailFields['Base UOM'] = selectedDetail.base_uom_code || selectedDetail.base_uom_id;
     detailFields['Tax Rate'] = selectedDetail.tax_rate_name || '—';
     detailFields['Tax Inclusive Pricing'] = selectedDetail.tax_inclusive ? 'Yes' : 'No';
-    detailFields['Purchase Price'] = selectedDetail.purchase_price ?? '—';
-    detailFields['Selling Price'] = selectedDetail.selling_price ?? '—';
-    detailFields['MRP'] = selectedDetail.mrp ?? '—';
     detailFields['Min Selling Price Floor'] = selectedDetail.min_selling_price ?? '—';
+    detailFields['Purchase Price'] = formatDisplayCurrency(selectedDetail.purchase_price);
+    detailFields['Selling Price'] = formatDisplayCurrency(selectedDetail.selling_price);
+    detailFields['MRP'] = formatDisplayCurrency(selectedDetail.mrp);
     detailFields['Tracking Rules'] = [
       selectedDetail.batch_tracking ? 'Batch' : '',
       selectedDetail.expiry_tracking ? 'Expiry' : '',
@@ -539,18 +562,13 @@ export function ProductMasterPanel({
   }
 
   return (
-    <div className="client-product-master" style={{ display: 'grid', gap: 16 }}>
-      <section className="panel">
-        <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-          <div>
-            <p className="eyebrow">PRODUCT CATALOG</p>
-            <h2>Product Master</h2>
-          </div>
-          <div className="actions">
-            <button type="button" className="primary" onClick={openCreateForm}>
-              + New Product
-            </button>
-          </div>
+    <div className="client-product-master">
+      <section className="panel product-command-panel">
+        <div className="product-command-actions">
+          <span className="rdms-muted">Catalog controls</span>
+          <button type="button" className="primary" onClick={openCreateForm}>
+            + New Product
+          </button>
         </div>
 
         <div className="rdms-kpi-grid" style={{ marginBottom: 12 }}>
@@ -571,12 +589,14 @@ export function ProductMasterPanel({
           <div className="rdms-kpi">
             <span>Selected Product Available Stock</span>
             <strong>
-              {stockSummary ? `${stockSummary.total_available_qty} (${stockSummary.stock_status})` : 'Unavailable'}
+              {stockSummary
+                ? `${formatDisplayDecimal(stockSummary.total_available_qty)} (${formatStockStatus(stockSummary.stock_status)})`
+                : 'Unavailable'}
             </strong>
           </div>
         </div>
 
-        <div style={formGridStyle}>
+        <div className="enterprise-filter-grid product-filter-grid" style={formGridStyle}>
           <label>
             Search Name, Code, SKU or Barcode
             <input
@@ -636,7 +656,7 @@ export function ProductMasterPanel({
               <option value="SERVICE">SERVICE</option>
             </select>
           </label>
-          <form onSubmit={handleBarcodeSearch} style={{ display: 'flex', gap: 6, alignItems: 'end' }}>
+          <form className="product-barcode-lookup" onSubmit={handleBarcodeSearch}>
             <label style={{ flex: 1 }}>
               Scan / Exact Barcode
               <input
@@ -647,7 +667,7 @@ export function ProductMasterPanel({
             </label>
             <button type="submit">Find</button>
           </form>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 22 }}>
+          <label className="product-archive-toggle">
             <input
               type="checkbox"
               style={{ width: 'auto' }}
@@ -945,8 +965,21 @@ export function ProductMasterPanel({
         <section className="panel">
           <RecordList
             records={listRecords}
+            objectApiName="product"
+            totalCount={total}
+            columns={[
+              { id: 'name', label: 'Product', sortable: true },
+              { id: 'sku', label: 'SKU', sortable: true, defaultVisible: false },
+              { id: 'barcode', label: 'Barcode', sortable: true, defaultVisible: false },
+              { id: 'category', label: 'Category', sortable: true, defaultVisible: false },
+              { id: 'brand', label: 'Brand', sortable: true, defaultVisible: false },
+              { id: 'sellingPrice', label: 'Selling Price', sortable: true, render: (record) => formatDisplayCurrency(String(record.fields?.sellingPrice ?? '0')) },
+              { id: 'status', label: 'Status', sortable: true }
+            ]}
             loading={loading}
+            hideSearch
             onOpen={(rec) => {
+              if (onOpenRecordTab) { onOpenRecordTab('product', rec.id, rec.name); return; }
               setSelectedId(rec.id);
               setFormMode('none');
               onDirtyChange?.(false);
@@ -976,6 +1009,7 @@ export function ProductMasterPanel({
         <div>
           {selectedDetail ? (
             <RecordDetail
+              objectApiName="product"
               title={`${selectedDetail.product_code} — ${selectedDetail.name}`}
               highlights={[
                 { label: 'Base UOM', value: selectedDetail.base_uom_code || '—' },
@@ -984,7 +1018,7 @@ export function ProductMasterPanel({
                 {
                   label: 'Live Stock',
                   value: stockSummary
-                    ? `${stockSummary.total_available_qty} Avail / ${stockSummary.total_on_hand_qty} On-Hand (${stockSummary.stock_status})`
+                    ? `${formatDisplayDecimal(stockSummary.total_available_qty)} available / ${formatDisplayDecimal(stockSummary.total_on_hand_qty)} on-hand (${formatStockStatus(stockSummary.stock_status)})`
                     : 'Unavailable'
                 }
               ]}

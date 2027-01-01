@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -56,10 +57,7 @@ export async function verifyPurchaseBrowser({
     page.on('pageerror', (error) => console.error('Purchase browser page error:', error.message));
     await page.goto(url);
     await page.getByRole('button', { name: new RegExp(tenantName) }).click({ timeout: 20_000 });
-    await page
-      .getByRole('button', { name: 'Purchase Orders', exact: true })
-      .first()
-      .click({ timeout: 25_000 });
+    await navigateWorkspace(page, 'Purchase Orders');
     await page
       .getByLabel('Purchase warehouse', { exact: true })
       .filter({ visible: true })
@@ -72,7 +70,7 @@ export async function verifyPurchaseBrowser({
     await page.getByText('FULLY RECEIVED', { exact: true }).last().waitFor();
     await page.screenshot({ path: path.join(screenshotDir, 'm10-3-purchase-order.png') });
 
-    await page.getByRole('button', { name: 'Purchase Invoices', exact: true }).first().click();
+    await navigateWorkspace(page, 'Purchase Invoices');
     await page
       .getByLabel('Purchase warehouse', { exact: true })
       .filter({ visible: true })
@@ -89,7 +87,7 @@ export async function verifyPurchaseBrowser({
       .waitFor();
     await page.screenshot({ path: path.join(screenshotDir, 'm10-3-purchase-invoice.png') });
 
-    await page.getByRole('button', { name: 'Purchase Orders', exact: true }).first().click();
+    await navigateWorkspace(page, 'Purchase Orders');
     await page
       .getByLabel('Purchase warehouse', { exact: true })
       .filter({ visible: true })

@@ -9,6 +9,7 @@ import type {
   WarehouseDto
 } from '@sv/shared-types';
 import { SalesEntry } from './SalesEntry.js';
+import { ObjectListView, RecordDetail, RecordList } from '@sv/ui';
 import { SalesPrint, PosSessionPrint } from './SalesPrint.js';
 import './sales.css';
 type Api = ReturnType<typeof createApiClient>;
@@ -20,12 +21,21 @@ const labels: Record<SalesDocumentKind, string> = {
   RETURN: 'Sales returns',
   CREDIT_NOTE: 'Credit notes'
 };
+const objectNames: Record<SalesDocumentKind, string> = {
+  ORDER: 'sales_order',
+  QUOTATION: 'sales_quotation',
+  DELIVERY: 'sales_delivery',
+  INVOICE: 'sales_invoice',
+  RETURN: 'sales_return',
+  CREDIT_NOTE: 'sales_credit_note'
+};
 export function SalesWorkspace({
   api,
   tenantId,
   warehouses,
   initialKind = 'ORDER',
   initialDocumentId,
+  onOpenRecordTab,
   pos = false,
   dashboard = false,
   held = false,
@@ -36,6 +46,7 @@ export function SalesWorkspace({
   warehouses: WarehouseDto[];
   initialKind?: SalesDocumentKind;
   initialDocumentId?: string;
+  onOpenRecordTab?: (objectApiName: string, recordId: string, title: string) => void;
   pos?: boolean;
   dashboard?: boolean;
   held?: boolean;
@@ -48,6 +59,7 @@ export function SalesWorkspace({
     [offset, setOffset] = useState(0),
     [sort, setSort] = useState('DATE_DESC');
   const [rows, setRows] = useState<SalesDocumentSummary[]>([]),
+    [listLoading, setListLoading] = useState(false),
     [hasMore, setMore] = useState(false),
     [doc, setDoc] = useState<SalesDocumentDetail | null>(null),
     [selection, setSelection] = useState(initialDocumentId ?? ''),
@@ -91,6 +103,7 @@ export function SalesWorkspace({
     if (!warehouseId) return;
     let live = true;
     const timer = setTimeout(() => {
+      setListLoading(true);
       void api
         .listSalesDocuments(tenantId, {
           kind,
@@ -107,7 +120,8 @@ export function SalesWorkspace({
             setMore(r.hasMore);
           }
         })
-        .catch((e: Error) => fail(e.message));
+        .catch((e: Error) => { if (live) fail(e.message); })
+        .finally(() => { if (live) setListLoading(false); });
     }, 180);
     return () => {
       live = false;
@@ -493,39 +507,30 @@ export function SalesWorkspace({
           </select>
         </label>
       </div>
-      <div className="sales-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Number</th>
-              <th>Date</th>
-              <th>Status</th>
-              <th>Total INR</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelection(d.id);
-                      setEntry(false);
-                    }}
-                  >
-                    {d.number}
-                  </button>
-                </td>
-                <td>{d.document_date}</td>
-                <td>{d.status.replaceAll('_', ' ')}</td>
-                <td>{d.total ?? 'Restricted'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <p>No documents match these filters.</p>}
-      </div>
+      <ObjectListView
+        objectApiName={objectNames[kind]}
+        title={labels[kind]}
+        records={rows.map((document) => ({
+          id: document.id,
+          name: document.number,
+          status: document.status,
+          fields: { date: document.document_date, total: document.total ?? 'Restricted' }
+        }))}
+        columns={[
+          { id: 'name', label: 'Number', sortable: false },
+          { id: 'date', label: 'Date', sortable: false },
+          { id: 'status', label: 'Status', sortable: false, render: (record) => record.status.replaceAll('_', ' ') },
+          { id: 'total', label: 'Total INR', sortable: false }
+        ]}
+        loading={listLoading}
+        error={error || null}
+        hideToolbar
+        hidePagination
+        onOpen={(record) => {
+          if (onOpenRecordTab) onOpenRecordTab(objectNames[kind], record.id, record.name);
+          else { setSelection(record.id); setEntry(false); }
+        }}
+      />
       <div className="sales-actions">
         <button
           type="button"
@@ -539,46 +544,31 @@ export function SalesWorkspace({
         </button>
       </div>
       {doc && (
+        <div className="sales-record-workspace">
+        <RecordDetail
+          objectApiName={objectNames[doc.kind]}
+          title={doc.number}
+          highlights={[
+            { label: 'Status', value: doc.status.replaceAll('_', ' ') },
+            { label: 'Date', value: doc.document_date },
+            { label: 'Currency', value: doc.currency },
+            { label: 'Total', value: doc.total ?? 'Restricted' }
+          ]}
+          fields={{
+            Party: String(doc.party_snapshot.name ?? '—'),
+            Remaining: doc.balance?.remaining ?? '—',
+            Warehouse: warehouse?.name ?? '—'
+          }}
+          related={<RecordList title="Document Lines" records={doc.lines.map((line, index) => ({ id: line.id, name: `Line ${index + 1} · ${String(line.product_snapshot.name ?? 'Product')} · ${line.quantity} ${String(line.product_snapshot.uom ?? '')}`, status: String(line.gross_amount ?? '') }))} />}
+          history={<div>{doc.history.map((item, index) => <p key={`${item.created_at}-${index}`}>{item.created_at} · {item.action} · {item.status} {item.reason}</p>)}</div>}
+        />
         <article className="sales-detail">
-          <h3>
-            {doc.number} · {doc.status}
-          </h3>
           {exposure && (
             <p>
               Customer operational sales exposure in this warehouse: INR {exposure}. This is not an
               accounting receivable balance.
             </p>
           )}
-          <p>
-            {String(doc.party_snapshot.name ?? '')} · {doc.currency} {doc.total} · Remaining{' '}
-            {doc.balance?.remaining}
-          </p>
-          <div className="sales-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Quantity</th>
-                  <th>Price</th>
-                  <th>Tax</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {doc.lines.map((l) => (
-                  <tr key={l.id}>
-                    <td>{String(l.product_snapshot.name ?? 'Product')}</td>
-                    <td>
-                      {l.quantity} {String(l.product_snapshot.uom ?? '')}
-                    </td>
-                    <td>{l.unit_price}</td>
-                    <td>{l.tax_snapshot?.total_tax_amount}</td>
-                    <td>{l.gross_amount}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
           <label>
             Action reason
             <input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -775,13 +765,8 @@ export function SalesWorkspace({
               ))}
             </fieldset>
           )}
-          <h4>History</h4>
-          {doc.history.map((h, i) => (
-            <p key={i}>
-              {h.created_at} · {h.action} · {h.status} {h.reason}
-            </p>
-          ))}
         </article>
+        </div>
       )}
       {print && doc && <SalesPrint document={doc} onClose={() => setPrint(false)} />}
     </section>

@@ -6,10 +6,12 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessController } from './access/access.controller.js';
+import { AccountSecurityService } from './auth/account-security.service.js';
 import { AuthService } from './auth/auth.service.js';
 import { APP_ENV, parseEnv, type AppEnv } from './config/env.js';
 import { DatabaseService } from './database/database.service.js';
 import { HealthController } from './health/health.controller.js';
+import { AccountSecurityController } from './identity/account-security.controller.js';
 import { IdentityController } from './identity/identity.controller.js';
 import { EmailService } from './notifications/email.service.js';
 import { PlatformLicensingController } from './licensing/platform-licensing.controller.js';
@@ -48,6 +50,10 @@ import { OnboardingReadinessService } from './onboarding-readiness/onboarding-re
 import { SmartImportAiController } from './onboarding-readiness/smart-import-ai.controller.js';
 import { SmartImportService } from './onboarding-readiness/smart-import.service.js';
 import { VyaparAiService } from './onboarding-readiness/vyapar-ai.service.js';
+import { BiToolRegistryService } from './onboarding-readiness/bi-tool-registry.service.js';
+import { AiProviderAdapterService } from './onboarding-readiness/ai-provider-adapter.service.js';
+import { BusinessActionRegistryService } from './onboarding-readiness/business-action-registry.service.js';
+import { ActionWorkflowEngineService } from './onboarding-readiness/action-workflow-engine.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -70,6 +76,7 @@ import { DistributionReportService } from './distribution/distribution-report.se
     PlatformLicensingController,
     TenantLicensingController,
     IdentityController,
+    AccountSecurityController,
     OrganizationController,
     AccessController,
     SecurityController,
@@ -106,6 +113,7 @@ import { DistributionReportService } from './distribution/distribution-report.se
       useClass: ThrottlerGuard
     },
     EmailService,
+    AccountSecurityService,
     DynamicRecordsService,
     ApprovalService,
     AutomationEngineService,
@@ -130,6 +138,10 @@ import { DistributionReportService } from './distribution/distribution-report.se
     WorkspaceService,
     OnboardingReadinessService,
     SmartImportService,
+    BiToolRegistryService,
+    AiProviderAdapterService,
+    BusinessActionRegistryService,
+    ActionWorkflowEngineService,
     VyaparAiService
   ]
 })

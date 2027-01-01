@@ -13,6 +13,8 @@ import type {
   CustomerAddressDto,
   CustomerDto,
   CustomerType,
+  DisablePersonalMfaDto,
+  DisablePersonalMfaResultDto,
   EmailDeliveryResultDto,
   InAppNotificationDto,
   InvitationPreviewDto,
@@ -25,6 +27,7 @@ import type {
   InventoryTransactionStatus,
   InventoryTransactionType,
   InventoryValuationHistoryDto,
+  PersonalMfaStatusDto,
   PhysicalStockCountDto,
   PriceBookDto,
   PriceBookEntryDto,
@@ -35,6 +38,9 @@ import type {
   ProductDto,
   ProductType,
   ProductUomDto,
+  TenantMfaPolicy,
+  TenantMfaPolicyDto,
+  UpdatePlatformTenantMfaPolicyDto,
   PurchaseDocumentKind,
   PurchaseDocumentDetail,
   PurchaseDocumentSummary,
@@ -75,6 +81,7 @@ import type {
   WorkflowTriggerType,
   WorkflowVersionDto,
   BranchDto,
+  ChangePasswordDto,
   CompanyProfileDto,
   CustomFieldDto,
   CustomFieldType,
@@ -106,17 +113,23 @@ import type {
   PageQuickActionKey,
   PermissionSetDetailDto,
   PermissionSetDto,
+  PersonalMfaPreferenceDto,
+  PersonalSecuritySessionDto,
+  PlatformAuthSessionDto,
   PlatformDashboardDto,
   PlatformOperatorDto,
   PlatformRole,
+  PlatformSecurityPolicyConfigDto,
   PlatformTenantDetailDto,
   PlatformTenantSummary,
   ProfileDetailDto,
   ProfileDto,
+  ReadinessResponse,
   RecordTypeDto,
   RoleDto,
   RoleTreeNodeDto,
   SalesAccessProbeResponse,
+  SecurityAlertDto,
   SubscriptionPlanDto,
   SystemSettingsDto,
   TabIconKey,
@@ -135,6 +148,7 @@ import type {
   UniversalSearchGroupResultDto,
   UpdateFeatureRequest,
   UpdateLicenseRequest,
+  UpdatePlatformSecurityPolicyConfigDto,
   UpgradeRequestDto,
   ValidationRuleDto,
   ValidationRuleNode,
@@ -167,7 +181,8 @@ export function createApiClient(config: ApiClientConfig) {
     path: string,
     method = 'GET',
     body?: unknown,
-    requireAuth = true
+    requireAuth = true,
+    timeoutMs = 25000
   ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json'
@@ -180,13 +195,26 @@ export function createApiClient(config: ApiClientConfig) {
       }
     }
 
-    const response = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers,
-      credentials: 'include',
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      cache: 'no-store'
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers,
+        credentials: 'include',
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        cache: 'no-store',
+        signal: controller.signal
+      });
+    } catch {
+      throw new ApiClientError(
+        'Unable to reach backend services. If the server is starting up, wait a few seconds and try again.',
+        503
+      );
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!response.ok) {
       let detail = '';
@@ -206,6 +234,12 @@ export function createApiClient(config: ApiClientConfig) {
       if (response.status === 401) {
         throw new ApiClientError(detail || 'Authentication required or session expired.', 401);
       }
+      if (response.status === 502 || response.status === 503 || response.status === 504) {
+        throw new ApiClientError(
+          detail || 'Service is starting up or temporarily unavailable. Please wait a few seconds and try again.',
+          response.status
+        );
+      }
       throw new ApiClientError(
         response.status < 500 && detail ? detail : `Request failed (${response.status}).`,
         response.status
@@ -216,7 +250,8 @@ export function createApiClient(config: ApiClientConfig) {
   }
 
   return {
-    getHealth: () => request<HealthResponse>('/health', 'GET', undefined, false),
+    getHealth: () => request<HealthResponse>('/health', 'GET', undefined, false, 10000),
+    getReadiness: () => request<ReadinessResponse>('/health/ready', 'GET', undefined, false, 12000),
     listTenants: () => request<TenantSummary[]>('/tenants'),
     getTenantContext: (tenantId: string) =>
       request<TenantContext>(`/tenants/${encodeURIComponent(tenantId)}/context`),
@@ -329,6 +364,52 @@ export function createApiClient(config: ApiClientConfig) {
         `/platform/tenants/${encodeURIComponent(tenantId)}/feature`,
         'PATCH',
         payload
+      ),
+    getPlatformTenantMfaPolicy: (tenantId: string) =>
+      request<TenantMfaPolicyDto>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/mfa-policy`
+      ),
+    updatePlatformTenantMfaPolicy: (
+      tenantId: string,
+      payload: UpdatePlatformTenantMfaPolicyDto
+    ) =>
+      request<TenantMfaPolicyDto>(
+        `/platform/tenants/${encodeURIComponent(tenantId)}/mfa-policy`,
+        'PATCH',
+        payload
+      ),
+    getPlatformSecurityConfig: (tenantId?: string) =>
+      request<PlatformSecurityPolicyConfigDto>(
+        tenantId
+          ? `/platform/security/config?tenantId=${encodeURIComponent(tenantId)}`
+          : '/platform/security/config'
+      ),
+    updatePlatformSecurityConfig: (
+      payload: UpdatePlatformSecurityPolicyConfigDto & { tenantId?: string }
+    ) => request<PlatformSecurityPolicyConfigDto>('/platform/security/config', 'PATCH', payload),
+    listPlatformLoginActivity: (limit = 50, email?: string) =>
+      request<TenantAuthEventDto[]>(
+        `/platform/security/login-activity?limit=${limit}${email ? `&email=${encodeURIComponent(email)}` : ''}`
+      ),
+    listPlatformSuspiciousEvents: (limit = 50) =>
+      request<SecurityAlertDto[]>(`/platform/security/suspicious-events?limit=${limit}`),
+    revokePlatformUserSessions: (userId: string, reason: string) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/revoke-sessions`,
+        'POST',
+        { confirm: true, reason }
+      ),
+    suspendPlatformUserAccount: (userId: string, reason: string) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/suspend`,
+        'POST',
+        { confirm: true, reason }
+      ),
+    recoverPlatformUserAccount: (userId: string, reason: string) =>
+      request<{ ok: true }>(
+        `/platform/security/users/${encodeURIComponent(userId)}/recover`,
+        'POST',
+        { confirm: true, reason }
       ),
     listTenantUsers: (tenantId: string) =>
       request<TenantUserDto[]>(`/tenants/${encodeURIComponent(tenantId)}/users`),
@@ -485,6 +566,7 @@ export function createApiClient(config: ApiClientConfig) {
         'PUT',
         { userId }
       ),
+    getPlatformAuthSession: () => request<PlatformAuthSessionDto>('/platform/auth/session'),
     getPlatformDashboard: () => request<PlatformDashboardDto>('/platform/dashboard'),
     getPlatformTenantDetail: (tenantId: string) =>
       request<PlatformTenantDetailDto>(`/platform/tenants/${encodeURIComponent(tenantId)}`),
@@ -915,11 +997,47 @@ export function createApiClient(config: ApiClientConfig) {
         auditRetentionDays?: number;
         sessionTimeoutMinutes?: number;
         mfaRequiredForAll?: boolean;
+        mfaPolicy?: TenantMfaPolicy;
       }
     ) =>
       request<SystemSettingsDto>(
         `/tenants/${encodeURIComponent(tenantId)}/system-settings`,
         'PATCH',
+        payload
+      ),
+    getPersonalMfaStatus: (tenantId: string) =>
+      request<PersonalMfaStatusDto>(`/tenants/${encodeURIComponent(tenantId)}/mfa/status`),
+    updatePersonalMfaPreference: (tenantId: string, personalMfaEnabled: boolean) =>
+      request<PersonalMfaPreferenceDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/mfa/preference`,
+        'PATCH',
+        { personalMfaEnabled }
+      ),
+    disablePersonalMfa: (tenantId: string, payload: DisablePersonalMfaDto) =>
+      request<DisablePersonalMfaResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/mfa/disable`,
+        'POST',
+        payload
+      ),
+    listMySecuritySessions: () =>
+      request<PersonalSecuritySessionDto[]>('/account/security/sessions'),
+    revokeMySecuritySession: (sessionId: string) =>
+      request<{ ok: true; revokedCount: number }>(
+        `/account/security/sessions/${encodeURIComponent(sessionId)}`,
+        'DELETE'
+      ),
+    revokeOtherSecuritySessions: () =>
+      request<{ ok: true; revokedCount: number }>('/account/security/sessions/revoke-others', 'POST', {}),
+    listMyLoginHistory: (limit = 50) =>
+      request<TenantAuthEventDto[]>(`/account/security/login-history?limit=${limit}`),
+    listMySecurityAlerts: (limit = 50) =>
+      request<SecurityAlertDto[]>(`/account/security/alerts?limit=${limit}`),
+    acknowledgeMySecurityAlert: (alertId: string) =>
+      request<{ ok: true }>(`/account/security/alerts/${encodeURIComponent(alertId)}/ack`, 'POST', {}),
+    changeMyPassword: (payload: ChangePasswordDto) =>
+      request<{ ok: true; sessionsRevoked: number }>(
+        '/account/security/change-password',
+        'POST',
         payload
       ),
     listNumberSequences: (tenantId: string) =>
@@ -3788,9 +3906,141 @@ export function createApiClient(config: ApiClientConfig) {
       ),
     askVyaparAi: (
       tenantId: string,
-      body: { question: string; language?: 'en' | 'hi' | 'hinglish'; routeContext?: string; organizationId?: string | null }
+      body: {
+        question: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        routeContext?: string;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+      }
     ) =>
-      request<Record<string, unknown>>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/ask`, 'POST', body),
+      request<import('@sv/shared-types').VyaparAiStructuredAnswer>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/ask`,
+        'POST',
+        body
+      ),
+    getAiProviderStatus: (tenantId: string) =>
+      request<import('@sv/shared-types').VyaparAiProviderStatusDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/provider-status`
+      ),
+    listAiConversations: (tenantId: string) =>
+      request<import('@sv/shared-types').VyaparAiConversationSummaryDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations`
+      ),
+    getAiConversationMessages: (tenantId: string, conversationId: string) =>
+      request<import('@sv/shared-types').VyaparAiConversationMessageDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations/${encodeURIComponent(conversationId)}`
+      ),
+    deleteAiConversation: (tenantId: string, conversationId: string) =>
+      request<{ deleted: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/conversations/${encodeURIComponent(conversationId)}`,
+        'DELETE'
+      ),
+    listAiActionCapabilities: (tenantId: string) =>
+      request<{
+        actionAgentEnabled: boolean;
+        multiStepWorkflowEnabled: boolean;
+        capabilities: import('@sv/shared-types').VyaparAiActionCapabilityDto[];
+        deferredCapabilities: Array<{ capability: string; category: string; status: string; reason: string }>;
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/capabilities`),
+    previewAiAction: (
+      tenantId: string,
+      body: {
+        actionId: string;
+        rawInput: Record<string, unknown>;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<{
+        plan: import('@sv/shared-types').VyaparAiActionPlanDto;
+        clarificationPrompt?: string;
+        clarificationOptions?: string[];
+        missingFields?: string[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/preview`, 'POST', body),
+    confirmAiAction: (
+      tenantId: string,
+      planId: string,
+      body: {
+        confirmationToken: string;
+        payloadHash: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiActionPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/${encodeURIComponent(planId)}/confirm`,
+        'POST',
+        body
+      ),
+    cancelAiAction: (tenantId: string, planId: string) =>
+      request<import('@sv/shared-types').VyaparAiActionPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/${encodeURIComponent(planId)}/cancel`,
+        'POST',
+        {}
+      ),
+    previewAiWorkflow: (
+      tenantId: string,
+      body: {
+        title: string;
+        goalSummary: string;
+        steps: Array<{
+          actionId: string;
+          title?: string;
+          rawInput: Record<string, unknown>;
+          dependsOnStepNumbers?: number[];
+          inputBindings?: Record<string, { fromStepNumber: number; field: string }>;
+        }>;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        conversationId?: string | null;
+        idempotencyKey?: string;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/preview`,
+        'POST',
+        body
+      ),
+    confirmAiWorkflow: (
+      tenantId: string,
+      workflowId: string,
+      body: {
+        confirmationToken: string;
+        payloadHash: string;
+        language?: 'en' | 'hi' | 'hinglish';
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/${encodeURIComponent(workflowId)}/confirm`,
+        'POST',
+        body
+      ),
+    cancelAiWorkflow: (tenantId: string, workflowId: string) =>
+      request<import('@sv/shared-types').VyaparAiWorkflowPlanDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/workflows/${encodeURIComponent(workflowId)}/cancel`,
+        'POST',
+        {}
+      ),
+    listAiActionHistory: (tenantId: string, limit = 50) =>
+      request<{
+        actions: import('@sv/shared-types').VyaparAiActionPlanDto[];
+        workflows: import('@sv/shared-types').VyaparAiWorkflowPlanDto[];
+        audits: import('@sv/shared-types').VyaparAiActionAuditDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/actions/history?limit=${limit}`),
     getPlatformTenantAiConfig: (tenantId: string) =>
       request<Record<string, unknown>>(`/platform/tenants/${encodeURIComponent(tenantId)}/ai-config`),
     updatePlatformTenantAiConfig: (tenantId: string, body: Record<string, unknown>) =>

@@ -44,14 +44,28 @@ export type AuthAssuranceLevel = 'aal1' | 'aal2';
 
 export type ClientChannel = 'WEB' | 'API' | 'DESKTOP' | 'MOBILE';
 
+export type AuthPortalScope = 'CLIENT' | 'PLATFORM';
+
 export interface AuthenticatedIdentity {
   id: string;
   aal: AuthAssuranceLevel;
   email?: string;
   authMethod?: 'cookie' | 'bearer';
+  portalScope?: AuthPortalScope;
   sessionId?: string;
   sessionCreatedAt?: string;
   sessionUpdatedAt?: string;
+}
+
+export interface PlatformAuthSessionDto {
+  authenticated: boolean;
+  operatorAuthorized: boolean;
+  mfaVerified: boolean;
+  aal: AuthAssuranceLevel;
+  portalScope: AuthPortalScope;
+  userId: string;
+  email?: string;
+  role: PlatformRole;
 }
 
 export interface TenantSummary {
@@ -237,6 +251,8 @@ export interface PlatformDashboardDto {
   recentActivities: AuditLogDto[];
 }
 
+export type TenantMfaPolicy = 'REQUIRED' | 'OPTIONAL' | 'DISABLED';
+
 export interface PlatformTenantDetailDto {
   id: string;
   name: string;
@@ -257,6 +273,59 @@ export interface PlatformTenantDetailDto {
   timezone?: string;
   currency_code?: string;
   locale?: string;
+  mfa_policy?: TenantMfaPolicy;
+  mfa_required_for_all?: boolean | null;
+  mfa_policy_updated_at?: string | null;
+  mfa_policy_updated_by?: string | null;
+  mfa_policy_reason?: string | null;
+}
+
+export interface TenantMfaPolicyDto {
+  tenant_id: string;
+  mfa_policy: TenantMfaPolicy;
+  mfa_required_for_all: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+  reason: string | null;
+  /**
+   * When DISABLED, existing enrolled factors in Better Auth are preserved (not deleted)
+   * unless a user explicitly disables their personal factor, so re-enabling policy does not lose factors.
+   */
+  existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT';
+}
+
+export interface UpdatePlatformTenantMfaPolicyDto {
+  mfaPolicy: TenantMfaPolicy;
+  confirm: true;
+  reason: string;
+}
+
+export interface PersonalMfaStatusDto {
+  tenant_id: string;
+  user_id: string;
+  tenant_policy: TenantMfaPolicy;
+  mfa_required_for_all: boolean;
+  personal_mfa_enrolled: boolean;
+  session_aal: AuthAssuranceLevel;
+  effective_mfa_required: boolean;
+  can_enroll: boolean;
+  can_disable_personal_mfa: boolean;
+  existing_factors_behavior: 'PRESERVED_NOT_ENFORCED_BY_TENANT';
+}
+
+export interface DisablePersonalMfaDto {
+  currentPassword: string;
+  totpCode?: string;
+  confirm: true;
+}
+
+export interface DisablePersonalMfaResultDto {
+  ok: true;
+  tenant_id: string;
+  user_id: string;
+  personal_mfa_enrolled: false;
+  sessions_revoked: number;
+  requires_reauthentication: true;
 }
 
 export interface SubscriptionPlanDto {
@@ -536,6 +605,7 @@ export interface SystemSettingsDto {
   audit_retention_days: number;
   session_timeout_minutes: number;
   mfa_required_for_all: boolean;
+  mfa_policy?: TenantMfaPolicy;
   updated_at: string;
 }
 
@@ -580,10 +650,107 @@ export interface TenantAuthEventDto {
   user_id: string | null;
   email: string;
   event_type:
-    'LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'MFA_VERIFIED' | 'MFA_ENROLLED' | 'SESSION_REVOKED';
+    | 'LOGIN_SUCCESS'
+    | 'LOGIN_FAILED'
+    | 'MFA_VERIFIED'
+    | 'MFA_ENROLLED'
+    | 'MFA_DISABLED'
+    | 'SESSION_REVOKED'
+    | 'PASSWORD_CHANGED'
+    | 'NEW_DEVICE_LOGIN'
+    | 'SUSPICIOUS_LOGIN_DETECTED'
+    | 'LOGIN_LOCKED'
+    | 'ACCOUNT_SUSPENDED'
+    | 'ACCOUNT_RECOVERED';
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
+}
+
+export interface PersonalMfaPreferenceDto {
+  tenant_id: string;
+  user_id: string;
+  tenant_policy: TenantMfaPolicy;
+  personal_mfa_preference: boolean;
+  personal_mfa_enrolled: boolean;
+  effective_mfa_required: boolean;
+  shared_factor_preserved: true;
+  updated_at: string;
+}
+
+export interface PersonalSecuritySessionDto {
+  session_id: string;
+  aal: AuthAssuranceLevel;
+  portal_scope: AuthPortalScope;
+  mfa_verified_at: string | null;
+  ip_address: string | null;
+  device_label: string;
+  user_agent: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
+export type SecurityAlertType =
+  | 'NEW_DEVICE_LOGIN'
+  | 'SUSPICIOUS_ACTIVITY'
+  | 'REPEATED_AUTH_FAILURES'
+  | 'PASSWORD_CHANGED'
+  | 'MFA_PREFERENCE_CHANGED'
+  | 'MFA_DISABLED'
+  | 'MFA_POLICY_CHANGED'
+  | 'SESSION_REVOKED'
+  | 'ACCOUNT_SUSPENDED'
+  | 'ACCOUNT_RECOVERED';
+
+export interface SecurityAlertDto {
+  id: string;
+  tenant_id: string | null;
+  user_id: string;
+  email: string;
+  alert_type: SecurityAlertType;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  title: string;
+  summary: string;
+  metadata_json: Record<string, unknown>;
+  email_notification_sent: boolean;
+  acknowledged_at: string | null;
+  created_at: string;
+}
+
+export interface PlatformSecurityPolicyConfigDto {
+  scope_key: string;
+  tenant_id: string | null;
+  max_failed_attempts: number;
+  lockout_duration_minutes: number;
+  progressive_delay_ms: number;
+  suspicious_failure_threshold: number;
+  new_device_alert_enabled: boolean;
+  suspicious_alert_enabled: boolean;
+  password_min_length: number;
+  block_compromised_passwords: boolean;
+  updated_at: string;
+  updated_by: string | null;
+}
+
+export interface UpdatePlatformSecurityPolicyConfigDto {
+  maxFailedAttempts?: number;
+  lockoutDurationMinutes?: number;
+  progressiveDelayMs?: number;
+  suspiciousFailureThreshold?: number;
+  newDeviceAlertEnabled?: boolean;
+  suspiciousAlertEnabled?: boolean;
+  passwordMinLength?: number;
+  blockCompromisedPasswords?: boolean;
+  confirm: true;
+  reason: string;
+}
+
+export interface ChangePasswordDto {
+  currentPassword: string;
+  newPassword: string;
+  revokeOtherSessions?: boolean;
 }
 
 // ==========================================
@@ -1371,3 +1538,4 @@ export * from './inventory.js';
 export * from './purchase.js';
 
 export * from './sales.js';
+export * from './vyapar-ai.js';

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { createApiClient } from '@sv/api-client';
+import { ObjectListView, RecordDetail } from '@sv/ui';
 import type { BranchDto, OrganizationDto, WarehouseDto } from '@sv/shared-types';
 
 type Api = ReturnType<typeof createApiClient>;
@@ -37,6 +38,8 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
   warehouses: WarehouseDto[]; onMessage: (message: string, kind?: 'success'|'error') => void;
 }) {
   const [rows,setRows] = useState<Row[]>([]);
+  const [selectedRecordId,setSelectedRecordId] = useState<string | null>(null);
+  useEffect(() => setSelectedRecordId(null), [route]);
   const [extra,setExtra] = useState<Row[]>([]);
   const [levels,setLevels] = useState<Row[]>([]);
   const [customers,setCustomers] = useState<Row[]>([]);
@@ -246,8 +249,15 @@ export function AdvancedDistributionWorkspace({ api, tenantId, route, organizati
       <button type="button" disabled={reportOffset===0} onClick={()=>setReportOffset((value)=>Math.max(0,value-50))}>Previous</button>
       <button type="button" disabled={!hasMore} onClick={()=>setReportOffset((value)=>value+50)}>Next</button></div>}
     {route!=='distribution-reports' && <div className="actions"><button type="button" onClick={()=>void load()}>Refresh</button></div>}
-    <div className="accounting-table-wrap"><table className="accounting-table"><thead><tr>{visibleColumns.length?visibleColumns.map((key)=><th key={key}>{key.replaceAll('_',' ')}</th>):<th>No records</th>}<th>{route==='distribution-reports'?'Detail':'Actions'}</th></tr></thead>
-      <tbody>{rows.map((row,index)=><tr key={str(row.id||index)}>{visibleColumns.map((key)=><td key={key}>{displayValue(key,row[key])||'—'}</td>)}<td className="actions">{route==='distribution-reports'?<button type="button" onClick={()=>setReportDetail(row)}>View details</button>:statusActions(row)}</td></tr>)}</tbody></table></div>
+    {route !== 'distribution-reports' && <ObjectListView
+      objectApiName={{ 'distribution-hierarchy': 'distribution_hierarchy_node', 'distribution-field-force': 'distribution_beat_plan', 'distribution-schemes': 'distribution_scheme', 'distribution-claims': 'distribution_claim', 'distribution-targets': 'distribution_target', 'distribution-replenishment': 'distribution_stock_policy' }[route]}
+      records={rows.map((row,index)=>({id:str(row.id ?? index),name:str(row.name ?? row.code ?? row.id ?? `Record ${index+1}`),status:str(row.status ?? 'ACTIVE'),fields:Object.fromEntries(Object.entries(row).filter(([key])=>!['tenant_id','custom_data_json','supporting_references','snapshot_json'].includes(key)))}))}
+      loading={busy}
+      columns={[{id:'name',label:'Record',defaultVisible:true},...visibleColumns.filter((key)=>!['name','status'].includes(key)).map((key)=>({id:key,label:key.replaceAll('_',' '),defaultVisible:true})),{id:'status',label:'Status',defaultVisible:true},{id:'actions',label:'Actions',sortable:false,render:(record:{id:string})=>{const row=rows.find((item)=>str(item.id)===record.id);return row ? statusActions(row) : null;}}]}
+      onOpen={(record)=>setSelectedRecordId(record.id)}
+    />}
+    {route === 'distribution-reports' && <div className="accounting-table-wrap"><table className="accounting-table"><thead><tr>{visibleColumns.map((key)=><th key={key}>{key.replaceAll('_',' ')}</th>)}<th>Detail</th></tr></thead><tbody>{rows.map((row,index)=><tr key={str(row.id||index)}>{visibleColumns.map((key)=><td key={key}>{displayValue(key,row[key])||'—'}</td>)}<td><button type="button" onClick={()=>setReportDetail(row)}>View details</button></td></tr>)}</tbody></table></div>}
+    {selectedRecordId && route !== 'distribution-reports' && (()=>{const row=rows.find((item)=>str(item.id)===selectedRecordId);return row ? <RecordDetail objectApiName={{ 'distribution-hierarchy': 'distribution_hierarchy_node', 'distribution-field-force': 'distribution_beat_plan', 'distribution-schemes': 'distribution_scheme', 'distribution-claims': 'distribution_claim', 'distribution-targets': 'distribution_target', 'distribution-replenishment': 'distribution_stock_policy' }[route]} title={str(row.name ?? row.code ?? row.id)} fields={Object.fromEntries(Object.entries(row).filter(([key,value])=>!['tenant_id','custom_data_json'].includes(key)&&value!==null&&typeof value!=='object').map(([key,value])=>[key.replaceAll('_',' '),str(value)]))} actions={<button type="button" onClick={()=>setSelectedRecordId(null)}>Close detail</button>} /> : null;})()}
     {route==='distribution-reports' && reportDetail && <section className="panel" aria-label="Report detail"><div className="actions"><h3>Report detail</h3><button type="button" onClick={()=>setReportDetail(null)}>Close</button></div><dl>{reportColumns.map((key)=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{displayValue(key,reportDetail[key])||'—'}</dd></div>)}</dl></section>}
   </section>;
 }

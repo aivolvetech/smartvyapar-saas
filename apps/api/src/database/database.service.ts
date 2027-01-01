@@ -53,11 +53,15 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (!this.tenantPool || !this.platformPool) {
       return false;
     }
-    const [tenantOk, platformOk] = await Promise.all([
+    const checks = [
       checkDatabaseConnectivity(this.tenantPool),
       checkDatabaseConnectivity(this.platformPool)
-    ]);
-    return tenantOk && platformOk;
+    ];
+    if (this.authPool) {
+      checks.push(checkDatabaseConnectivity(this.authPool));
+    }
+    const results = await Promise.all(checks);
+    return results.every(Boolean);
   }
 
   async onModuleInit(): Promise<void> {

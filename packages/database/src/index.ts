@@ -13,6 +13,17 @@ export interface DatabasePoolConfig {
   max?: number;
   connectionTimeoutMillis?: number;
   statementTimeoutMillis?: number;
+  idleTimeoutMillis?: number;
+}
+
+export function isTransientDatabaseConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code ?? '').toUpperCase();
+  if (['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'ECONNREFUSED', '57P01', '57P02', '57P03'].includes(code)) {
+    return true;
+  }
+  const message = String((error as { message?: unknown }).message ?? '');
+  return /Connection terminated unexpectedly|timeout expired|ECONNRESET|ETIMEDOUT/i.test(message);
 }
 
 export function createDatabasePool(config: DatabasePoolConfig): Pool {
@@ -21,8 +32,9 @@ export function createDatabasePool(config: DatabasePoolConfig): Pool {
     max: config.max ?? 10,
     connectionTimeoutMillis: config.connectionTimeoutMillis ?? 30000,
     statement_timeout: config.statementTimeoutMillis ?? 30000,
-    idleTimeoutMillis: 25000,
-    keepAlive: true
+    idleTimeoutMillis: config.idleTimeoutMillis ?? 20000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000
   });
   pool.on('error', (err: Error) => {
     console.warn(`PostgreSQL pool idle client notice: ${err.message}`);
@@ -86,7 +98,15 @@ export async function checkDatabaseConnectivity(pool: Pool): Promise<boolean> {
   try {
     await pool.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (isTransientDatabaseConnectionError(error)) {
+      try {
+        await pool.query('SELECT 1');
+        return true;
+      } catch {
+        return false;
+      }
+    }
     return false;
   }
 }

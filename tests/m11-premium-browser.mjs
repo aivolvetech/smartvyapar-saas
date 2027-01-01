@@ -10,7 +10,7 @@ import {
 } from '../apps/api/dist/onboarding-readiness/guidance-registry.js';
 import { buildXlsxBuffer } from '../apps/api/dist/onboarding-readiness/xlsx-ooxml.helper.js';
 
-const evidence = 'docs/qa/evidence/m11-premium';
+const evidence = process.env.M11_EVIDENCE_DIR ?? 'docs/qa/evidence/m11-premium';
 mkdirSync(evidence, { recursive: true });
 const baseline = 'tests/fixtures/m11-before.generated.tsx';
 writeFileSync(
