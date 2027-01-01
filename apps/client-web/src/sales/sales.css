@@ -7,6 +7,26 @@
   width: 100%;
   margin: auto;
 }
+.sales-eyebrow { display: block; color: #75668a; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.sales-retailer-selection { display: grid; gap: 12px; }
+.sales-retailer-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 12px; border: 1px solid var(--rdms-border, #dfe1e5); background: #fff; }
+.sales-retailer-toolbar label { display: grid; gap: 5px; min-width: min(420px, 100%); font-size: 11px; font-weight: 700; color: #5a5662; }
+.sales-retailer-table-wrap { background: #fff; border: 1px solid var(--rdms-border, #dfe1e5); }
+.sales-retailer-table-wrap table { min-width: 780px; }
+.sales-retailer-table-wrap small, .sales-retailer-profile small { display: block; color: #75717d; font-size: 10px; margin-top: 3px; }
+.sales-empty { padding: 24px; text-align: center; color: #6d6875; }
+.sales-retailer-profile { display: grid; gap: 12px; padding: 16px; border: 1px solid #dfe1e5; background: #fff; }
+.sales-retailer-profile h3 { margin: 3px 0; }
+.sales-retailer-profile dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.sales-retailer-profile dt { color: #77727d; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.sales-retailer-profile dd { margin: 3px 0 0; font-weight: 600; font-size: 13px; }
+.sales-entry-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.sales-entry-toolbar [aria-selected="true"] { background: #eee8f6; border-color: #75608d; color: #4d3d62; }
+.sales-bulk-panel { display: grid; gap: 10px; margin: 10px 0 16px; }
+.sales-bulk-table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--rdms-border, #dfe1e5); }
+.sales-bulk-table-wrap table { width: 100%; min-width: 650px; border-collapse: collapse; }
+.sales-bulk-table-wrap th, .sales-bulk-table-wrap td { padding: 8px 10px; border-bottom: 1px solid #ececef; text-align: left; }
+.sales-bulk-table-wrap input { width: 110px; }
 .sales-heading {
   min-width: 0;
   background: var(--rdms-surface, #fff);
@@ -146,6 +166,7 @@
   .sales-detail {
     padding: 10px;
   }
+  .sales-retailer-profile dl { grid-template-columns: 1fr 1fr; }
   .sales-print-sheet {
     max-width: 100%;
   }

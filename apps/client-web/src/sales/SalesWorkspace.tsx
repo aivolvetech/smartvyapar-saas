@@ -6,9 +6,11 @@ import type {
   SalesDocumentDetail,
   SalesDocumentKind,
   SalesDocumentSummary,
+  CustomerDto,
   WarehouseDto
 } from '@sv/shared-types';
 import { SalesEntry } from './SalesEntry.js';
+import { RetailerSelection } from './RetailerSelection.js';
 import { ObjectListView, RecordDetail, RecordList } from '@sv/ui';
 import { SalesPrint, PosSessionPrint } from './SalesPrint.js';
 import './sales.css';
@@ -69,7 +71,9 @@ export function SalesWorkspace({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [print, setPrint] = useState(false),
-    [printSession, setPrintSession] = useState(false);
+    [printSession, setPrintSession] = useState(false),
+    [retailerPicker, setRetailerPicker] = useState(false),
+    [selectedRetailer, setSelectedRetailer] = useState<CustomerDto | null>(null);
   const [picks, setPicks] = useState<Record<string, SalesPick>>({});
   const [metrics, setMetrics] = useState<
       Array<{ kind: SalesDocumentKind; states: Array<{ status: string; count: number }> }>
@@ -202,6 +206,8 @@ export function SalesWorkspace({
     setSelection(id);
     setKind(pos ? 'INVOICE' : kind);
     setEntry(false);
+    setRetailerPicker(false);
+    setSelectedRetailer(null);
     setRefresh((v) => v + 1);
   };
   const actions = doc
@@ -440,7 +446,9 @@ export function SalesWorkspace({
           type="button"
           onClick={() => {
             setEditing(undefined);
-            setEntry(true);
+            setSelectedRetailer(null);
+            setRetailerPicker(!pos && kind === 'ORDER');
+            setEntry(pos || kind !== 'ORDER');
             setSelection('');
           }}
           disabled={!warehouse || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)}
@@ -448,10 +456,21 @@ export function SalesWorkspace({
           New {pos ? 'cart' : 'draft'}
         </button>
       </nav>
-      {entry && warehouse && (
+      {entry && warehouse && kind === 'ORDER' && !editing && retailerPicker && !selectedRetailer && (
+        <RetailerSelection
+          api={api}
+          tenantId={tenantId}
+          warehouseId={warehouse.id}
+          onSelect={(customer) => { setSelectedRetailer(customer); setRetailerPicker(false); setEntry(true); }}
+          onBack={() => { setRetailerPicker(false); setEntry(false); }}
+          onError={fail}
+        />
+      )}
+      {entry && warehouse && (!retailerPicker || Boolean(selectedRetailer) || Boolean(editing) || kind !== 'ORDER') && (
         <SalesEntry
-          key={editing?.id ?? 'new'}
+          key={`${editing?.id ?? 'new'}:${selectedRetailer?.id ?? ''}`}
           editing={editing}
+          initialCustomerId={selectedRetailer?.id}
           api={api}
           tenantId={tenantId}
           warehouse={warehouse}

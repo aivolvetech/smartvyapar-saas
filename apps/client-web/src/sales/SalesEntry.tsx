@@ -32,6 +32,7 @@ export function SalesEntry({
   pos,
   sessionId,
   editing,
+  initialCustomerId,
   onSaved,
   onError
 }: {
@@ -42,6 +43,7 @@ export function SalesEntry({
   pos?: boolean;
   sessionId?: string;
   editing?: SalesDocumentDetail;
+  initialCustomerId?: string;
   onSaved: (id: string) => void;
   onError: (s: string) => void;
 }) {
@@ -86,8 +88,13 @@ export function SalesEntry({
   }, [api, tenantId, warehouse.id]);
   const [products, setProducts] = useState<ProductDto[]>([]),
     [customers, setCustomers] = useState<CustomerDto[]>([]),
-    [customer, setCustomer] = useState(editing?.customer_id ?? ''),
-    [search, setSearch] = useState('');
+    [customer, setCustomer] = useState(editing?.customer_id ?? initialCustomerId ?? ''),
+    [search, setSearch] = useState(''),
+    [entryMode, setEntryMode] = useState<'QUICK' | 'BULK'>('QUICK'),
+    [bulkProducts, setBulkProducts] = useState<ProductDto[]>([]),
+    [bulkQuantities, setBulkQuantities] = useState<Record<string, string>>({}),
+    [bulkSearch, setBulkSearch] = useState(''),
+    [bulkLoading, setBulkLoading] = useState(false);
   const [lines, setLines] = useState<Line[]>(
       () =>
         editing?.lines.map((l) => ({
@@ -108,6 +115,9 @@ export function SalesEntry({
     [discount, setDiscount] = useState(String(editing?.terms_snapshot.documentDiscount ?? '0')),
     [freight, setFreight] = useState(String(editing?.draft_input?.freight ?? '0')),
     [remarks, setRemarks] = useState(editing?.remarks ?? '');
+  useEffect(() => {
+    if (initialCustomerId && !editing) setCustomer(initialCustomerId);
+  }, [initialCustomerId, editing]);
   const [preview, setPreview] = useState(''),
     [busy, setBusy] = useState(false),
     [idempotencyKey, setKey] = useState(crypto.randomUUID());
@@ -137,7 +147,19 @@ export function SalesEntry({
       clearTimeout(timer);
     };
   }, [api, tenantId, search, onError]);
-  function add(p: ProductDto) {
+  useEffect(() => {
+    if (entryMode !== 'BULK') return;
+    let active = true;
+    const timer = setTimeout(() => {
+      setBulkLoading(true);
+      void api.listProducts(tenantId, { search: bulkSearch, activeOnly: true, productType: 'GOODS', limit: 200 })
+        .then((result) => { if (active) setBulkProducts(result.items); })
+        .catch((error: Error) => { if (active) onError(error.message); })
+        .finally(() => { if (active) setBulkLoading(false); });
+    }, 220);
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, tenantId, entryMode, bulkSearch, onError]);
+  function add(p: ProductDto, quantity = '1') {
     void api
       .getProduct(tenantId, p.id)
       .then((d) => setDetails((v) => ({ ...v, [p.id]: d })))
@@ -148,7 +170,7 @@ export function SalesEntry({
         row: crypto.randomUUID(),
         productId: p.id,
         uomId: p.default_sales_uom_id ?? p.base_uom_id,
-        quantity: '1',
+        quantity,
         unitPrice: '',
         unitDiscount: '0',
         locationId: '',
@@ -162,6 +184,13 @@ export function SalesEntry({
   function patch(row: string, v: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.row === row ? { ...l, ...v } : l)));
     setPreview('');
+  }
+  function addBulkLines() {
+    for (const product of bulkProducts) {
+      const quantity = bulkQuantities[product.id];
+      if (quantity && Number(quantity) > 0) add(product, quantity);
+    }
+    setBulkQuantities({});
   }
   const input = () => ({
     ...editing?.draft_input,
@@ -245,6 +274,7 @@ export function SalesEntry({
             ))}
           </select>
         </label>
+        {initialCustomerId && !editing && <p className="sales-customer-strip">Retailer selected. Current price, GST and credit controls will be revalidated by the secured Sales API.</p>}
         <label>
           Date
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -254,7 +284,12 @@ export function SalesEntry({
           <input value={supply} maxLength={2} onChange={(e) => setSupply(e.target.value)} />
         </label>
       </div>
-      <label>
+      {kind === 'ORDER' && <div className="sales-entry-toolbar" role="tablist" aria-label="Product entry mode">
+        <button type="button" role="tab" aria-selected={entryMode === 'QUICK'} onClick={() => setEntryMode('QUICK')}>Quick entry</button>
+        <button type="button" role="tab" aria-selected={entryMode === 'BULK'} onClick={() => setEntryMode('BULK')}>Bulk catalogue</button>
+        <button type="button" onClick={() => { if (window.confirm('Clear all unsaved products from this draft?')) { setLines([]); setPreview(''); } }}>Clear all products</button>
+      </div>}
+      {entryMode === 'QUICK' && <label>
         Search products / barcode
         <input
           autoFocus
@@ -266,15 +301,12 @@ export function SalesEntry({
               void api
                 .lookupProductByBarcode(tenantId, search)
                 .then(add)
-                .catch(() => {
-                  const p = products[0];
-                  if (p) add(p);
-                });
+                .catch(() => onError('No active product matches that barcode.'));
             }
           }}
         />
-      </label>
-      <div className="sales-product-grid">
+      </label>}
+      {entryMode === 'QUICK' && <div className="sales-product-grid">
         {products.map((p) => (
           <button type="button" key={p.id} onClick={() => add(p)}>
             {p.name}
@@ -283,7 +315,17 @@ export function SalesEntry({
             </small>
           </button>
         ))}
-      </div>
+      </div>}
+      {entryMode === 'BULK' && <section className="sales-bulk-panel" aria-label="Bulk product catalogue">
+        <div className="sales-retailer-toolbar">
+          <label>Search catalogue<input value={bulkSearch} onChange={(e) => setBulkSearch(e.target.value)} placeholder="Code, name, SKU or barcode" /></label>
+          <span>{bulkLoading ? 'Loading catalogue...' : `${bulkProducts.length} active products`}</span>
+        </div>
+        <div className="sales-table sales-bulk-table-wrap"><table><thead><tr><th>Code</th><th>Product</th><th>Price</th><th>Order quantity</th></tr></thead><tbody>
+          {bulkProducts.map((p) => <tr key={p.id}><td>{p.product_code}</td><td>{p.name}</td><td>{p.selling_price ?? 'Revalidated on quote'}</td><td><input aria-label={`Quantity for ${p.name}`} inputMode="decimal" value={bulkQuantities[p.id] ?? ''} onChange={(e) => setBulkQuantities((current) => ({ ...current, [p.id]: e.target.value }))} /></td></tr>)}
+        </tbody></table>{!bulkLoading && !bulkProducts.length && <p className="sales-empty">No active products match this search.</p>}</div>
+        <button type="button" onClick={addBulkLines} disabled={!Object.values(bulkQuantities).some((value) => Number(value) > 0)}>Add selected products</button>
+      </section>}
       {kind === 'ORDER' && <p className="entry-hint">Search or scan a product, then press Enter to add it. Quantities and prices remain editable before saving.</p>}
       {kind === 'ORDER' && !lines.length && <div className="order-empty">No items yet. Select a product above to start this order.</div>}
       {lines.map((l, i) => (
