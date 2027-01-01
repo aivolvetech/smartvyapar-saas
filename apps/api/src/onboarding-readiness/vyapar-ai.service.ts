@@ -13,10 +13,19 @@ import type {
   VyaparAiActionPlanDto,
   VyaparAiConversationMessageDto,
   VyaparAiConversationSummaryDto,
+  VyaparAiDiagnosisResultDto,
+  VyaparAiFeedbackInput,
+  VyaparAiKnowledgeCategory,
+  VyaparAiKnowledgeDocumentDto,
+  VyaparAiKnowledgeSourceFormat,
   VyaparAiLanguage,
+  VyaparAiPageContextDto,
   VyaparAiProviderMode,
   VyaparAiProviderStatusDto,
+  VyaparAiRecommendationDto,
   VyaparAiStructuredAnswer,
+  VyaparAiSystemKnowledgeEntryDto,
+  VyaparAiToolRegistryEntryDto,
   VyaparAiWorkflowPlanDto
 } from '@sv/shared-types';
 import type { VerifiedTenantContext } from '../common/tenant-guard.helper.js';
@@ -31,7 +40,7 @@ import {
   type BusinessType
 } from './guidance-registry.js';
 import { OnboardingReadinessService } from './onboarding-readiness.service.js';
-import { BiToolRegistryService } from './bi-tool-registry.service.js';
+import { BI_TOOL_SPECS, BiToolRegistryService } from './bi-tool-registry.service.js';
 import {
   AiProviderAdapterService,
   type TenantAiConfigRecord
@@ -55,6 +64,16 @@ import {
   type ProposedWorkflowStepInput
 } from './action-workflow-engine.service.js';
 import { planActionIntentDeterministically } from './action-nlp-planner.helper.js';
+import { ErrorDiagnosisService } from './error-diagnosis.service.js';
+import { RecommendationsService } from './recommendations.service.js';
+import {
+  formatSystemKnowledgeAnswer,
+  sanitizePageContext,
+  searchSystemKnowledge,
+  SYSTEM_KNOWLEDGE_CATALOG,
+  SYSTEM_KNOWLEDGE_VERSION
+} from './system-knowledge.catalog.js';
+import { TenantKnowledgeBaseService } from './tenant-knowledge-base.service.js';
 
 const DEMO_PRODUCTS = [
   { code: 'DEMO001', name: 'Demo Biscuit', uom: 'PCS', price: '20.00' },
@@ -71,7 +90,10 @@ export class VyaparAiService {
     @Optional() @Inject(BiToolRegistryService) private readonly biTools?: BiToolRegistryService,
     @Optional() @Inject(AiProviderAdapterService) private readonly providerAdapter?: AiProviderAdapterService,
     @Optional() @Inject(BusinessActionRegistryService) private readonly actionRegistry?: BusinessActionRegistryService,
-    @Optional() @Inject(ActionWorkflowEngineService) private readonly actionWorkflowEngine?: ActionWorkflowEngineService
+    @Optional() @Inject(ActionWorkflowEngineService) private readonly actionWorkflowEngine?: ActionWorkflowEngineService,
+    @Optional() @Inject(ErrorDiagnosisService) private readonly errorDiagnosis?: ErrorDiagnosisService,
+    @Optional() @Inject(TenantKnowledgeBaseService) private readonly knowledgeBase?: TenantKnowledgeBaseService,
+    @Optional() @Inject(RecommendationsService) private readonly recommendations?: RecommendationsService
   ) {}
 
   async getWizardState(client: PoolClient, ctx: VerifiedTenantContext, organizationId?: string | null) {
@@ -343,6 +365,12 @@ export class VyaparAiService {
     }
     return {
       aiEnabled: cfg?.ai_enabled ?? true,
+      biEnabled: cfg?.bi_enabled ?? true,
+      actionAgentEnabled: cfg?.action_agent_enabled ?? false,
+      multiStepWorkflowEnabled: cfg?.multi_step_workflow_enabled ?? false,
+      knowledgeBaseEnabled: true,
+      diagnosticsEnabled: true,
+      recommendationsEnabled: true,
       configuredProviderMode: configuredMode,
       effectiveProviderMode: effectiveMode,
       geminiConfiguredOnServer: geminiReady,
@@ -462,13 +490,15 @@ export class VyaparAiService {
       requestedTool?: string | null;
       requestedToolArgs?: Record<string, unknown>;
       actorAal?: 'aal1' | 'aal2';
+      pageContext?: VyaparAiPageContextDto | null;
     }
   ): Promise<VyaparAiStructuredAnswer> {
     const rawQuestion = (input.question || '').trim();
     if (!rawQuestion) throw new BadRequestException('question is required');
 
     const language: VyaparAiLanguage = detectLanguageFromText(rawQuestion, input.language);
-    const routeContext = input.routeContext || 'dashboard';
+    const sanitizedPageCtx = sanitizePageContext(input.pageContext);
+    const routeContext = sanitizedPageCtx?.activeRoute || input.routeContext || 'dashboard';
     const redacted = redactSensitivePromptText(rawQuestion);
 
     if (detectPromptInjection(rawQuestion)) {
@@ -1190,65 +1220,274 @@ export class VyaparAiService {
           suggestedQuestions: options
         };
       } else {
-        const reply = answerDeterministically({
-          question: redacted,
-          language,
-          routeContext,
-          businessType: wizard.businessType,
-          completionPercent: readiness.completionPercent,
-          nextActions: readiness.nextActions
-        });
-        const allowedLinks = reply.navigationLinks.filter((l) => {
-          if (l.route === 'setup-users') return ctx.role === 'OWNER' || ctx.role === 'ADMIN';
-          return true;
-        });
         const range = resolveDateRangeFromText(redacted, calendar);
         const guidanceFollowUps = buildFollowUpSuggestions(undefined, language);
-        response = {
-          assistantName: 'Vyapar AI Assistant',
-          providerMode: usedProviderMode,
-          requestedProviderMode,
-          fallbackUsed,
-          fallbackReason,
-          conversationId: convId,
-          messageId: 'pending',
-          language,
-          routeContext,
-          responseType: 'TEXT',
-          intentKey: reply.intentKey,
-          answer: reply.answer,
-          provenance: {
-            metricDefinition: 'Onboarding & In-App Guidance',
-            dateRange: { from: range.from, to: range.to, label: range.label, timezone: calendar.timezone },
-            scope: {
-              organizationId: baseScope.organizationId,
-              organizationName: baseScope.organizationName,
-              branchId: baseScope.branchId,
-              branchName: baseScope.branchName,
-              warehouseId: baseScope.warehouseId,
-              warehouseName: baseScope.warehouseName
-            },
-            currencyOrUnit: calendar.currencyCode,
-            includedStatuses: ['ONBOARDING_GUIDANCE'],
-            returnsIncluded: null,
-            retrievedAt,
-            sourceReports: ['OnboardingReadinessService']
+        const baseProvenance = {
+          metricDefinition: `Vyapar AI 2.0 Copilot (${SYSTEM_KNOWLEDGE_VERSION})`,
+          dateRange: { from: range.from, to: range.to, label: range.label, timezone: calendar.timezone },
+          scope: {
+            organizationId: baseScope.organizationId,
+            organizationName: baseScope.organizationName,
+            branchId: baseScope.branchId,
+            branchName: baseScope.branchName,
+            warehouseId: baseScope.warehouseId,
+            warehouseName: baseScope.warehouseName
           },
-          kpis: [],
-          table: null,
-          chart: null,
-          comparison: null,
-          recordReferences: [],
-          followUpSuggestions: guidanceFollowUps,
-          toolsExecuted: [],
-          usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
-          businessType: wizard.businessType,
-          completionPercent: readiness.completionPercent,
-          summary: reply.answer,
-          nextSteps: reply.steps,
-          navigationLinks: allowedLinks,
-          suggestedQuestions: guidanceFollowUps
+          currencyOrUnit: calendar.currencyCode,
+          includedStatuses: ['VERIFIED_SYSTEM_STATE'],
+          returnsIncluded: null,
+          retrievedAt,
+          sourceReports: ['VyaparAiCopilot']
         };
+
+        const wantsDiagnosis =
+          Boolean(this.errorDiagnosis) &&
+          (Boolean(sanitizedPageCtx?.validationErrors?.length) ||
+            /\b(diagnos|troubleshoot|why\s+(?:did|is|does|am)|error|failed|kyu\s+fail|problem|overlapping|insufficient|credit\s+limit|not\s+found|403|denied|blocked)\b/i.test(
+              redacted
+            ));
+        const wantsRecommendations =
+          Boolean(this.recommendations) &&
+          /\b(recommend|recommendation|recommendations|alerts?|risks?|attention|what\s+should\s+i\s+do|pending\s+tasks|kya\s+dhyan)\b/i.test(
+            redacted
+          );
+        const kbMatches =
+          this.knowledgeBase &&
+          (/\b(policy|sop|company\s+rule|our\s+(?:policy|process|sop|guideline|product)|handbook|faq|training\s+doc|knowledge\s+base)\b/i.test(
+            redacted
+          ) ||
+            !wantsDiagnosis)
+            ? await this.knowledgeBase.searchRelevantChunks(client, ctx.tenantId, redacted, 4)
+            : [];
+        const sysMatches = searchSystemKnowledge(redacted, routeContext, 4);
+
+        if (wantsDiagnosis && this.errorDiagnosis) {
+          const diag = await this.errorDiagnosis.diagnose(client, ctx, {
+            symptom: redacted,
+            organizationId: baseScope.organizationId,
+            branchId: baseScope.branchId,
+            warehouseId: baseScope.warehouseId,
+            pageContext: sanitizedPageCtx,
+            language
+          });
+          const steps = [
+            ...diag.verifiedCauses.flatMap((c) => c.resolutionSteps),
+            ...diag.possibleCauses.flatMap((c) => c.resolutionSteps)
+          ].slice(0, 5);
+          const links = [...diag.verifiedCauses, ...diag.possibleCauses]
+            .filter((c) => c.setupRoute)
+            .map((c) => ({ label: c.title.slice(0, 40), route: c.setupRoute! }));
+          const prompts = [...diag.verifiedCauses, ...diag.possibleCauses]
+            .map((c) => c.suggestedActionPrompt)
+            .filter((p): p is string => Boolean(p));
+
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            fallbackUsed,
+            fallbackReason,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'DIAGNOSIS',
+            intentKey: 'system_diagnosis',
+            answer: `${diag.issueSummary}${diag.verifiedCauses[0] ? ` Top verified cause: ${diag.verifiedCauses[0].title}.` : ''}`,
+            provenance: { ...baseProvenance, metricDefinition: 'Authorized System Error Diagnosis', sourceReports: ['ErrorDiagnosisService'] },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            diagnosis: diag,
+            followUpSuggestions: prompts.length > 0 ? prompts : guidanceFollowUps,
+            toolsExecuted: [{ toolName: 'diagnose_system_error', status: 'SUCCESS', durationMs: 0 }],
+            usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: diag.issueSummary,
+            nextSteps: steps,
+            navigationLinks: links,
+            suggestedQuestions: prompts.length > 0 ? prompts : guidanceFollowUps
+          };
+        } else if (wantsRecommendations && this.recommendations) {
+          const recs = await this.recommendations.generate(
+            client,
+            ctx,
+            baseScope.organizationId,
+            baseScope.warehouseId
+          );
+          const summaryText =
+            recs.length === 0
+              ? 'All inspected setup, inventory, receivables, payables, and approvals look healthy right now.'
+              : `Found ${recs.length} evidence-based recommendation(s): ${recs.slice(0, 3).map((r) => r.title).join('; ')}.`;
+          const prompts = recs.map((r) => r.suggestedPrompt).filter((p): p is string => Boolean(p));
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            fallbackUsed,
+            fallbackReason,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'RECOMMENDATION',
+            intentKey: 'proactive_recommendations',
+            answer: summaryText,
+            provenance: { ...baseProvenance, metricDefinition: 'Authorized Proactive Business Recommendations', sourceReports: ['RecommendationsService'] },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            recommendations: recs,
+            followUpSuggestions: prompts.length > 0 ? prompts : guidanceFollowUps,
+            toolsExecuted: [{ toolName: 'get_proactive_recommendations', status: 'SUCCESS', durationMs: 0, rowCount: recs.length }],
+            usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: summaryText,
+            nextSteps: recs.slice(0, 4).map((r) => `${r.title} (${r.evidence})`),
+            navigationLinks: recs.slice(0, 4).map((r) => ({ label: r.category, route: r.route })),
+            suggestedQuestions: prompts.length > 0 ? prompts : guidanceFollowUps
+          };
+        } else if (
+          kbMatches.length > 0 &&
+          !/\b(permission|module|e-invoice|einvoice|e-way|eway|irn|limitation)\b/i.test(redacted)
+        ) {
+          const topKb = kbMatches[0]!;
+          const kbAnswer = `From your tenant Knowledge Base "${topKb.documentTitle}" (v${topKb.version}): ${topKb.excerpt}`;
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            fallbackUsed,
+            fallbackReason,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'KNOWLEDGE_BASE',
+            intentKey: `kb:${topKb.documentId}`,
+            answer: kbAnswer,
+            provenance: {
+              ...baseProvenance,
+              metricDefinition: 'Tenant-Isolated Knowledge Base Reference (Untrusted User Content; Subject to RBAC/RLS)',
+              sourceReports: kbMatches.map((m) => `${m.documentTitle}@v${m.version}`)
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            knowledgeCitations: kbMatches,
+            followUpSuggestions: guidanceFollowUps,
+            toolsExecuted: [{ toolName: 'search_tenant_knowledge_base', status: 'SUCCESS', durationMs: 0, rowCount: kbMatches.length }],
+            usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: kbAnswer,
+            nextSteps: kbMatches.map((m) => `${m.documentTitle} (v${m.version})${m.heading ? ` · ${m.heading}` : ''}`),
+            navigationLinks: [],
+            suggestedQuestions: guidanceFollowUps
+          };
+        } else if (sysMatches.length > 0 && !/\b(start|shuru|begin|contextual_summary)\b/i.test(redacted)) {
+          const formattedSys = formatSystemKnowledgeAnswer(sysMatches, language, sanitizedPageCtx);
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            fallbackUsed,
+            fallbackReason,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'SYSTEM_KNOWLEDGE',
+            intentKey: `sys:${sysMatches[0]!.key}`,
+            answer: formattedSys.answer,
+            provenance: {
+              ...baseProvenance,
+              metricDefinition: `Smart Vyapar System Knowledge Catalog (${SYSTEM_KNOWLEDGE_VERSION})`,
+              sourceReports: ['SystemKnowledgeCatalog']
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            systemKnowledge: sysMatches,
+            followUpSuggestions: guidanceFollowUps,
+            toolsExecuted: [{ toolName: 'search_system_knowledge', status: 'SUCCESS', durationMs: 0, rowCount: sysMatches.length }],
+            usage: { tokensIn, tokensOut, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: formattedSys.answer,
+            nextSteps: formattedSys.steps,
+            navigationLinks: formattedSys.navigationLinks,
+            suggestedQuestions: guidanceFollowUps
+          };
+        } else {
+          const reply = answerDeterministically({
+            question: redacted,
+            language,
+            routeContext,
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            nextActions: readiness.nextActions
+          });
+          const allowedLinks = reply.navigationLinks.filter((l) => {
+            if (l.route === 'setup-users') return ctx.role === 'OWNER' || ctx.role === 'ADMIN';
+            return true;
+          });
+          response = {
+            assistantName: 'Vyapar AI Assistant',
+            providerMode: usedProviderMode,
+            requestedProviderMode,
+            fallbackUsed,
+            fallbackReason,
+            conversationId: convId,
+            messageId: 'pending',
+            language,
+            routeContext,
+            responseType: 'TEXT',
+            intentKey: reply.intentKey,
+            answer: reply.answer,
+            provenance: {
+              metricDefinition: 'Onboarding & In-App Guidance',
+              dateRange: { from: range.from, to: range.to, label: range.label, timezone: calendar.timezone },
+              scope: {
+                organizationId: baseScope.organizationId,
+                organizationName: baseScope.organizationName,
+                branchId: baseScope.branchId,
+                branchName: baseScope.branchName,
+                warehouseId: baseScope.warehouseId,
+                warehouseName: baseScope.warehouseName
+              },
+              currencyOrUnit: calendar.currencyCode,
+              includedStatuses: ['ONBOARDING_GUIDANCE'],
+              returnsIncluded: null,
+              retrievedAt,
+              sourceReports: ['OnboardingReadinessService']
+            },
+            kpis: [],
+            table: null,
+            chart: null,
+            comparison: null,
+            recordReferences: [],
+            followUpSuggestions: guidanceFollowUps,
+            toolsExecuted: [],
+            usage: { tokensIn: 0, tokensOut: 0, estimatedCostUsd: '0.000000' },
+            businessType: wizard.businessType,
+            completionPercent: readiness.completionPercent,
+            summary: reply.answer,
+            nextSteps: reply.steps,
+            navigationLinks: allowedLinks,
+            suggestedQuestions: guidanceFollowUps
+          };
+        }
       }
 
       // Persist conversation messages + update context cleanly
@@ -1602,6 +1841,220 @@ export class VyaparAiService {
         output_cost_per_1k_usd: '0.000600'
       }
     );
+  }
+
+  async searchSystemKnowledgeCatalog(
+    query: string,
+    routeContext?: string | null
+  ): Promise<{ version: string; entries: VyaparAiSystemKnowledgeEntryDto[] }> {
+    return {
+      version: SYSTEM_KNOWLEDGE_VERSION,
+      entries: query.trim()
+        ? searchSystemKnowledge(query, routeContext, 10)
+        : SYSTEM_KNOWLEDGE_CATALOG.map(({ keywords: _kw, ...rest }) => rest)
+    };
+  }
+
+  async diagnoseSystemIssue(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: {
+      symptom: string;
+      errorCode?: string | null;
+      organizationId?: string | null;
+      branchId?: string | null;
+      warehouseId?: string | null;
+      pageContext?: VyaparAiPageContextDto | null;
+      language?: AssistantLanguage;
+    }
+  ): Promise<VyaparAiDiagnosisResultDto> {
+    if (!this.errorDiagnosis) {
+      throw new BadRequestException('Error diagnosis engine unavailable.');
+    }
+    return this.errorDiagnosis.diagnose(client, ctx, {
+      ...input,
+      pageContext: sanitizePageContext(input.pageContext)
+    });
+  }
+
+  async getProactiveRecommendations(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    organizationId?: string | null,
+    warehouseId?: string | null
+  ): Promise<{ recommendations: VyaparAiRecommendationDto[] }> {
+    if (!this.recommendations) {
+      return { recommendations: [] };
+    }
+    return {
+      recommendations: await this.recommendations.generate(client, ctx, organizationId, warehouseId)
+    };
+  }
+
+  async listKnowledgeDocuments(
+    client: PoolClient,
+    tenantId: string,
+    includeArchived = false
+  ): Promise<VyaparAiKnowledgeDocumentDto[]> {
+    if (!this.knowledgeBase) return [];
+    return this.knowledgeBase.listDocuments(client, tenantId, includeArchived);
+  }
+
+  async upsertKnowledgeDocument(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: {
+      title: string;
+      category: VyaparAiKnowledgeCategory;
+      sourceFormat: VyaparAiKnowledgeSourceFormat;
+      textContent?: string;
+      fileBase64?: string;
+      summary?: string;
+    }
+  ): Promise<VyaparAiKnowledgeDocumentDto> {
+    if (!this.knowledgeBase) {
+      throw new BadRequestException('Tenant knowledge base service unavailable.');
+    }
+    return this.knowledgeBase.upsertDocument(client, ctx, input);
+  }
+
+  async deleteKnowledgeDocument(client: PoolClient, tenantId: string, documentId: string) {
+    if (!this.knowledgeBase) {
+      throw new BadRequestException('Tenant knowledge base service unavailable.');
+    }
+    return this.knowledgeBase.deleteDocument(client, tenantId, documentId);
+  }
+
+  async recordFeedback(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    input: VyaparAiFeedbackInput
+  ): Promise<{ recorded: true; rating: 'HELPFUL' | 'NOT_HELPFUL' }> {
+    const convOk = await client.query(
+      `SELECT 1 FROM sv_data.ai_conversation WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND deleted_at IS NULL`,
+      [ctx.tenantId, input.conversationId, ctx.userId]
+    );
+    if (!convOk.rowCount) {
+      throw new NotFoundException('Conversation not found for feedback');
+    }
+    await client.query(
+      `INSERT INTO sv_data.ai_interaction_feedback
+         (tenant_id, user_id, conversation_id, message_id, rating, category, comment)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (tenant_id, user_id, message_id)
+       DO UPDATE SET rating = EXCLUDED.rating, category = EXCLUDED.category, comment = EXCLUDED.comment`,
+      [
+        ctx.tenantId,
+        ctx.userId,
+        input.conversationId,
+        input.messageId,
+        input.rating,
+        input.category ?? null,
+        input.comment ? redactSensitivePromptText(input.comment).slice(0, 1000) : null
+      ]
+    );
+    return { recorded: true, rating: input.rating };
+  }
+
+  async listUnifiedToolRegistry(
+    _client: PoolClient,
+    _ctx: VerifiedTenantContext
+  ): Promise<{
+    mcpTransportImplemented: false;
+    mcpGovernanceNote: string;
+    tools: VyaparAiToolRegistryEntryDto[];
+  }> {
+    const biEntries: VyaparAiToolRegistryEntryDto[] = Object.entries(BI_TOOL_SPECS).map(([toolName, spec]) => ({
+      toolName,
+      domain: 'BI',
+      title: toolName.replaceAll('_', ' '),
+      description: spec.description,
+      readOnly: true,
+      requiredPermissions: spec.requiredPermissions,
+      requiresConfirmation: false,
+      requiresMfa: false,
+      mcpCompatible: true,
+      mcpTransportImplemented: false,
+      inputSchemaSummary: spec.parametersJsonSchema
+    }));
+
+    const actionEntries: VyaparAiToolRegistryEntryDto[] = this.actionRegistry
+      ? this.actionRegistry.listAllDefinitions().map((def) => ({
+          toolName: def.actionId,
+          domain: 'ACTION',
+          title: def.title,
+          description: def.description,
+          readOnly: false,
+          requiredPermissions: def.requiredPermissions,
+          requiresConfirmation: def.requiresConfirmation,
+          requiresMfa: def.requiresMfa,
+          mcpCompatible: true,
+          mcpTransportImplemented: false,
+          inputSchemaSummary: { requiredFields: def.requiredFields, riskLevel: def.riskLevel }
+        }))
+      : [];
+
+    const copilotEntries: VyaparAiToolRegistryEntryDto[] = [
+      {
+        toolName: 'search_system_knowledge',
+        domain: 'SYSTEM_KNOWLEDGE',
+        title: 'Search System Knowledge Catalog',
+        description: 'Versioned application documentation, permissions, workflows, and Phase 1 boundaries.',
+        readOnly: true,
+        requiredPermissions: ['core.context.read'],
+        requiresConfirmation: false,
+        requiresMfa: false,
+        mcpCompatible: true,
+        mcpTransportImplemented: false,
+        inputSchemaSummary: { requiredFields: ['query'] }
+      },
+      {
+        toolName: 'diagnose_system_error',
+        domain: 'DIAGNOSTIC',
+        title: 'Diagnose Configuration & Validation Errors',
+        description: 'Inspects authorized tenant FY, branch/warehouse scopes, stock, tax, and approvals.',
+        readOnly: true,
+        requiredPermissions: ['ai.diagnostics.read'],
+        requiresConfirmation: false,
+        requiresMfa: false,
+        mcpCompatible: true,
+        mcpTransportImplemented: false,
+        inputSchemaSummary: { requiredFields: ['symptom'] }
+      },
+      {
+        toolName: 'search_tenant_knowledge_base',
+        domain: 'KNOWLEDGE_BASE',
+        title: 'Search Tenant-Isolated Knowledge Base',
+        description: 'Searches untrusted tenant SOP/policy/product documents with strict tenant RLS isolation.',
+        readOnly: true,
+        requiredPermissions: ['ai.knowledge.read'],
+        requiresConfirmation: false,
+        requiresMfa: false,
+        mcpCompatible: true,
+        mcpTransportImplemented: false,
+        inputSchemaSummary: { requiredFields: ['query'] }
+      },
+      {
+        toolName: 'get_proactive_recommendations',
+        domain: 'RECOMMENDATION',
+        title: 'Proactive Operational Recommendations',
+        description: 'Evidence-backed alerts for low stock, expiring batches, overdue AR/AP, and pending approvals.',
+        readOnly: true,
+        requiredPermissions: ['ai.recommendations.read'],
+        requiresConfirmation: false,
+        requiresMfa: false,
+        mcpCompatible: true,
+        mcpTransportImplemented: false,
+        inputSchemaSummary: { requiredFields: [] }
+      }
+    ];
+
+    return {
+      mcpTransportImplemented: false,
+      mcpGovernanceNote:
+        'Tool schemas are MCP-ready for future Client Portal tenant-authorized allowlisted MCP connections. External MCP protocol transport is not active in this release.',
+      tools: [...copilotEntries, ...biEntries, ...actionEntries]
+    };
   }
 
   async updatePlatformAiConfig(

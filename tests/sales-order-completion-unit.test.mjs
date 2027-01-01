@@ -5,7 +5,7 @@ import { parseXlsxBase64 } from '../apps/api/dist/onboarding-readiness/xlsx-ooxm
 import { SalesImportService } from '../apps/api/dist/sales/sales-import.service.js';
 
 test('Sales completion migration 060 enforces outlet_type constraint, FORCE RLS with CHECK, and least-privilege grants', () => {
-  const sql = readFileSync('packages/database/migrations/060_sales_order_completion.sql', 'utf8');
+  const sql = readFileSync('packages/database/migrations/061_sales_order_completion.sql', 'utf8');
   assert.match(sql, /ADD COLUMN IF NOT EXISTS outlet_type text NULL/);
   assert.match(sql, /customer_outlet_type_chk/);
   assert.match(sql, /CREATE OR REPLACE FUNCTION sv_control\.sales_owner_grant_codes\(\)/);

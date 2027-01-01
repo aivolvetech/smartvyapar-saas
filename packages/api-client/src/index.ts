@@ -4306,6 +4306,7 @@ export function createApiClient(config: ApiClientConfig) {
         branchId?: string | null;
         warehouseId?: string | null;
         conversationId?: string | null;
+        pageContext?: import('@sv/shared-types').VyaparAiPageContextDto | null;
       }
     ) =>
       request<import('@sv/shared-types').VyaparAiStructuredAnswer>(
@@ -4313,6 +4314,79 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         body
       ),
+    searchAiSystemKnowledge: (tenantId: string, q?: string, route?: string) => {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (route) params.set('route', route);
+      const qs = params.toString();
+      return request<{
+        version: string;
+        entries: import('@sv/shared-types').VyaparAiSystemKnowledgeEntryDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/system-knowledge${qs ? `?${qs}` : ''}`);
+    },
+    diagnoseAiIssue: (
+      tenantId: string,
+      body: {
+        symptom: string;
+        errorCode?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        language?: 'en' | 'hi' | 'hinglish';
+        pageContext?: import('@sv/shared-types').VyaparAiPageContextDto | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiDiagnosisResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/diagnose`,
+        'POST',
+        body
+      ),
+    getAiRecommendations: (tenantId: string, organizationId?: string | null, warehouseId?: string | null) => {
+      const params = new URLSearchParams();
+      if (organizationId) params.set('organizationId', organizationId);
+      if (warehouseId) params.set('warehouseId', warehouseId);
+      const qs = params.toString();
+      return request<{ recommendations: import('@sv/shared-types').VyaparAiRecommendationDto[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/recommendations${qs ? `?${qs}` : ''}`
+      );
+    },
+    listAiKnowledgeDocuments: (tenantId: string, includeArchived = false) =>
+      request<import('@sv/shared-types').VyaparAiKnowledgeDocumentDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge${includeArchived ? '?includeArchived=true' : ''}`
+      ),
+    upsertAiKnowledgeDocument: (
+      tenantId: string,
+      body: {
+        title: string;
+        category: import('@sv/shared-types').VyaparAiKnowledgeCategory;
+        sourceFormat: import('@sv/shared-types').VyaparAiKnowledgeSourceFormat;
+        textContent?: string;
+        fileBase64?: string;
+        summary?: string;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiKnowledgeDocumentDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge`,
+        'POST',
+        body
+      ),
+    deleteAiKnowledgeDocument: (tenantId: string, docId: string) =>
+      request<{ deleted: true; id: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge/${encodeURIComponent(docId)}`,
+        'DELETE'
+      ),
+    submitAiFeedback: (tenantId: string, body: import('@sv/shared-types').VyaparAiFeedbackInput) =>
+      request<{ recorded: true; rating: 'HELPFUL' | 'NOT_HELPFUL' }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/feedback`,
+        'POST',
+        body
+      ),
+    listAiToolRegistry: (tenantId: string) =>
+      request<{
+        mcpTransportImplemented: false;
+        mcpGovernanceNote: string;
+        tools: import('@sv/shared-types').VyaparAiToolRegistryEntryDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/tools`),
     getAiProviderStatus: (tenantId: string) =>
       request<import('@sv/shared-types').VyaparAiProviderStatusDto>(
         `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/provider-status`

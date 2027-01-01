@@ -458,9 +458,9 @@ test(
       ).rows[0].qty;
       assert.equal(Number(stockRem), 20);
 
-      // Verify migration 060 checksum integrity
-      const expectedChecksum = createHash('sha256').update(readFileSync('packages/database/migrations/060_sales_order_completion.sql')).digest('hex');
-      const appliedChecksum = (await admin.query(`SELECT checksum FROM sv_control.schema_migrations WHERE version='060_sales_order_completion.sql'`)).rows[0]?.checksum;
+      // Verify migration 061 checksum integrity
+      const expectedChecksum = createHash('sha256').update(readFileSync('packages/database/migrations/061_sales_order_completion.sql')).digest('hex');
+      const appliedChecksum = (await admin.query(`SELECT checksum FROM sv_control.schema_migrations WHERE version='061_sales_order_completion.sql'`)).rows[0]?.checksum;
       assert.equal(appliedChecksum, expectedChecksum);
     } finally {
       await stopApi(api);

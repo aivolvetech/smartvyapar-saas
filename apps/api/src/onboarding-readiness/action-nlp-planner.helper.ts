@@ -413,5 +413,29 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
     };
   }
 
+  // Clone & Restore Master Data
+  if (/\b(clone|duplicate|copy)\s+product\b/i.test(lower)) {
+    const refMatch = text.match(/product\s+([a-zA-Z0-9 ._-]{2,80})/i);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'master_data.clone_product',
+      rawInput: { productRef: refMatch?.[1]?.trim() }
+    };
+  }
+
+  if (/\b(restore|unarchive)\s+(product|category|brand)\b/i.test(lower)) {
+    const kindMatch = text.match(/\b(product|category|brand)\s+([a-zA-Z0-9 ._-]{2,80})/i);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'master_data.restore_record',
+      rawInput: {
+        entityType: (kindMatch?.[1] ?? 'PRODUCT').toUpperCase(),
+        recordRef: kindMatch?.[2]?.trim()
+      }
+    };
+  }
+
   return { kind: 'NOT_AN_ACTION', language };
 }

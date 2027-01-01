@@ -32,7 +32,7 @@ const baseScheme = {
 };
 
 test('PO scheme migration 059 enforces FORCE RLS, WITH CHECK policies, immutability triggers, and zero platform grants', () => {
-  const sql = readFileSync('packages/database/migrations/059_purchase_scheme_engine.sql', 'utf8');
+  const sql = readFileSync('packages/database/migrations/060_purchase_scheme_engine.sql', 'utf8');
   for (const tbl of [
     'purchase_scheme',
     'purchase_scheme_history',

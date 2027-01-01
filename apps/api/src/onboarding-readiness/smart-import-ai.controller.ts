@@ -68,6 +68,25 @@ const practiceRecordSchema = z.object({
   samplePayload: z.record(z.string(), z.unknown()).optional()
 });
 
+const pageContextSchema = z
+  .object({
+    activeRoute: z.string().trim().max(120).optional(),
+    activeModule: z.string().trim().max(60).optional(),
+    financialYearCode: z.string().trim().max(32).nullable().optional(),
+    selectedRecord: z
+      .object({
+        entityType: z.string().trim().max(48),
+        id: z.string().trim().max(64),
+        label: z.string().trim().max(120).optional()
+      })
+      .nullable()
+      .optional(),
+    validationErrors: z.array(z.string().max(240)).max(10).optional(),
+    formFieldsSummary: z.record(z.string().max(48), z.string().max(160)).optional()
+  })
+  .nullable()
+  .optional();
+
 const askAiSchema = z.object({
   question: z.string().trim().min(1).max(1000),
   language: z.enum(['en', 'hi', 'hinglish']).optional(),
@@ -77,7 +96,35 @@ const askAiSchema = z.object({
   warehouseId: uuidSchema.nullable().optional(),
   conversationId: uuidSchema.nullable().optional(),
   requestedTool: z.string().trim().max(80).optional(),
-  requestedToolArgs: z.record(z.string(), z.unknown()).optional()
+  requestedToolArgs: z.record(z.string(), z.unknown()).optional(),
+  pageContext: pageContextSchema
+});
+
+const diagnoseSchema = z.object({
+  symptom: z.string().trim().min(1).max(1000),
+  errorCode: z.string().trim().max(80).nullable().optional(),
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional(),
+  language: z.enum(['en', 'hi', 'hinglish']).optional(),
+  pageContext: pageContextSchema
+});
+
+const kbUpsertSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  category: z.enum(['POLICY', 'SOP', 'PROCESS', 'PRODUCT_DOC', 'TRAINING', 'FAQ', 'GLOSSARY', 'CUSTOM_OBJECT_GUIDE']),
+  sourceFormat: z.enum(['TEXT', 'MARKDOWN', 'CSV', 'XLSX', 'DOCX', 'PDF']),
+  textContent: z.string().max(750_000).optional(),
+  fileBase64: z.string().max(1_100_000).optional(),
+  summary: z.string().trim().max(300).optional()
+});
+
+const feedbackSchema = z.object({
+  conversationId: uuidSchema,
+  messageId: uuidSchema,
+  rating: z.enum(['HELPFUL', 'NOT_HELPFUL']),
+  category: z.enum(['ACCURACY', 'SAFETY', 'CLARITY', 'ACTION', 'GUIDANCE', 'OTHER']).optional(),
+  comment: z.string().trim().max(1000).optional()
 });
 
 const platformAiConfigSchema = z.object({
@@ -747,6 +794,175 @@ export class SmartImportAiController {
         declaredChannel: extractDeclaredChannel(req)
       });
       return this.vyaparAi.listActionHistory(client, ctx, limit);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/system-knowledge')
+  async searchAiSystemKnowledge(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query('q') q?: string,
+    @Query('route') route?: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.searchSystemKnowledgeCatalog(q ?? '', route ?? null);
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/diagnose')
+  async diagnoseAiIssue(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(diagnoseSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'ai.diagnostics.read',
+        targetOrganizationId: data.organizationId ?? null,
+        targetBranchId: data.branchId ?? null,
+        targetWarehouseId: data.warehouseId ?? null,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.diagnoseSystemIssue(client, ctx, data);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/recommendations')
+  async getAiRecommendations(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query('organizationId') rawOrgId?: string,
+    @Query('warehouseId') rawWhId?: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const organizationId = rawOrgId ? validateInput(uuidSchema, rawOrgId) : null;
+    const warehouseId = rawWhId ? validateInput(uuidSchema, rawWhId) : null;
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'ai.recommendations.read',
+        targetOrganizationId: organizationId,
+        targetWarehouseId: warehouseId,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.getProactiveRecommendations(client, ctx, organizationId, warehouseId);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/knowledge')
+  async listAiKnowledgeDocuments(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Query('includeArchived') includeArchived?: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'ai.knowledge.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.listKnowledgeDocuments(client, ctx.tenantId, includeArchived === 'true');
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/knowledge')
+  async upsertAiKnowledgeDocument(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(kbUpsertSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.knowledge.manage',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.upsertKnowledgeDocument(client, ctx, data);
+    });
+  }
+
+  @Delete('v1/tenants/:id/m11/vyapar-ai/knowledge/:docId')
+  async deleteAiKnowledgeDocument(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('docId') rawDocId: string
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const docId = validateInput(uuidSchema, rawDocId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'ai.knowledge.manage',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.deleteKnowledgeDocument(client, ctx.tenantId, docId);
+    });
+  }
+
+  @Post('v1/tenants/:id/m11/vyapar-ai/feedback')
+  async submitAiFeedback(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown
+  ) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const data = validateInput(feedbackSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: true,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.recordFeedback(client, ctx, data);
+    });
+  }
+
+  @Get('v1/tenants/:id/m11/vyapar-ai/tools')
+  async listAiTools(@Req() req: Request, @Param('id') rawId: string) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_TENANT',
+        admin: false,
+        write: false,
+        requiredPermission: 'core.context.read',
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      return this.vyaparAi.listUnifiedToolRegistry(client, ctx);
     });
   }
 
