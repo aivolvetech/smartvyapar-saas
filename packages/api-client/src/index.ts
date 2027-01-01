@@ -2056,6 +2056,8 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         {}
       ),
+    deleteProductCategory: (tenantId: string, catId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/master-data/categories/${encodeURIComponent(catId)}`, 'DELETE'),
 
     listBrands: (
       tenantId: string,
@@ -2120,6 +2122,8 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         {}
       ),
+    deleteBrand: (tenantId: string, brandId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/master-data/brands/${encodeURIComponent(brandId)}`, 'DELETE'),
 
     listUnits: (tenantId: string, activeOnly?: boolean) =>
       request<UnitOfMeasureDto[]>(

@@ -398,6 +398,23 @@ export class MasterDataCatalogService {
     };
   }
 
+  async deleteCategory(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, categoryId: string): Promise<void> {
+    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'product_category', ctx);
+    this.adapter.assertStandardObjectAction(meta, 'delete', 'Product Category');
+    const existing = (await client.query<{ id: string; organization_id: string | null; branch_id: string | null }>(
+      'SELECT id, organization_id, branch_id FROM sv_data.product_category WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, categoryId]
+    )).rows[0];
+    if (!existing) throw new NotFoundException('Product category not found');
+    this.adapter.assertRecordScope(ctx, existing);
+    const refs = Number((await client.query<{ cnt: string }>(
+      `SELECT ((SELECT count(*) FROM sv_data.product_category WHERE tenant_id = $1 AND parent_category_id = $2) +
+               (SELECT count(*) FROM sv_data.product WHERE tenant_id = $1 AND (category_id = $2 OR subcategory_id = $2)))::text AS cnt`,
+      [tenantId, categoryId]
+    )).rows[0]?.cnt ?? '0');
+    if (refs > 0) throw new ConflictException('Category cannot be deleted because child categories or products reference it; archive it after reassignment instead');
+    await client.query('DELETE FROM sv_data.product_category WHERE tenant_id = $1 AND id = $2', [tenantId, categoryId]);
+  }
+
   // ==================== Brands ====================
 
   async listBrands(
@@ -627,6 +644,21 @@ export class MasterDataCatalogService {
       )
     ).rows[0]!;
     return { ...updated, custom_data_json: this.adapter.sanitizeCustomData(ctx, meta, updated.custom_data_json) };
+  }
+
+  async deleteBrand(client: PoolClient, tenantId: string, ctx: VerifiedTenantContext, brandId: string): Promise<void> {
+    const meta = await this.adapter.resolveStandardMetadata(client, tenantId, 'brand', ctx);
+    this.adapter.assertStandardObjectAction(meta, 'delete', 'Brand');
+    const existing = (await client.query<{ id: string; organization_id: string | null; branch_id: string | null }>(
+      'SELECT id, organization_id, branch_id FROM sv_data.brand WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, brandId]
+    )).rows[0];
+    if (!existing) throw new NotFoundException('Brand not found');
+    this.adapter.assertRecordScope(ctx, existing);
+    const refs = Number((await client.query<{ cnt: string }>(
+      'SELECT count(*)::text AS cnt FROM sv_data.product WHERE tenant_id = $1 AND brand_id = $2', [tenantId, brandId]
+    )).rows[0]?.cnt ?? '0');
+    if (refs > 0) throw new ConflictException('Brand cannot be deleted because products reference it; archive it after reassignment instead');
+    await client.query('DELETE FROM sv_data.brand WHERE tenant_id = $1 AND id = $2', [tenantId, brandId]);
   }
 
   // ==================== Units of Measure & Conversion Engine ====================

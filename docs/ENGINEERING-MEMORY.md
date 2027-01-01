@@ -221,3 +221,9 @@ Final core gate: reverse every active receipt allocation before voucher reversal
 **Implemented:** Added dependency-guarded delete APIs for Organizations, Branches and Warehouses, plus Department update/deactivate and delete APIs. All use the existing `CORE_ADMIN` / `admin.organization` authorization path and transaction-local savepoints so FK failures become safe lifecycle errors rather than cascades. Added typed API-client methods and real Client Portal actions with explicit confirmation and list refresh. Active quota counters are decremented only after successful deletion.
 
 **Verified:** Focused Financial Year plus tenant-structure tests 4/4 passed; API and Client Portal typechecks passed. No AI implementation was changed. Full repository gates and live PostgreSQL/browser acceptance remain pending for this checkpoint.
+
+### Enterprise CRUD checkpoint — Master Data lifecycle (2027-01-01)
+
+**Implemented:** Audited the existing Product/Category/Brand/UOM/Tax/Party/Price Book contracts. Added safe physical deletion for unused Product Categories and Brands only; child-category and product references are checked under a row lock and produce clear conflicts. Added typed API-client methods and a real confirmed Catalog Masters `Delete unused` action. Product records retain archive/restore semantics. No AI implementation or historical business data was changed.
+
+**Verified:** Focused Master Data lifecycle tests 2/2 passed; API and Client Portal typechecks passed. Full repository gates and live PostgreSQL/browser acceptance remain pending for this checkpoint.

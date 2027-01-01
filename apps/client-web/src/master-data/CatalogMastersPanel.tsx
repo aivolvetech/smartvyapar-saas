@@ -422,6 +422,21 @@ export function CatalogMastersPanel({
     }
   }
 
+  async function handleDeleteUnused() {
+    const selected = mode === 'categories' ? selectedCategory : mode === 'brands' ? selectedBrand : null;
+    if (!selected) return;
+    if (!window.confirm(`Delete unused ${mode === 'categories' ? 'category' : 'brand'} "${selected.name}"? The server will reject deletion when dependencies exist.`)) return;
+    try {
+      if (mode === 'categories') await api.deleteProductCategory(tenantId, selected.id);
+      else await api.deleteBrand(tenantId, selected.id);
+      setSelectedId('');
+      onMessage('Unused master record deleted.', 'success');
+      await loadData();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Delete failed.', 'error');
+    }
+  }
+
   async function handleSeedDefaultUnits() {
     try {
       const seeded = await api.seedDefaultUnits(tenantId);
@@ -856,6 +871,9 @@ export function CatalogMastersPanel({
                     <button type="button" onClick={() => handleArchiveRestore(!selectedBrand.archived)}>
                       {selectedBrand.archived ? 'Restore' : 'Archive'}
                     </button>
+                  )}
+                  {(mode === 'categories' || mode === 'brands') && (
+                    <button type="button" onClick={() => void handleDeleteUnused()}>Delete unused</button>
                   )}
                 </div>
               }

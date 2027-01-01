@@ -803,6 +803,22 @@ export class MasterDataController {
     });
   }
 
+  @Delete('categories/:catId')
+  @HttpCode(204)
+  async deleteCategory(@Req() req: Request, @Param('id') rawId: string, @Param('catId') rawCatId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const catId = validateInput(uuidSchema, rawCatId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'COMMERCIAL_MODULE', featureCode: 'product_catalog', moduleCode: 'product_catalog',
+        requireModuleImplemented: true, requiredPermission: 'products.delete', write: true, admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await this.catalog.deleteCategory(client, tenantId, ctx, catId);
+    });
+  }
+
   // ==================== Brands ====================
 
   @Get('brands')
@@ -933,6 +949,22 @@ export class MasterDataController {
         declaredChannel: extractDeclaredChannel(req)
       });
       return this.catalog.setBrandArchived(client, tenantId, ctx, brandId, false);
+    });
+  }
+
+  @Delete('brands/:brandId')
+  @HttpCode(204)
+  async deleteBrand(@Req() req: Request, @Param('id') rawId: string, @Param('brandId') rawBrandId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const brandId = validateInput(uuidSchema, rawBrandId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'COMMERCIAL_MODULE', featureCode: 'product_catalog', moduleCode: 'product_catalog',
+        requireModuleImplemented: true, requiredPermission: 'products.delete', write: true, admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await this.catalog.deleteBrand(client, tenantId, ctx, brandId);
     });
   }
 
