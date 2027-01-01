@@ -417,15 +417,23 @@ export class SalesTemplateService {
     if (existing.version !== version) {
       throw new ConflictException('Reload the current sales template version');
     }
+    const archiving = status === 'ARCHIVED';
     try {
       await client.query(
         `UPDATE sv_data.sales_order_template
          SET status=$3,
-             archived_by=CASE WHEN $3='ARCHIVED' THEN $4 ELSE NULL END,
-             archived_at=CASE WHEN $3='ARCHIVED' THEN now() ELSE NULL END,
-             updated_by=$4, version=version+1, updated_at=now()
+             archived_by=$4,
+             archived_at=$5,
+             updated_by=$6, version=version+1, updated_at=now()
          WHERE tenant_id=$1 AND id=$2`,
-        [ctx.tenantId, id, status, ctx.userId]
+        [
+          ctx.tenantId,
+          id,
+          status,
+          archiving ? ctx.userId : null,
+          archiving ? new Date().toISOString() : null,
+          ctx.userId
+        ]
       );
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {
