@@ -45,7 +45,7 @@ CREATE POLICY tenant_purchase_template_line_scope ON sv_data.purchase_order_temp
   WITH CHECK (
     tenant_id = sv_control.request_tenant()
     AND EXISTS (
-      SELECT 1 FROM sv_control.purchase_order_template t
+      SELECT 1 FROM sv_data.purchase_order_template t
       WHERE t.tenant_id = sv_control.request_tenant()
         AND t.id = template_id
     )
