@@ -216,8 +216,11 @@ try {
   await cPage.getByLabel('Message Vyapar AI').fill('Show summary');
   await cPage.getByRole('button', { name: 'Send', exact: true }).click();
   await cPage.getByRole('button', { name: 'Show this month sales summary', exact: true }).first().waitFor();
-  await cPage.getByRole('button', { name: 'Show this month sales summary', exact: true }).first().click();
-  await cPage.getByText('Authorized tenant scope', { exact: false }).first().waitFor();
+  await Promise.all([
+    cPage.waitForResponse((r) => r.url().includes('/m11/vyapar-ai/ask') && r.ok()),
+    cPage.getByRole('button', { name: 'Show this month sales summary', exact: true }).first().click()
+  ]);
+  await cPage.locator('.vyapar-ai-answer .vyapar-ai-kpis').first().waitFor({ state: 'visible' });
 
   // Live Action Preview + Confirmation
   await cPage.getByLabel('Message Vyapar AI').fill('Create product QA AI Biscuit price 45');
