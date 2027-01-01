@@ -13,6 +13,16 @@ test('M10.5.1 security gate enforces branch scope and voucher separation of duti
   try {
     api = await startApi();
     const f = await fixture(admin, auth);
+    // DEF-BE-01 regression: unauthenticated calls with missing/invalid query params must return 401 BEFORE DTO 400 validation
+    for (const anonUrl of [
+      `/v1/tenants/${f.tenant}/accounting/reports/trial-balance`,
+      `/v1/tenants/${f.tenant}/purchase/documents`,
+      `/v1/tenants/${f.tenant}/sales/documents`,
+      `/v1/tenants/${f.tenant}/distribution/reports`
+    ]) {
+      const anonRes = await fetch(`${baseUrl}${anonUrl}`);
+      assert.equal(anonRes.status, 401, `Expected 401 before DTO validation on ${anonUrl}, got ${anonRes.status}`);
+    }
     const today = new Date().toISOString().slice(0, 10);
     await admin.query(`UPDATE sv_control.membership SET grants=grants || ARRAY['accounting.read','accounting.voucher.create','accounting.voucher.post','accounting.journal.approve','accounting.reports.read','accounting.ledger.read']::text[] WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`, [f.tenant, [f.owner.id, f.approver.id, f.outsider.id]]);
     const branch2 = randomUUID();

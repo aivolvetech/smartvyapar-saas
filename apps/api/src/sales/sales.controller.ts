@@ -11,13 +11,15 @@ import {
   Post,
   Put,
   Query,
-  Req
+  Req,
+  UseGuards
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { TenantAuthGuard, type RequestWithTenantIdentity } from '../common/tenant-auth.guard.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
   extractDeclaredChannel,
@@ -47,6 +49,7 @@ import {
 } from './sales.schemas.js';
 @ApiTags('Sales and POS')
 @ApiBearerAuth()
+@UseGuards(TenantAuthGuard)
 @Controller('v1/tenants/:tenantId/sales')
 export class SalesController {
   constructor(
@@ -68,8 +71,10 @@ export class SalesController {
     inventory = false,
     pos = false
   ) {
-    const t = validateInput(uuid, tenantId),
-      identity = await this.auth.verifyRequest(req);
+    const identity =
+      (req as RequestWithTenantIdentity).svAuthIdentity ??
+      (await this.auth.verifyRequest(req));
+    const t = validateInput(uuid, tenantId);
     return this.db.withTenant(identity.id, t, async (c) => {
       const policy = {
         category: 'COMMERCIAL_MODULE' as const,

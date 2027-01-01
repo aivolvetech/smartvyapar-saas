@@ -169,6 +169,7 @@ export class ActionWorkflowEngineService {
     );
 
     const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MINUTES * 60_000).toISOString();
+    const effectiveRequiresMfa = this.registry.isActionMfaRequired(ctx, definition);
 
     if (!validation.valid || !preview) {
       const state = validation.missingFields?.length ? 'CLARIFICATION_REQUIRED' : 'FAILED';
@@ -203,7 +204,7 @@ export class ActionWorkflowEngineService {
               options: validation.clarificationOptions ?? []
             }),
             validation.validationErrors?.join('; ') ?? validation.clarificationPrompt ?? 'Clarification required',
-            definition.requiresMfa,
+            effectiveRequiresMfa,
             definition.supportsApprovalWorkflow,
             expiresAt
           ]
@@ -256,7 +257,7 @@ export class ActionWorkflowEngineService {
           JSON.stringify(params.rawInput),
           payloadHash,
           JSON.stringify(preview),
-          definition.requiresMfa,
+          effectiveRequiresMfa,
           definition.supportsApprovalWorkflow,
           expiresAt
         ]
@@ -280,7 +281,7 @@ export class ActionWorkflowEngineService {
       actorAal: params.actorAal,
       outcome: 'SUCCESS',
       payloadHash,
-      details: { riskLevel: definition.riskLevel, requiresMfa: definition.requiresMfa, provider: params.providerUsed }
+      details: { riskLevel: definition.riskLevel, requiresMfa: effectiveRequiresMfa, provider: params.providerUsed }
     });
 
     return {

@@ -46,8 +46,8 @@ test('QA Full E2E Demo Business: AIVOLVE Demo Distributors Pvt. Ltd. lifecycle, 
          'distribution.scheme.activate','distribution.order.create','distribution.order.approve',
          'distribution.order.dispatch','distribution.visit.create','distribution.visit.manage',
          'distribution.collection.create','distribution.collection.post',
-         'products.create','products.edit','customers.create','customers.edit',
-         'suppliers.create','suppliers.edit','pricing.manage','tax.manage',
+         'products.create','products.update','customers.create','customers.update',
+         'suppliers.create','suppliers.update','pricing.create','tax.create',
          'inventory.opening.post',
          'admin.organization','admin.branch','admin.warehouse','admin.users','admin.roles'
        ]::text[]

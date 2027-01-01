@@ -11,13 +11,15 @@ import {
   Post,
   Put,
   Query,
-  Req
+  Req,
+  UseGuards
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { TenantAuthGuard, type RequestWithTenantIdentity } from '../common/tenant-auth.guard.js';
 import {
   extractDeclaredChannel,
   verifyTenantContext,
@@ -48,6 +50,7 @@ import {
 
 @ApiTags('Purchase Management')
 @ApiBearerAuth()
+@UseGuards(TenantAuthGuard)
 @Controller('v1/tenants/:tenantId/purchase')
 export class PurchaseController {
   constructor(
@@ -68,8 +71,10 @@ export class PurchaseController {
     callback: (client: PoolClient, ctx: VerifiedTenantContext) => Promise<T>,
     inventoryPermission?: string
   ): Promise<T> {
+    const identity =
+      (request as RequestWithTenantIdentity).svAuthIdentity ??
+      (await this.auth.verifyRequest(request));
     const tenantId = validateInput(uuidSchema, rawTenantId);
-    const identity = await this.auth.verifyRequest(request);
     const declaredChannel = extractDeclaredChannel(request);
     return this.db.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {

@@ -5,6 +5,7 @@ import { SalesSettlementService } from './sales/sales-settlement.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { TenantAuthGuard } from './common/tenant-auth.guard.js';
 import { AccessController } from './access/access.controller.js';
 import { AccountSecurityService } from './auth/account-security.service.js';
 import { AuthService } from './auth/auth.service.js';
@@ -112,6 +113,7 @@ import { DistributionReportService } from './distribution/distribution-report.se
       provide: APP_GUARD,
       useClass: ThrottlerGuard
     },
+    TenantAuthGuard,
     EmailService,
     AccountSecurityService,
     DynamicRecordsService,

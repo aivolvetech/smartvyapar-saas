@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { TenantAuthGuard, type RequestWithTenantIdentity } from '../common/tenant-auth.guard.js';
 import { extractDeclaredChannel, verifyTenantContext, type VerifiedTenantContext } from '../common/tenant-guard.helper.js';
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -69,6 +70,7 @@ const reportQuerySchema = z.strictObject({ kind: z.enum(['PRIMARY_SALES','SECOND
 
 @ApiTags('Distribution Management')
 @ApiBearerAuth()
+@UseGuards(TenantAuthGuard)
 @Controller('v1/tenants/:tenantId/distribution')
 export class DistributionController {
   constructor(
@@ -79,7 +81,10 @@ export class DistributionController {
   ) {}
 
   private async run<T>(req: Request, tenantId: string, permission: string, write: boolean, work: (client: import('pg').PoolClient, ctx: VerifiedTenantContext) => Promise<T>, scope?: { organizationId?: string; branchId?: string; warehouseId?: string }, accounting?: { permission: string; admin?: boolean; allocation?: boolean; event?: boolean; write?: boolean }, purchasePermission?: string) {
-    const t = validateInput(uuidSchema, tenantId); const identity = await this.auth.verifyRequest(req);
+    const identity =
+      (req as RequestWithTenantIdentity).svAuthIdentity ??
+      (await this.auth.verifyRequest(req));
+    const t = validateInput(uuidSchema, tenantId);
     return this.db.withTenant(identity.id, t, async (client) => {
       const ctx = await verifyTenantContext(client, identity, t, {
         category: 'COMMERCIAL_MODULE', featureCode: 'distribution_management', moduleCode: 'distribution_management', requireModuleImplemented: true,

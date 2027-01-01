@@ -26,7 +26,7 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     );
     await admin.query(
       `UPDATE sv_control.membership
-       SET grants = grants || ARRAY['admin.organization','master_data.create','master_data.update','products.create','products.edit','customers.create','customers.edit','suppliers.create','suppliers.edit','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post','distribution.read']::text[]
+       SET grants = grants || ARRAY['admin.organization','master_data.create','master_data.update','products.create','products.update','customers.create','customers.update','suppliers.create','suppliers.update','tax.create','tax.update','pricing.create','pricing.update','inventory.opening.post','accounting.journal.post','distribution.read','distribution.territory.manage','distribution.route.manage']::text[]
        WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
@@ -213,6 +213,31 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       defaultBranchId: f.branch,
       idempotencyKey: `m11-pb-${f.tenant}`
     });
+    const pbSkip = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRICE_BOOK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'price_book_code,price_book_name,currency,product_code,unit_price\nWHOLESALE_M11,Wholesale M11,INR,M11-001,19.00',
+      duplicatePolicy: 'SKIP_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-pb-skip-${f.tenant}`
+    });
+    assert.equal(pbSkip.skippedCount, 1);
+    const pbUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRICE_BOOK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'price_book_code,price_book_name,currency,product_code,unit_price\nWHOLESALE_M11,Wholesale M11,INR,M11-001,19.75',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-pb-upd-${f.tenant}`
+    });
+    assert.equal(pbUpd.updatedCount, 1);
+    const pbEntryCount = (await admin.query(`SELECT count(*)::int c, max(selling_price)::text sp FROM sv_data.price_book_entry pbe JOIN sv_data.price_book pb ON pb.tenant_id=pbe.tenant_id AND pb.id=pbe.price_book_id WHERE pbe.tenant_id=$1 AND pb.normalized_code='wholesale_m11'`, [f.tenant])).rows[0];
+    assert.equal(pbEntryCount.c, 1, 'PRICE_BOOK UPDATE_EXISTING must not create duplicate rows');
+    assert.equal(pbEntryCount.sp, '19.7500');
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'DISTRIBUTION_MASTER',
       mode: 'COMMIT',
@@ -331,9 +356,9 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     const histAfterFail = await req(f.owner, '/m11/smart-import/history');
     assert.ok(histAfterFail.some((h) => h.status === 'FAILED'), 'Failed commit must survive rollback in import_job history');
 
-    // Verify UPDATE_EXISTING rejects user who only has customers.create (without customers.edit)
+    // Verify UPDATE_EXISTING rejects user who only has customers.create (without customers.update)
     await admin.query(
-      `UPDATE sv_control.membership SET grants = array_remove(grants, 'customers.edit') WHERE tenant_id = $1 AND user_id = $2`,
+      `UPDATE sv_control.membership SET grants = array_remove(grants, 'customers.update') WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
     const deniedUpdate = await call(f.owner, '/m11/smart-import/execute', {
@@ -347,6 +372,22 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       idempotencyKey: `m11-denied-upd-${f.tenant}`
     });
     assert.equal(deniedUpdate.status, 403, 'customers.create must not authorize UPDATE_EXISTING');
+
+    // Read-only distribution user (distribution.read only) must be denied COMMIT on DISTRIBUTION_MASTER
+    await admin.query(
+      `UPDATE sv_control.membership SET grants = array_remove(grants, 'distribution.territory.manage') WHERE tenant_id = $1 AND user_id = $2`,
+      [f.tenant, f.owner.id]
+    );
+    const deniedDistImport = await call(f.owner, '/m11/smart-import/execute', {
+      entity: 'DISTRIBUTION_MASTER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'territory_code,territory_name,route_code,route_name\nTER-RO,Read Only Den,RT-RO,Denied Beat',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-denied-dist-${f.tenant}`
+    });
+    assert.equal(deniedDistImport.status, 403, 'distribution.read must not authorize DISTRIBUTION_MASTER import');
 
     const concKey = `m11-conc-${f.tenant}`;
     const [cA, cB] = await Promise.all([

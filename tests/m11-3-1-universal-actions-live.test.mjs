@@ -31,12 +31,12 @@ test(
         `UPDATE sv_control.membership
          SET grants = grants || ARRAY[
            'core.context.read','ai.action.use','ai.workflow.execute',
-           'master_data.products.create','master_data.products.update',
-           'master_data.customers.create','master_data.suppliers.create',
-           'master_data.uoms.manage','pricing.price_books.manage',
-           'sales.orders.create','sales.order.edit','sales.invoices.create','sales.invoices.post',
-           'purchase.orders.create','purchase.orders.update','purchase.receipts.post','purchase.invoices.post',
-           'inventory.transactions.create','accounting.books.manage'
+           'products.create','products.update',
+           'customers.create','suppliers.create',
+           'master_data.create','pricing.create',
+           'sales.order.create','sales.order.edit','sales.invoice.post',
+           'purchase.order.create','purchase.order.edit','purchase.receipt.post','purchase.invoice.post',
+           'inventory.transaction.create','accounting.accounts.manage'
          ]::text[]
          WHERE tenant_id = $1 AND user_id = $2`,
         [f.tenant, f.owner.id]

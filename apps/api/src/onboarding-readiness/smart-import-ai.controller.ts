@@ -284,17 +284,17 @@ export class SmartImportAiController {
       UNIT_OF_MEASURE: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
       CATEGORY: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
       BRAND: { featureCode: 'product_catalog', perm: isUpdate ? 'master_data.update' : 'master_data.create' },
-      TAX_RATE: { featureCode: 'tax_configuration', perm: 'tax.manage' },
-      PRODUCT: { featureCode: 'product_catalog', perm: isUpdate ? 'products.edit' : 'products.create' },
-      CUSTOMER: { featureCode: 'customer_management', perm: isUpdate ? 'customers.edit' : 'customers.create' },
-      CUSTOMER_ADDRESS: { featureCode: 'customer_management', perm: isUpdate ? 'customers.edit' : 'customers.create' },
-      SUPPLIER: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.edit' : 'suppliers.create' },
-      SUPPLIER_PRODUCT: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.edit' : 'suppliers.create' },
-      PRICE_BOOK: { featureCode: 'pricing_management', perm: 'pricing.manage' },
+      TAX_RATE: { featureCode: 'tax_configuration', perm: isUpdate ? 'tax.update' : 'tax.create' },
+      PRODUCT: { featureCode: 'product_catalog', perm: isUpdate ? 'products.update' : 'products.create' },
+      CUSTOMER: { featureCode: 'customer_management', perm: isUpdate ? 'customers.update' : 'customers.create' },
+      CUSTOMER_ADDRESS: { featureCode: 'customer_management', perm: isUpdate ? 'customers.update' : 'customers.create' },
+      SUPPLIER: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.update' : 'suppliers.create' },
+      SUPPLIER_PRODUCT: { featureCode: 'supplier_management', perm: isUpdate ? 'suppliers.update' : 'suppliers.create' },
+      PRICE_BOOK: { featureCode: 'pricing_management', perm: isUpdate ? 'pricing.update' : 'pricing.create' },
       OPENING_STOCK: { featureCode: 'inventory', perm: data.mode === 'COMMIT' ? 'inventory.opening.post' : 'inventory.transaction.create' },
       OPENING_CUSTOMER_BALANCE: { featureCode: 'accounting', perm: 'accounting.journal.post' },
       OPENING_SUPPLIER_BALANCE: { featureCode: 'accounting', perm: 'accounting.journal.post' },
-      DISTRIBUTION_MASTER: { featureCode: 'distribution_management', perm: 'distribution.read' }
+      DISTRIBUTION_MASTER: { featureCode: 'distribution_management', perm: isUpdate ? 'distribution.route.manage' : 'distribution.territory.manage' }
     };
     const policy = permissionMap[data.entity]!;
 
