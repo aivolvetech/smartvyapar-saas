@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Inject,
@@ -15,6 +16,7 @@ import {
   UseGuards
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { formatScaledDecimal, parseDecimalScaled } from '@sv/shared-types';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -30,6 +32,8 @@ import { validateInput, uuidSchema as uuid } from '../common/validation.js';
 import { SalesDocumentService } from './sales-document.service.js';
 import { SalesPostingService } from './sales-posting.service.js';
 import { SalesSettlementService } from './sales-settlement.service.js';
+import { SalesTemplateService } from './sales-template.service.js';
+import { SalesImportService } from './sales-import.service.js';
 import { DistributionService } from '../distribution/distribution.service.js';
 import {
   checkout,
@@ -44,6 +48,12 @@ import {
   returnSale,
   saleInput,
   salesCatalog,
+  salesImportPreview,
+  salesImportTemplateQuery,
+  salesTemplateClone,
+  salesTemplateCreate,
+  salesTemplateEdit,
+  salesTemplateListQuery,
   transition,
   type SalesKind
 } from './sales.schemas.js';
@@ -58,6 +68,8 @@ export class SalesController {
     @Inject(SalesDocumentService) readonly docs: SalesDocumentService,
     @Inject(SalesPostingService) readonly posting: SalesPostingService,
     @Inject(SalesSettlementService) readonly settlement: SalesSettlementService,
+    @Inject(SalesTemplateService) readonly templates: SalesTemplateService,
+    @Inject(SalesImportService) readonly imports: SalesImportService,
     @Inject(DistributionService) readonly distribution: DistributionService
   ) {}
   async run<T>(
@@ -160,6 +172,124 @@ export class SalesController {
       };
     });
   }
+  @Get('retailer-filters') retailerFilters(@Req() r: Request, @Param('tenantId') t: string) {
+    return this.run(r, t, 'ORDER', 'sales.read', false, false, (c, x) => {
+      if (!x.effectivePermissions.includes('customers.read')) {
+        throw new ForbiddenException('Customer read permission is required for retailer filters');
+      }
+      return this.templates.retailerFilterOptions(c, x);
+    });
+  }
+  @Get('templates') listTemplates(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Query() raw: unknown
+  ) {
+    const q = validateInput(salesTemplateListQuery, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.read', false, false, (c, x) =>
+      this.templates.list(c, x, q)
+    );
+  }
+  @Get('templates/:templateId') detailTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string
+  ) {
+    const id = validateInput(uuid, rawId);
+    return this.run(r, t, 'ORDER', 'sales.template.read', false, false, (c, x) =>
+      this.templates.detail(c, x, id)
+    );
+  }
+  @Post('templates') createTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(salesTemplateCreate, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.create', true, false, (c, x) =>
+      this.templates.create(c, x, input)
+    );
+  }
+  @Patch('templates/:templateId') editTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string,
+    @Body() raw: unknown
+  ) {
+    const id = validateInput(uuid, rawId),
+      input = validateInput(salesTemplateEdit, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.edit', true, false, (c, x) =>
+      this.templates.update(c, x, id, input)
+    );
+  }
+  @Post('templates/:templateId/clone') cloneTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string,
+    @Body() raw: unknown
+  ) {
+    const id = validateInput(uuid, rawId),
+      input = validateInput(salesTemplateClone, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.create', true, false, (c, x) =>
+      this.templates.clone(c, x, id, input)
+    );
+  }
+  @Post('templates/:templateId/archive') archiveTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string,
+    @Body() raw: unknown
+  ) {
+    const id = validateInput(uuid, rawId),
+      v = validateInput(transition, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.edit', true, false, (c, x) =>
+      this.templates.setStatus(c, x, id, 'ARCHIVED', v.version)
+    );
+  }
+  @Post('templates/:templateId/restore') restoreTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string,
+    @Body() raw: unknown
+  ) {
+    const id = validateInput(uuid, rawId),
+      v = validateInput(transition, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.edit', true, false, (c, x) =>
+      this.templates.setStatus(c, x, id, 'ACTIVE', v.version)
+    );
+  }
+  @Delete('templates/:templateId') deleteTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Param('templateId') rawId: string,
+    @Body() raw: unknown
+  ) {
+    const id = validateInput(uuid, rawId),
+      v = validateInput(transition, raw);
+    return this.run(r, t, 'ORDER', 'sales.template.delete', true, false, (c, x) =>
+      this.templates.remove(c, x, id, v.version)
+    );
+  }
+  @Get('orders/import-template') importTemplate(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Query() raw: unknown
+  ) {
+    const { format } = validateInput(salesImportTemplateQuery, raw);
+    return this.run(r, t, 'ORDER', 'sales.read', false, false, async () =>
+      this.imports.buildImportTemplate(format)
+    );
+  }
+  @Post('orders/import-preview') importPreview(
+    @Req() r: Request,
+    @Param('tenantId') t: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(salesImportPreview, raw);
+    return this.run(r, t, 'ORDER', 'sales.order.create', false, false, (c, x) =>
+      this.imports.previewOrderImport(c, x, input)
+    );
+  }
   @Get('documents') list(@Req() r: Request, @Param('tenantId') t: string, @Query() raw: unknown) {
     const q = validateInput(listQuery, raw);
     return this.run(r, t, q.kind, 'sales.read', false, false, (c, x) => this.docs.list(c, x, q));
@@ -186,25 +316,45 @@ export class SalesController {
     const input = validateInput(saleInput, raw);
     return this.run(r, t, 'INVOICE', 'sales.read', false, false, async (c, x) => {
       const baseline = await this.docs.prepare(c, x, input, 'INVOICE');
-      const promotion = await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, false);
-      if (!promotion.applied.length) {
-        return { total: baseline.total, currency: baseline.currency, lines: baseline.lines };
-      }
-      const adjusted = { ...input, lines: promotion.lines };
-      const p = await this.docs.prepare(c, x, adjusted, 'INVOICE', promotion.approvedIndexes);
+      const promotion = await this.distribution.evaluateSalesOrderSchemes(c, x, input, baseline, false);
+      const p = promotion.applied.length
+        ? await this.docs.prepare(
+            c,
+            x,
+            { ...input, lines: promotion.lines },
+            'INVOICE',
+            promotion.approvedIndexes
+          )
+        : baseline;
+      const taxTotal4 = p.lines.reduce(
+        (sum, l) => sum + parseDecimalScaled(l.tax_snapshot.total_tax_amount, 4),
+        0n
+      );
+      const taxable4 = p.lines.reduce(
+        (sum, l) => sum + parseDecimalScaled(l.tax_snapshot.taxable_amount, 4),
+        0n
+      );
+      const schemeBenefit4 = promotion.applied.reduce((sum, item) => sum + item.benefit, 0n);
       return {
         total: p.total,
         currency: p.currency,
+        subtotal: formatScaledDecimal(taxable4, 4, 4),
+        taxTotal: formatScaledDecimal(taxTotal4, 4, 4),
+        discountTotal: formatScaledDecimal(schemeBenefit4 + parseDecimalScaled(input.documentDiscount, 4), 4, 4),
         lines: p.lines,
         appliedSchemes: promotion.applied.map((item) => ({
           id: item.scheme.id,
           code: item.scheme.code,
           name: item.scheme.name,
+          schemeType: item.scheme.scheme_type,
+          channel: item.scheme.channel,
           paidLine: item.paidLine,
           freeLine: item.freeLine,
-          monetaryBenefit: item.snapshot.monetaryBenefit,
-          freeQuantity: item.freeQty
-        }))
+          monetaryBenefit: formatScaledDecimal(item.benefit, 4, 4),
+          freeQuantity: item.freeQty,
+          freeProductId: (item.snapshot.freeProductId as string | null) ?? null
+        })),
+        availableSchemes: promotion.availableSchemes
       };
     });
   }
@@ -227,7 +377,10 @@ export class SalesController {
         id: await this.docs.idempotent(c, x, `CREATE_${kind}`, idempotencyKey, input, async () => {
           const baseline = await this.docs.prepare(c, x, input, kind);
           if (kind !== 'QUOTATION' && input.customerId && input.source !== 'INTEGRATION') {
-            const promotion = await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, true);
+            const promotion =
+              kind === 'ORDER'
+                ? await this.distribution.evaluateSalesOrderSchemes(c, x, input, baseline, true)
+                : await this.distribution.evaluatePrimarySchemes(c, x, input, baseline, true);
             if (promotion.applied.length) {
               const adjusted = { ...input, lines: promotion.lines };
               const prepared = await this.docs.prepare(c, x, adjusted, kind, promotion.approvedIndexes);

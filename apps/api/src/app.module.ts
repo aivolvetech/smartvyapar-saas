@@ -2,6 +2,8 @@ import { SalesController } from './sales/sales.controller.js';
 import { SalesDocumentService } from './sales/sales-document.service.js';
 import { SalesPostingService } from './sales/sales-posting.service.js';
 import { SalesSettlementService } from './sales/sales-settlement.service.js';
+import { SalesTemplateService } from './sales/sales-template.service.js';
+import { SalesImportService } from './sales/sales-import.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -134,6 +136,8 @@ import { DistributionReportService } from './distribution/distribution-report.se
     SalesDocumentService,
     SalesPostingService,
     SalesSettlementService,
+    SalesTemplateService,
+    SalesImportService,
     PurchaseReceiptService,
     PurchaseTemplateService,
     PurchaseSchemeService,

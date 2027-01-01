@@ -13,6 +13,7 @@ import {
   type AddressType,
   type CustomerAddressDto,
   type CustomerDto,
+  type CustomerOutletType,
   type CustomerType,
   type SupplierDto,
   type SupplierProductDto
@@ -63,6 +64,13 @@ export class MasterDataPartyService {
     opts?: {
       search?: string;
       customerType?: CustomerType;
+      outletType?: CustomerOutletType;
+      territoryId?: string;
+      routeId?: string;
+      beatPlanId?: string;
+      salesRepUserId?: string;
+      organizationId?: string;
+      branchId?: string;
       activeOnly?: boolean;
       includeArchived?: boolean;
       limit?: number;
@@ -79,6 +87,75 @@ export class MasterDataPartyService {
     if (opts?.customerType) {
       params.push(opts.customerType);
       clauses.push(`r.customer_type = $${params.length}`);
+    }
+    if (opts?.outletType) {
+      params.push(opts.outletType);
+      clauses.push(`r.outlet_type = $${params.length}`);
+    }
+    if (opts?.organizationId) {
+      params.push(opts.organizationId);
+      clauses.push(`(r.organization_id IS NULL OR r.organization_id = $${params.length})`);
+    }
+    if (opts?.branchId) {
+      params.push(opts.branchId);
+      clauses.push(`(r.branch_id IS NULL OR r.branch_id = $${params.length})`);
+    }
+    if (opts?.routeId) {
+      params.push(opts.routeId);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM sv_data.distribution_route_stop rs
+                 JOIN sv_data.distribution_route rt ON (rt.tenant_id, rt.id) = (rs.tenant_id, rs.route_id)
+                 WHERE rs.tenant_id = r.tenant_id AND rs.customer_id = r.id
+                   AND rs.active AND rt.active AND rt.id = $${params.length})`
+      );
+    }
+    if (opts?.territoryId) {
+      params.push(opts.territoryId);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM sv_data.distribution_route_stop rs
+                 JOIN sv_data.distribution_route rt ON (rt.tenant_id, rt.id) = (rs.tenant_id, rs.route_id)
+                 JOIN sv_data.distribution_territory tr ON (tr.tenant_id, tr.id) = (rt.tenant_id, rt.territory_id)
+                 WHERE rs.tenant_id = r.tenant_id AND rs.customer_id = r.id
+                   AND rs.active AND rt.active AND tr.active AND tr.id = $${params.length})`
+      );
+    }
+    if (opts?.beatPlanId) {
+      params.push(opts.beatPlanId);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM sv_data.distribution_beat_plan bp
+                 WHERE bp.tenant_id = r.tenant_id AND bp.id = $${params.length} AND bp.status <> 'CANCELLED'
+                   AND (
+                     EXISTS (SELECT 1 FROM sv_data.distribution_route_stop rs
+                             WHERE rs.tenant_id = r.tenant_id AND rs.route_id = bp.route_id
+                               AND rs.customer_id = r.id AND rs.active)
+                     OR EXISTS (SELECT 1 FROM sv_data.distribution_outlet_visit ov
+                                JOIN sv_data.distribution_route_stop s2 ON (s2.tenant_id, s2.id) = (ov.tenant_id, ov.stop_id)
+                                WHERE ov.tenant_id = r.tenant_id AND ov.plan_id = bp.id AND s2.customer_id = r.id)
+                   ))`
+      );
+    }
+    if (opts?.salesRepUserId) {
+      params.push(opts.salesRepUserId);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM sv_data.distribution_route_stop rs
+                 JOIN sv_data.distribution_route rt ON (rt.tenant_id, rt.id) = (rs.tenant_id, rs.route_id)
+                 WHERE rs.tenant_id = r.tenant_id AND rs.customer_id = r.id AND rs.active AND rt.active
+                   AND (
+                     rt.assigned_user_id = $${params.length}
+                     OR EXISTS (
+                       SELECT 1 FROM sv_data.distribution_sales_force_assignment sfa
+                       WHERE sfa.tenant_id = r.tenant_id AND sfa.territory_id = rt.territory_id
+                         AND sfa.user_id = $${params.length}
+                         AND sfa.effective_from <= current_date
+                         AND (sfa.effective_to IS NULL OR sfa.effective_to >= current_date)
+                     )
+                     OR EXISTS (
+                       SELECT 1 FROM sv_data.distribution_beat_plan bp
+                       WHERE bp.tenant_id = r.tenant_id AND bp.route_id = rt.id
+                         AND bp.representative_user_id = $${params.length} AND bp.status <> 'CANCELLED'
+                     )
+                   ))`
+      );
     }
     if (opts?.search?.trim()) {
       params.push(`%${opts.search.trim()}%`);
@@ -97,7 +174,10 @@ export class MasterDataPartyService {
 
     const rows = (
       await client.query<CustomerDto>(
-        `SELECT r.id, r.tenant_id, r.customer_code, r.name, r.customer_type, r.parent_distributor_id,
+        `SELECT r.id, r.tenant_id, r.customer_code, r.name, r.customer_type, r.outlet_type,
+                r.parent_distributor_id,
+                geo.primary_territory_id, geo.primary_territory_name,
+                geo.primary_route_id, geo.primary_route_name, geo.primary_sales_rep_user_id,
                 r.contact_person, r.mobile, r.email, r.gstin, r.pan,
                 r.credit_limit::text, r.credit_period_days, r.payment_terms,
                 r.assigned_price_book_id, pb.name AS assigned_price_book_name,
@@ -105,6 +185,23 @@ export class MasterDataPartyService {
                 r.active, r.archived, r.version, r.created_at, r.updated_at
          FROM sv_data.customer r
          LEFT JOIN sv_data.price_book pb ON pb.tenant_id = r.tenant_id AND pb.id = r.assigned_price_book_id
+         LEFT JOIN LATERAL (
+           SELECT rt.id AS primary_route_id, rt.name AS primary_route_name,
+                  tr.id AS primary_territory_id, tr.name AS primary_territory_name,
+                  COALESCE(rt.assigned_user_id, (
+                    SELECT sfa.user_id FROM sv_data.distribution_sales_force_assignment sfa
+                    WHERE sfa.tenant_id = r.tenant_id AND sfa.territory_id = tr.id
+                      AND sfa.effective_from <= current_date
+                      AND (sfa.effective_to IS NULL OR sfa.effective_to >= current_date)
+                    ORDER BY sfa.effective_from DESC LIMIT 1
+                  )) AS primary_sales_rep_user_id
+           FROM sv_data.distribution_route_stop rs
+           JOIN sv_data.distribution_route rt ON (rt.tenant_id, rt.id) = (rs.tenant_id, rs.route_id) AND rt.active
+           JOIN sv_data.distribution_territory tr ON (tr.tenant_id, tr.id) = (rt.tenant_id, rt.territory_id) AND tr.active
+           WHERE rs.tenant_id = r.tenant_id AND rs.customer_id = r.id AND rs.active
+           ORDER BY rt.code ASC, rs.stop_sequence ASC
+           LIMIT 1
+         ) geo ON true
          WHERE ${whereSql}
          ORDER BY r.updated_at DESC, r.name ASC
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -128,7 +225,10 @@ export class MasterDataPartyService {
     this.adapter.assertStandardObjectAction(meta, 'read', 'Customer');
     const row = (
       await client.query<CustomerDto>(
-        `SELECT r.id, r.tenant_id, r.customer_code, r.name, r.customer_type, r.parent_distributor_id,
+        `SELECT r.id, r.tenant_id, r.customer_code, r.name, r.customer_type, r.outlet_type,
+                r.parent_distributor_id,
+                geo.primary_territory_id, geo.primary_territory_name,
+                geo.primary_route_id, geo.primary_route_name, geo.primary_sales_rep_user_id,
                 r.contact_person, r.mobile, r.email, r.gstin, r.pan,
                 r.credit_limit::text, r.credit_period_days, r.payment_terms,
                 r.assigned_price_book_id, pb.name AS assigned_price_book_name,
@@ -136,6 +236,23 @@ export class MasterDataPartyService {
                 r.active, r.archived, r.version, r.created_at, r.updated_at
          FROM sv_data.customer r
          LEFT JOIN sv_data.price_book pb ON pb.tenant_id = r.tenant_id AND pb.id = r.assigned_price_book_id
+         LEFT JOIN LATERAL (
+           SELECT rt.id AS primary_route_id, rt.name AS primary_route_name,
+                  tr.id AS primary_territory_id, tr.name AS primary_territory_name,
+                  COALESCE(rt.assigned_user_id, (
+                    SELECT sfa.user_id FROM sv_data.distribution_sales_force_assignment sfa
+                    WHERE sfa.tenant_id = r.tenant_id AND sfa.territory_id = tr.id
+                      AND sfa.effective_from <= current_date
+                      AND (sfa.effective_to IS NULL OR sfa.effective_to >= current_date)
+                    ORDER BY sfa.effective_from DESC LIMIT 1
+                  )) AS primary_sales_rep_user_id
+           FROM sv_data.distribution_route_stop rs
+           JOIN sv_data.distribution_route rt ON (rt.tenant_id, rt.id) = (rs.tenant_id, rs.route_id) AND rt.active
+           JOIN sv_data.distribution_territory tr ON (tr.tenant_id, tr.id) = (rt.tenant_id, rt.territory_id) AND tr.active
+           WHERE rs.tenant_id = r.tenant_id AND rs.customer_id = r.id AND rs.active
+           ORDER BY rt.code ASC, rs.stop_sequence ASC
+           LIMIT 1
+         ) geo ON true
          WHERE r.tenant_id = $1 AND r.id = $2`,
         [tenantId, customerId]
       )
@@ -210,6 +327,7 @@ export class MasterDataPartyService {
       customerCode: string;
       name: string;
       customerType?: CustomerType;
+      outletType?: CustomerOutletType | null;
       parentDistributorId?: string | null;
       contactPerson?: string;
       mobile?: string | null;
@@ -298,12 +416,12 @@ export class MasterDataPartyService {
     const created = (
       await client.query<CustomerDto>(
         `INSERT INTO sv_data.customer (
-           tenant_id, customer_code, normalized_code, name, normalized_name, customer_type,
+           tenant_id, customer_code, normalized_code, name, normalized_name, customer_type, outlet_type,
            parent_distributor_id, contact_person, mobile, email, gstin, pan,
            credit_limit, credit_period_days, payment_terms, assigned_price_book_id,
            organization_id, branch_id, record_type_id, owner_user_id, custom_data_json, created_by, updated_by
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$20,$20)
-         RETURNING id, tenant_id, customer_code, name, customer_type, parent_distributor_id,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$21,$21)
+         RETURNING id, tenant_id, customer_code, name, customer_type, outlet_type, parent_distributor_id,
                    contact_person, mobile, email, gstin, pan, credit_limit::text,
                    credit_period_days, payment_terms, assigned_price_book_id,
                    organization_id, branch_id, record_type_id, owner_user_id, custom_data_json,
@@ -315,6 +433,7 @@ export class MasterDataPartyService {
           data.name.trim(),
           normName(data.name),
           cType,
+          data.outletType ?? null,
           data.parentDistributorId ?? null,
           data.contactPerson?.trim() ?? '',
           data.mobile?.trim() || null,
@@ -409,6 +528,7 @@ export class MasterDataPartyService {
       customerCode?: string;
       name?: string;
       customerType?: CustomerType;
+      outletType?: CustomerOutletType | null;
       parentDistributorId?: string | null;
       contactPerson?: string;
       mobile?: string | null;
@@ -491,11 +611,11 @@ export class MasterDataPartyService {
       await client.query<CustomerDto>(
         `UPDATE sv_data.customer
          SET customer_code = $3, normalized_code = $4, name = $5, normalized_name = $6,
-             customer_type = $7, parent_distributor_id = $8, contact_person = $9,
-             mobile = $10, email = $11, gstin = $12, pan = $13,
-             credit_limit = $14, credit_period_days = $15, payment_terms = $16,
-             assigned_price_book_id = $17, active = $18, record_type_id = $19,
-             custom_data_json = $20::jsonb, version = version + 1, updated_by = $21, updated_at = now()
+             customer_type = $7, outlet_type = $8, parent_distributor_id = $9, contact_person = $10,
+             mobile = $11, email = $12, gstin = $13, pan = $14,
+             credit_limit = $15, credit_period_days = $16, payment_terms = $17,
+             assigned_price_book_id = $18, active = $19, record_type_id = $20,
+             custom_data_json = $21::jsonb, version = version + 1, updated_by = $22, updated_at = now()
          WHERE tenant_id = $1 AND id = $2
          RETURNING *`,
         [
@@ -506,6 +626,7 @@ export class MasterDataPartyService {
           nextName,
           normName(nextName),
           nextType,
+          data.outletType !== undefined ? data.outletType : (existing.outlet_type ?? null),
           data.parentDistributorId !== undefined ? data.parentDistributorId : existing.parent_distributor_id,
           data.contactPerson !== undefined ? data.contactPerson.trim() : existing.contact_person,
           data.mobile !== undefined ? data.mobile?.trim() || null : existing.mobile,

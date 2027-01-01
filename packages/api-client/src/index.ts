@@ -12,6 +12,7 @@ import type {
   BusinessApplicationDto,
   CustomerAddressDto,
   CustomerDto,
+  CustomerOutletType,
   CustomerType,
   DisablePersonalMfaDto,
   DisablePersonalMfaResultDto,
@@ -64,6 +65,14 @@ import type {
   PurchaseAppliedSchemeDto,
   PurchaseAppliedSchemeHistoryDto,
   ResolvedPriceDto,
+  SalesOrderImportPreviewRequest,
+  SalesOrderImportPreviewResponse,
+  SalesOrderTemplateDetail,
+  SalesOrderTemplateSummary,
+  SalesQuoteResponseDto,
+  SalesRetailerFilterOptionsDto,
+  SalesTemplateStatus,
+  SalesTemplateVisibility,
   StandardMasterObjectApiName,
   StockAlertStatus,
   StockBatchDto,
@@ -2440,6 +2449,13 @@ export function createApiClient(config: ApiClientConfig) {
       query?: {
         search?: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType;
+        territoryId?: string;
+        routeId?: string;
+        beatPlanId?: string;
+        salesRepUserId?: string;
+        organizationId?: string;
+        branchId?: string;
         activeOnly?: boolean;
         includeArchived?: boolean;
         limit?: number;
@@ -2449,6 +2465,13 @@ export function createApiClient(config: ApiClientConfig) {
       const qs = new URLSearchParams();
       if (query?.search) qs.set('search', query.search);
       if (query?.customerType) qs.set('customerType', query.customerType);
+      if (query?.outletType) qs.set('outletType', query.outletType);
+      if (query?.territoryId) qs.set('territoryId', query.territoryId);
+      if (query?.routeId) qs.set('routeId', query.routeId);
+      if (query?.beatPlanId) qs.set('beatPlanId', query.beatPlanId);
+      if (query?.salesRepUserId) qs.set('salesRepUserId', query.salesRepUserId);
+      if (query?.organizationId) qs.set('organizationId', query.organizationId);
+      if (query?.branchId) qs.set('branchId', query.branchId);
       if (query?.activeOnly) qs.set('activeOnly', 'true');
       if (query?.includeArchived) qs.set('includeArchived', 'true');
       if (query?.limit !== undefined) qs.set('limit', String(query.limit));
@@ -2468,6 +2491,7 @@ export function createApiClient(config: ApiClientConfig) {
         customerCode: string;
         name: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType | null;
         parentDistributorId?: string | null;
         contactPerson?: string;
         mobile?: string | null;
@@ -2519,6 +2543,7 @@ export function createApiClient(config: ApiClientConfig) {
         customerCode?: string;
         name?: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType | null;
         parentDistributorId?: string | null;
         contactPerson?: string;
         mobile?: string | null;
@@ -3007,8 +3032,115 @@ export function createApiClient(config: ApiClientConfig) {
       method: 'POST' | 'PUT' | 'PATCH' = 'POST'
     ) => request<{ id: string }>(`/tenants/${tenantId}/sales/${path}`, method, input),
     quoteSale: (tenantId: string, input: unknown) =>
-      request<{ total: string; currency: string; lines: Array<{ gross_amount: string }> }>(
-        `/tenants/${tenantId}/sales/quote`,
+      request<SalesQuoteResponseDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/quote`,
+        'POST',
+        input
+      ),
+    getSalesRetailerFilters: (tenantId: string) =>
+      request<SalesRetailerFilterOptionsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/retailer-filters`
+      ),
+    listSalesTemplates: (
+      tenantId: string,
+      query?: {
+        search?: string;
+        status?: SalesTemplateStatus;
+        customerId?: string;
+        warehouseId?: string;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.status) qs.set('status', query.status);
+      if (query?.customerId) qs.set('customerId', query.customerId);
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: SalesOrderTemplateSummary[]; hasMore: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates${suffix}`
+      );
+    },
+    getSalesTemplate: (tenantId: string, templateId: string) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`
+      ),
+    createSalesTemplate: (
+      tenantId: string,
+      input: {
+        name: string;
+        description?: string;
+        customerId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        visibility?: SalesTemplateVisibility;
+        lines: Array<{ productId: string; uomId: string; quantity: string; notes?: string }>;
+      }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates`,
+        'POST',
+        input
+      ),
+    editSalesTemplate: (
+      tenantId: string,
+      templateId: string,
+      input: {
+        version: number;
+        name: string;
+        description?: string;
+        customerId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        visibility?: SalesTemplateVisibility;
+        lines: Array<{ productId: string; uomId: string; quantity: string; notes?: string }>;
+      }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`,
+        'PATCH',
+        input
+      ),
+    cloneSalesTemplate: (
+      tenantId: string,
+      templateId: string,
+      input: { name: string; visibility?: SalesTemplateVisibility }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/clone`,
+        'POST',
+        input
+      ),
+    archiveSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/archive`,
+        'POST',
+        { version }
+      ),
+    restoreSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/restore`,
+        'POST',
+        { version }
+      ),
+    deleteSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<{ deleted: boolean; id: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`,
+        'DELETE',
+        { version }
+      ),
+    getSalesOrderImportTemplate: (tenantId: string, format: 'CSV' | 'XLSX' = 'XLSX') =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/orders/import-template?format=${format}`
+      ),
+    previewSalesOrderImport: (tenantId: string, input: SalesOrderImportPreviewRequest) =>
+      request<SalesOrderImportPreviewResponse>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/orders/import-preview`,
         'POST',
         input
       ),

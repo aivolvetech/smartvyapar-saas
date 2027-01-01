@@ -15,6 +15,7 @@ import { SalesDocumentService } from '../sales/sales-document.service.js';
 import { SalesPostingService } from '../sales/sales-posting.service.js';
 import { PurchaseOrderService } from '../purchase/purchase-order.service.js';
 import type { SaleInput, DeriveInput } from '../sales/sales.schemas.js';
+import type { SalesAvailableSchemeDto } from '@sv/shared-types';
 
 type DistributionOrderLineInput = {
   productId: string;
@@ -50,6 +51,7 @@ type DistributionSchemeInput = {
 
 type SchemeRow = {
   id: string; organization_id: string; branch_id: string; code: string; name: string; scheme_type: string;
+  channel?: 'PRIMARY' | 'SECONDARY' | 'BOTH'; starts_on?: string; ends_on?: string;
   product_id: string | null; category_id: string | null; brand_id: string | null;
   distributor_id: string | null; retailer_id: string | null; priority: number; exclusive: boolean; stackable: boolean;
   discount_percent: string; discount_amount: string; min_quantity: string; min_value: string;
@@ -717,7 +719,409 @@ export class DistributionService {
           WHERE tenant_id=$1 AND id=$2 AND (budget_amount IS NULL OR reserved_benefit+$3::numeric<=budget_amount)`, [ctx.tenantId, schemeId, money(benefit)]);
         if (!reserved.rowCount) throw new ConflictException('Scheme budget exhausted by a concurrent order');
     }
-    return { lines, approvedIndexes, applied };
+    return {
+      lines,
+      approvedIndexes,
+      applied
+    };
+  }
+
+  async evaluateSalesOrderSchemes(
+    client: PoolClient,
+    ctx: VerifiedTenantContext,
+    saleInput: SaleInput,
+    baseline: Awaited<ReturnType<SalesDocumentService['prepare']>>,
+    reserve: boolean
+  ): Promise<{
+    lines: SaleInput['lines'];
+    approvedIndexes: Set<number>;
+    applied: Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }>;
+    availableSchemes: SalesAvailableSchemeDto[];
+  }> {
+    const empty = {
+      lines: saleInput.lines,
+      approvedIndexes: new Set<number>(),
+      applied: [] as Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }>,
+      availableSchemes: [] as SalesAvailableSchemeDto[]
+    };
+    if (!saleInput.customerId || saleInput.source === 'INTEGRATION') return empty;
+    const enabled = (
+      await client.query<{ enabled: boolean }>(
+        `SELECT enabled FROM sv_control.entitlement WHERE tenant_id=$1 AND feature_code='distribution_management'`,
+        [ctx.tenantId]
+      )
+    ).rows[0]?.enabled;
+    if (!enabled) return empty;
+    const customer = (
+      await client.query<{ customer_type: string; parent_distributor_id: string | null }>(
+        `SELECT customer_type, parent_distributor_id FROM sv_data.customer
+         WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived`,
+        [ctx.tenantId, saleInput.customerId]
+      )
+    ).rows[0];
+    if (!customer || !['DISTRIBUTOR', 'RETAILER'].includes(customer.customer_type)) return empty;
+
+    const docDate = saleInput.documentDate ?? new Date().toISOString().slice(0, 10);
+    const channel: 'PRIMARY' | 'SECONDARY' =
+      customer.customer_type === 'DISTRIBUTOR' ? 'PRIMARY' : 'SECONDARY';
+    const channelFilter =
+      channel === 'PRIMARY'
+        ? `AND channel IN ('PRIMARY','BOTH') AND (distributor_id IS NULL OR distributor_id=$5) AND retailer_id IS NULL`
+        : `AND channel IN ('SECONDARY','BOTH') AND (distributor_id IS NULL OR distributor_id=$5) AND (retailer_id IS NULL OR retailer_id=$6)`;
+    const distributorId =
+      channel === 'PRIMARY' ? saleInput.customerId : (customer.parent_distributor_id ?? null);
+    const params =
+      channel === 'PRIMARY'
+        ? [ctx.tenantId, saleInput.organizationId, saleInput.branchId, docDate, distributorId]
+        : [ctx.tenantId, saleInput.organizationId, saleInput.branchId, docDate, distributorId, saleInput.customerId];
+
+    const schemes = (
+      await client.query<SchemeRow>(
+        `SELECT *, starts_on::text, ends_on::text
+         FROM sv_data.distribution_scheme
+         WHERE tenant_id=$1 AND organization_id=$2 AND branch_id=$3 AND status='ACTIVE'
+           AND starts_on<=$4::date AND ends_on>=$4::date ${channelFilter}
+         ORDER BY priority ASC, id ${reserve ? 'FOR UPDATE' : ''}`,
+        params
+      )
+    ).rows;
+    if (!schemes.length) {
+      const requestedOnAnyLine = saleInput.lines.some((l) => (l.selectedSchemeIds?.length ?? 0) > 0);
+      if (requestedOnAnyLine) {
+        throw new BadRequestException('Selected distribution scheme is not active or not eligible for this customer');
+      }
+      return empty;
+    }
+
+    const lines = saleInput.lines.map((line) => ({ ...line }));
+    const approvedIndexes = new Set<number>();
+    const applied: Array<{ scheme: SchemeRow; paidLine: number; freeLine: number | null; benefit: bigint; freeQty: string; snapshot: Record<string, unknown> }> = [];
+    const availableSchemes: SalesAvailableSchemeDto[] = [];
+    const benefitByScheme = new Map<string, bigint>();
+    const freePriceCache = new Map<string, { baseUomId: string; unitPrice4: bigint }>();
+
+    for (let index = 0; index < saleInput.lines.length; index++) {
+      const paid = saleInput.lines[index]!;
+      const priced = baseline.lines[index]!;
+      const product = (
+        await client.query<{ category_id: string | null; brand_id: string | null }>(
+          'SELECT category_id, brand_id FROM sv_data.product WHERE tenant_id=$1 AND id=$2',
+          [ctx.tenantId, paid.productId]
+        )
+      ).rows[0];
+      const quantity = scaled(paid.quantity, 6);
+      const price = scaled(String(priced.unit_price), 4);
+      const originalDiscount = scaled(paid.unitDiscount ?? '0', 4);
+      const lineValue = roundedPositiveDivide((price - originalDiscount) * quantity, 1_000_000n);
+      const explicitIds = paid.selectedSchemeIds !== undefined ? [...new Set(paid.selectedSchemeIds)] : undefined;
+      const allowApply = saleInput.applySchemes !== false;
+
+      const candidateEvaluations: Array<{
+        scheme: SchemeRow;
+        eligible: boolean;
+        ineligibleReason: string | null;
+        discount: bigint;
+        freeQuantity: bigint;
+        freeProductId: string | null;
+        freeUomId: string | null;
+        benefit: bigint;
+        remainingBudget: string | null;
+      }> = [];
+
+      for (const scheme of schemes) {
+        if (
+          (scheme.product_id && scheme.product_id !== paid.productId) ||
+          (scheme.category_id && scheme.category_id !== product?.category_id) ||
+          (scheme.brand_id && scheme.brand_id !== product?.brand_id)
+        ) {
+          continue;
+        }
+
+        let eligible = true;
+        let ineligibleReason: string | null = null;
+        let discount = 0n;
+        let freeQuantity = 0n;
+        let freeProductId: string | null = null;
+        let freeUomId: string | null = null;
+        let freeUnitPrice = 0n;
+
+        const remainingCap4 =
+          scheme.budget_amount !== null
+            ? scaled(String(scheme.budget_amount), 4) -
+              scaled(String(scheme.reserved_benefit), 4) -
+              (benefitByScheme.get(scheme.id) ?? 0n)
+            : null;
+        const remainingBudget = remainingCap4 !== null ? money(remainingCap4 > 0n ? remainingCap4 : 0n) : null;
+
+        if (quantity < scaled(String(scheme.min_quantity), 6)) {
+          eligible = false;
+          ineligibleReason = `Minimum quantity ${scheme.min_quantity} not met`;
+        } else if (lineValue < scaled(String(scheme.min_value), 4)) {
+          eligible = false;
+          ineligibleReason = `Minimum line value ${scheme.min_value} not met`;
+        } else if (['PERCENT', 'FIXED', 'QUANTITY_SLAB', 'VALUE_SLAB'].includes(scheme.scheme_type)) {
+          const percent = scaled(String(scheme.discount_percent), 4);
+          discount =
+            percent > 0n
+              ? roundedPositiveDivide(price * percent, 1_000_000n)
+              : scaled(String(scheme.discount_amount), 4);
+          if (discount <= 0n || originalDiscount + discount > price) {
+            eligible = false;
+            ineligibleReason = 'Scheme discount exceeds net selling price';
+            discount = 0n;
+          }
+        } else {
+          const buy = scaled(String(scheme.buy_quantity), 6);
+          const free = scaled(String(scheme.free_quantity), 6);
+          const multiplier = scheme.scheme_type === 'FREE_PRODUCT' ? (quantity >= buy ? 1n : 0n) : quantity / buy;
+          freeQuantity = multiplier * free;
+          if (freeQuantity <= 0n || !scheme.free_product_id) {
+            eligible = false;
+            ineligibleReason = `Minimum buy quantity ${scheme.buy_quantity ?? '0'} not met`;
+          } else {
+            freeProductId = scheme.free_product_id;
+            let cached = freePriceCache.get(freeProductId);
+            if (!cached) {
+              const freeProduct = (
+                await client.query<{ base_uom_id: string }>(
+                  `SELECT base_uom_id FROM sv_data.product
+                   WHERE tenant_id=$1 AND id=$2 AND active AND NOT archived AND product_type='GOODS'`,
+                  [ctx.tenantId, freeProductId]
+                )
+              ).rows[0];
+              if (!freeProduct) {
+                eligible = false;
+                ineligibleReason = 'Free goods item is inactive or archived';
+                freeQuantity = 0n;
+              } else {
+                const quoted = await this.salesDocs.prepare(
+                  client,
+                  ctx,
+                  { ...saleInput, lines: [{ productId: freeProductId, uomId: freeProduct.base_uom_id, quantity: '1' }] },
+                  'ORDER'
+                );
+                cached = {
+                  baseUomId: freeProduct.base_uom_id,
+                  unitPrice4: scaled(String(quoted.lines[0]!.unit_price), 4)
+                };
+                freePriceCache.set(freeProductId, cached);
+              }
+            }
+            if (cached) {
+              freeUomId = cached.baseUomId;
+              freeUnitPrice = cached.unitPrice4;
+            }
+          }
+        }
+
+        const benefit =
+          discount > 0n
+            ? roundedPositiveDivide(discount * quantity, 1_000_000n)
+            : roundedPositiveDivide(freeUnitPrice * freeQuantity, 1_000_000n);
+
+        if (eligible && benefit <= 0n) {
+          eligible = false;
+          ineligibleReason = 'Computed scheme benefit is zero';
+        }
+        if (eligible && scheme.maximum_benefit && benefit > scaled(String(scheme.maximum_benefit), 4)) {
+          eligible = false;
+          ineligibleReason = `Calculated benefit exceeds scheme cap ${scheme.maximum_benefit}`;
+        }
+        if (eligible && remainingCap4 !== null && benefit > remainingCap4) {
+          eligible = false;
+          ineligibleReason =
+            remainingCap4 <= 0n
+              ? 'Scheme budget cap exhausted'
+              : `Remaining scheme budget (${money(remainingCap4)}) is less than ${money(benefit)}`;
+        }
+
+        candidateEvaluations.push({
+          scheme,
+          eligible,
+          ineligibleReason,
+          discount,
+          freeQuantity,
+          freeProductId,
+          freeUomId,
+          benefit,
+          remainingBudget
+        });
+      }
+
+      const appliedSchemeIdsOnLine = new Set<string>();
+      if (allowApply) {
+        if (explicitIds !== undefined) {
+          for (const requestedId of explicitIds) {
+            const evalItem = candidateEvaluations.find((c) => c.scheme.id === requestedId);
+            if (!evalItem) {
+              throw new BadRequestException(
+                `Selected scheme '${requestedId}' is not active or does not apply to line ${index + 1}`
+              );
+            }
+            if (!evalItem.eligible) {
+              const reasonText = evalItem.ineligibleReason ?? 'Selected scheme is not eligible for this line';
+              if (reasonText.includes('budget')) throw new ConflictException(reasonText);
+              throw new BadRequestException(reasonText);
+            }
+          }
+          const chosen = candidateEvaluations.filter((c) => explicitIds.includes(c.scheme.id));
+          if (chosen.length > 1 && chosen.some((c) => c.scheme.exclusive || !c.scheme.stackable)) {
+            throw new ConflictException(
+              `Selected schemes on line ${index + 1} include an exclusive or non-stackable scheme`
+            );
+          }
+          for (const evalItem of chosen) {
+            const { scheme, discount, freeQuantity, freeProductId, freeUomId, benefit } = evalItem;
+            const prior = benefitByScheme.get(scheme.id) ?? 0n;
+            if (scheme.budget_amount && scaled(String(scheme.reserved_benefit), 4) + prior + benefit > scaled(String(scheme.budget_amount), 4)) {
+              throw new ConflictException(`Scheme ${scheme.code} budget cap exceeded across order lines`);
+            }
+            if (discount > 0n) {
+              if (scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount > price) {
+                throw new BadRequestException(`Combined scheme discounts exceed price on line ${index + 1}`);
+              }
+              lines[index] = { ...lines[index]!, unitDiscount: money(scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount) };
+              approvedIndexes.add(index);
+            }
+            let freeLine: number | null = null;
+            if (freeQuantity > 0n && freeProductId && freeUomId) {
+              freeLine = lines.length + 1;
+              lines.push({
+                productId: freeProductId,
+                uomId: freeUomId,
+                quantity: six(freeQuantity),
+                unitPrice: '0',
+                unitDiscount: '0'
+              });
+              approvedIndexes.add(freeLine - 1);
+            }
+            benefitByScheme.set(scheme.id, prior + benefit);
+            appliedSchemeIdsOnLine.add(scheme.id);
+            applied.push({
+              scheme,
+              paidLine: index + 1,
+              freeLine,
+              benefit,
+              freeQty: six(freeQuantity),
+              snapshot: {
+                schemeCode: scheme.code,
+                schemeName: scheme.name,
+                schemeType: scheme.scheme_type,
+                channel,
+                priority: scheme.priority,
+                paidProductId: paid.productId,
+                discountPerUnit: money(discount),
+                freeProductId,
+                freeQuantity: six(freeQuantity),
+                monetaryBenefit: money(benefit),
+                source: 'SELECTED_SCHEME',
+                priceBeforeDiscount: money(price)
+              }
+            });
+          }
+        } else {
+          let selectedAllowsStack = true;
+          let appliedToLine = false;
+          for (const evalItem of candidateEvaluations) {
+            if (!selectedAllowsStack) break;
+            const { scheme, eligible, discount, freeQuantity, freeProductId, freeUomId, benefit } = evalItem;
+            if (!eligible) continue;
+            if (appliedToLine && (!scheme.stackable || scheme.exclusive)) continue;
+            const prior = benefitByScheme.get(scheme.id) ?? 0n;
+            if (scheme.budget_amount && scaled(String(scheme.reserved_benefit), 4) + prior + benefit > scaled(String(scheme.budget_amount), 4)) continue;
+            if (discount > 0n && scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount > price) continue;
+            if (discount > 0n) {
+              lines[index] = { ...lines[index]!, unitDiscount: money(scaled(String(lines[index]!.unitDiscount ?? '0'), 4) + discount) };
+              approvedIndexes.add(index);
+            }
+            let freeLine: number | null = null;
+            if (freeQuantity > 0n && freeProductId && freeUomId) {
+              freeLine = lines.length + 1;
+              lines.push({
+                productId: freeProductId,
+                uomId: freeUomId,
+                quantity: six(freeQuantity),
+                unitPrice: '0',
+                unitDiscount: '0'
+              });
+              approvedIndexes.add(freeLine - 1);
+            }
+            benefitByScheme.set(scheme.id, prior + benefit);
+            appliedSchemeIdsOnLine.add(scheme.id);
+            applied.push({
+              scheme,
+              paidLine: index + 1,
+              freeLine,
+              benefit,
+              freeQty: six(freeQuantity),
+              snapshot: {
+                schemeCode: scheme.code,
+                schemeName: scheme.name,
+                schemeType: scheme.scheme_type,
+                channel,
+                priority: scheme.priority,
+                paidProductId: paid.productId,
+                discountPerUnit: money(discount),
+                freeProductId,
+                freeQuantity: six(freeQuantity),
+                monetaryBenefit: money(benefit),
+                source: 'APPROVED_SCHEME',
+                priceBeforeDiscount: money(price)
+              }
+            });
+            appliedToLine = true;
+            selectedAllowsStack = scheme.stackable && !scheme.exclusive;
+          }
+        }
+      }
+
+      for (const evalItem of candidateEvaluations) {
+        const s = evalItem.scheme;
+        availableSchemes.push({
+          lineIndex: index,
+          paidLine: index + 1,
+          productId: paid.productId,
+          schemeId: s.id,
+          code: s.code,
+          name: s.name,
+          schemeType: s.scheme_type,
+          channel: (s.channel ?? channel) as 'PRIMARY' | 'SECONDARY' | 'BOTH',
+          priority: s.priority,
+          exclusive: s.exclusive,
+          stackable: s.stackable,
+          eligible: evalItem.eligible,
+          ineligibleReason: evalItem.ineligibleReason,
+          applied: appliedSchemeIdsOnLine.has(s.id),
+          previewMonetaryBenefit: money(evalItem.benefit),
+          previewDiscountPerUnit: money(evalItem.discount),
+          previewFreeQuantity: six(evalItem.freeQuantity),
+          previewFreeProductId: evalItem.freeProductId,
+          remainingBudget: evalItem.remainingBudget,
+          startsOn: s.starts_on ?? docDate,
+          endsOn: s.ends_on ?? docDate
+        });
+      }
+    }
+
+    if (lines.length > 100) {
+      throw new BadRequestException('Order exceeds the Sales engine line limit after free goods');
+    }
+    if (reserve) {
+      const sortedIds = [...benefitByScheme.keys()].sort();
+      for (const schemeId of sortedIds) {
+        const benefit = benefitByScheme.get(schemeId)!;
+        const reserved = await client.query(
+          `UPDATE sv_data.distribution_scheme
+           SET reserved_benefit=reserved_benefit+$3::numeric, updated_at=now()
+           WHERE tenant_id=$1 AND id=$2 AND (budget_amount IS NULL OR reserved_benefit+$3::numeric<=budget_amount)`,
+          [ctx.tenantId, schemeId, money(benefit)]
+        );
+        if (!reserved.rowCount) {
+          throw new ConflictException('Scheme budget exhausted by a concurrent order');
+        }
+      }
+    }
+    return { lines, approvedIndexes, applied, availableSchemes };
   }
 
   async evaluatePrimarySchemes(
@@ -778,12 +1182,12 @@ export class DistributionService {
          (tenant_id,sales_document_id,scheme_id,paid_line_number,free_line_number,monetary_benefit,free_quantity,snapshot_json)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
         [ctx.tenantId, salesDocumentId, item.scheme.id, item.paidLine, item.freeLine,
-         money(item.benefit), item.freeQty, JSON.stringify({ ...item.snapshot, channel: 'PRIMARY' })]
+         money(item.benefit), item.freeQty, JSON.stringify({ ...item.snapshot, channel: item.scheme.channel ?? item.snapshot.channel ?? 'PRIMARY' })]
       );
       await client.query(
         `INSERT INTO sv_data.distribution_scheme_budget_event
          (tenant_id,scheme_id,sales_document_id,delta_amount,reason,actor_user_id)
-         VALUES($1,$2,$3,$4,'Approved primary promotion reserved on sales document creation',$5)`,
+         VALUES($1,$2,$3,$4,'Approved promotion reserved on sales document creation',$5)`,
         [ctx.tenantId, item.scheme.id, salesDocumentId, money(item.benefit), ctx.userId]
       );
     }
