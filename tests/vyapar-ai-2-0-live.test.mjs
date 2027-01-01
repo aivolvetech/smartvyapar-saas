@@ -38,12 +38,22 @@ test(
       api = await startApi();
       // Isolated QA Tenant A and Outsider Tenant B from fixture()
       const f = await fixture(admin, auth);
-      await admin.query(
-        `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
-         SELECT $1, code, true FROM sv_control.feature_catalog
-         ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
-        [f.tenant]
-      );
+      for (const tid of [f.tenant, f.otherTenant]) {
+        await admin.query(
+          `INSERT INTO sv_control.entitlement(tenant_id, feature_code, enabled)
+           SELECT $1, code, true FROM sv_control.feature_catalog
+           ON CONFLICT (tenant_id, feature_code) DO UPDATE SET enabled = true`,
+          [tid]
+        );
+        await admin.query(
+          `INSERT INTO sv_control.ai_tenant_config
+             (tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled, provider_mode)
+           VALUES ($1, true, true, true, true, 'DETERMINISTIC')
+           ON CONFLICT (tenant_id) DO UPDATE SET
+             ai_enabled=true, bi_enabled=true, action_agent_enabled=true, multi_step_workflow_enabled=true, provider_mode='DETERMINISTIC'`,
+          [tid]
+        );
+      }
       await admin.query(
         `UPDATE sv_control.membership
          SET grants = grants || ARRAY[
@@ -51,16 +61,8 @@ test(
            'ai.knowledge.read','ai.knowledge.manage','ai.diagnostics.read','ai.recommendations.read',
            'products.create','products.update','inventory.read','accounting.read','sales.read','purchase.read','import.history.read'
          ]::text[]
-         WHERE tenant_id = $1 AND user_id = $2`,
-        [f.tenant, f.owner.id]
-      );
-      await admin.query(
-        `INSERT INTO sv_control.ai_tenant_config
-           (tenant_id, ai_enabled, bi_enabled, action_agent_enabled, multi_step_workflow_enabled, provider_mode)
-         VALUES ($1, true, true, true, true, 'DETERMINISTIC')
-         ON CONFLICT (tenant_id) DO UPDATE SET
-           ai_enabled=true, bi_enabled=true, action_agent_enabled=true, multi_step_workflow_enabled=true, provider_mode='DETERMINISTIC'`,
-        [f.tenant]
+         WHERE (tenant_id = $1 AND user_id = $2) OR (tenant_id = $3 AND user_id = $4)`,
+        [f.tenant, f.owner.id, f.otherTenant, f.outsider.id]
       );
 
       // Second permission level inside Tenant A: Viewer without manage/admin AI rights

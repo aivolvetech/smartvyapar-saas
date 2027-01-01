@@ -2,7 +2,7 @@
 
 **Product:** Smart Vyapar RDMS (AIVOLVE Tech)  
 **Branch:** `feature/vyapar-ai-2-0-enterprise-copilot` (based cleanly on verified PR #40 `8dc24d3ee42c39e38a1304a6b561e17804646192`)  
-**Catalog Version:** `2027.01-vyapar-ai-2.0` · **Additive Migration:** `057_vyapar_ai_2_0_copilot.sql`
+**Catalog Version:** `2027.01-vyapar-ai-2.0` · **Additive Migration:** `057_vyapar_ai_2_0_copilot.sql` (unapplied; during combined integration with Codex `057_financial_year_lifecycle.sql`, coordinate sequencing `057` FY lifecycle -> `058` Vyapar AI 2.0, keeping `000`–`056` unchanged)
 
 ---
 
