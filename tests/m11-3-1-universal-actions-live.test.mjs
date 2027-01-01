@@ -303,6 +303,12 @@ test(
          SELECT $1, $2, license_type_id, 'ACTIVE', now() + interval '30 days', $3 FROM sv_control.license_assignment WHERE tenant_id=$1 AND user_id=$3 LIMIT 1`,
         [f.tenant, acctUser.id, f.owner.id]
       );
+      await admin.query(
+        `INSERT INTO sv_data.user_branch_assignment (tenant_id, user_id, branch_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING`,
+        [f.tenant, acctUser.id, f.branch]
+      );
       const acctCapsRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/capabilities`, {
         headers: { cookie: acctUser.cookie, origin }
       });
@@ -325,9 +331,9 @@ test(
 
       // Under tenant_mfa_policy = DISABLED, persisted ai_action_plan.requires_mfa must be false (DEF-BE-04)
       await admin.query(
-        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_required_for_all, mfa_policy)
-         VALUES ($1, false, 'DISABLED')
-         ON CONFLICT (tenant_id) DO UPDATE SET mfa_required_for_all = false, mfa_policy = 'DISABLED'`,
+        `INSERT INTO sv_control.tenant_settings (tenant_id, mfa_required_for_all, mfa_policy, mfa_policy_updated_at)
+         VALUES ($1, false, 'DISABLED', now() + interval '1 minute')
+         ON CONFLICT (tenant_id) DO UPDATE SET mfa_required_for_all = false, mfa_policy = 'DISABLED', mfa_policy_updated_at = now() + interval '1 minute'`,
         [f.tenant]
       );
       const vPrevRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/preview`, {
