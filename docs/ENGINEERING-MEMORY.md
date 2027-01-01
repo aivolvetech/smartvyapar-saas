@@ -32,6 +32,13 @@
 - **Verified**: SMTP failure root cause was loopback sandbox denial (`connect EACCES`), not an email regression. With approved loopback access the full unit suite passed **137/137**. Synthetic Chromium harnesses passed and produced evidence under `docs/qa/evidence/unified-vyapar-ai/`.
 - **Evidence boundary**: The screenshots and harnesses are clearly labeled synthetic/component-level. Authenticated live backend acceptance, MFA, RLS, cross-tenant isolation, unknown transaction outcomes, and hosted staging remain unverified because no authorized synthetic accounts or disposable database configuration is present.
 
+## MFA authenticator QR enrollment closure (2027-01-01)
+
+- **Root cause:** The shared `MfaPanel` rendered only a backend-provided `qrCode`, while the Better Auth adapter returns the authoritative `totpURI` and manual secret but does not provide an image. This left the QR area empty despite a valid provisioning URI.
+- **Implemented:** Added the vetted local `qrcode` dependency and browser-side `QRCode.toDataURL(totpUri)` generation in the shared `MfaPanel`, used by Client Portal and Platform Admin. Added loading/error fallback, prominent QR presentation, manual key/URI fallback, and safe cleanup on enrollment restart/cancel. No backend, migration, auth policy or secret-storage behavior changed.
+- **Verified:** Full build, typecheck, lint, secret scan, dependency audit, Prisma validation and 167/167 unit tests passed. Focused Chromium regression confirmed local QR rendering, restart replacement and cancellation cleanup with synthetic redacted test data.
+- **Planned / blocked:** Authorized live Client Portal and Platform Admin enrollment, QR decoding against a real staging provisioning URI, valid/invalid OTP verification, recovery-code use and MFA login/logout remain pending isolated credentials and owner-approved staging access. No live authenticator secret was captured or logged.
+
 ## M11.2 Vyapar AI Business Intelligence Assistant (2026-12-30)
 
 - **Implemented**: Created isolated `feature/m11-2-vyapar-ai-business-intelligence` from verified PR #30 head `df6faff03f86785ee32ffb2efd8ae7d23b3d41b7` (leaving PR #30, #31, #32 untouched).

@@ -106,6 +106,35 @@
 .shell {
   overflow-x: hidden;
 }
+.mfa-qr-enrollment {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+.mfa-qr-enrollment h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.mfa-qr-enrollment img {
+  display: block;
+  width: min(220px, 100%);
+  height: auto;
+  padding: 8px;
+  border: 1px solid #d9e0e8;
+  border-radius: 8px;
+  background: #fff;
+  image-rendering: pixelated;
+}
+.mfa-qr-enrollment p {
+  margin: 0;
+}
+.mfa-qr-hint {
+  max-width: 420px;
+  color: #657084;
+  font-size: 12px;
+  line-height: 1.45;
+}
 .shell .content {
   width: min(100%, 1920px);
   margin-inline: auto;
