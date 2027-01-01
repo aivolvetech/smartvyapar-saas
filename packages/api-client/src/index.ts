@@ -941,6 +941,16 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         payload
       ),
+    updateFinancialYear: (tenantId: string, financialYearId: string, payload: { organizationId?: string; code?: string; startsOn?: string; endsOn?: string }) =>
+      request<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}`, 'PATCH', payload
+      ),
+    closeFinancialYear: (tenantId: string, financialYearId: string) =>
+      request<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}/close`, 'POST'
+      ),
+    deleteFinancialYear: (tenantId: string, financialYearId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}`, 'DELETE'),
     getOrganizationSettings: (tenantId: string, orgId: string) =>
       request<OrganizationSettingsDto>(
         `/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(orgId)}/settings`
