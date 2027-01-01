@@ -6,7 +6,7 @@ import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
 import { createBetterAuthInstance } from '../apps/api/dist/auth/better-auth.server.js';
 import { buildXlsxBuffer } from '../apps/api/dist/onboarding-readiness/xlsx-ooxml.helper.js';
-import { createBaUserWithSession } from './better-auth-qa.mjs';
+import { createBaUserWithSession } from './helpers/better-auth-qa.mjs';
 import { baseUrl, fixture, localQa, origin, startApi, stopApi } from './helpers/sales-fixture.mjs';
 
 test(
