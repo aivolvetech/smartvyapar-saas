@@ -1032,6 +1032,9 @@ export class PurchaseSchemeService {
       documentDate: order.document_date
     });
     if (!preview.eligible) {
+      if (preview.reason?.includes('budget cap')) {
+        throw new ConflictException(preview.reason);
+      }
       throw new BadRequestException(preview.reason ?? 'Purchase scheme is not eligible for this order line');
     }
 
