@@ -42,6 +42,7 @@ import { PurchaseController } from './purchase/purchase.controller.js';
 import { PurchaseOrderService } from './purchase/purchase-order.service.js';
 import { PurchasePostingService } from './purchase/purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase/purchase-receipt.service.js';
+import { PurchaseTemplateService } from './purchase/purchase-template.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 import { AccountingController } from './accounting/accounting.controller.js';
@@ -132,6 +133,7 @@ import { DistributionReportService } from './distribution/distribution-report.se
     SalesPostingService,
     SalesSettlementService,
     PurchaseReceiptService,
+    PurchaseTemplateService,
     PurchasePostingService,
     AccountingService,
     FinancialEventProcessorService,

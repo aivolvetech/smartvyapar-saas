@@ -134,6 +134,33 @@ export const purchaseReversal = z.strictObject({
   reason: z.string().trim().min(3).max(300)
 });
 
+const templateLine = z.strictObject({
+  productId: uuidSchema,
+  uomId: uuidSchema,
+  quantity
+});
+export const purchaseTemplateCreate = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).optional(),
+  supplierId: uuidSchema.nullable().optional(),
+  organizationId: uuidSchema.nullable().optional(),
+  branchId: uuidSchema.nullable().optional(),
+  warehouseId: uuidSchema.nullable().optional(),
+  visibility: z.enum(['PERSONAL', 'SHARED']).default('PERSONAL'),
+  lines: z.array(templateLine).min(1).max(500)
+});
+export type PurchaseTemplateCreate = z.infer<typeof purchaseTemplateCreate>;
+export const purchaseTemplateEdit = purchaseTemplateCreate.extend({
+  version: z.number().int().positive()
+});
+export type PurchaseTemplateEdit = z.infer<typeof purchaseTemplateEdit>;
+export const purchaseTemplateList = z.object({
+  search: z.string().trim().max(80).optional(),
+  status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(25)
+});
+
 const directLine = orderInput.shape.lines.element.extend({
   locationId: uuidSchema.optional(),
   batchNumber: z.string().trim().min(1).max(80).optional(),

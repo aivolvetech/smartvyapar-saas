@@ -1,0 +1,34 @@
+.purchase-entry-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--rdms-border, #dfe1e5);
+  border-bottom: 1px solid var(--rdms-border, #dfe1e5);
+}
+.purchase-entry-tabs { display: flex; gap: 4px; margin-right: auto; }
+.purchase-entry-tabs button[aria-selected='true'] { color: #55406f; border-color: #8065aa; background: #f3eef8; }
+.purchase-upload-button { display: inline-flex; align-items: center; min-height: 34px; padding: 6px 10px; border: 1px solid #cfd1d7; border-radius: 4px; cursor: pointer; background: #fff; font-size: 13px; }
+.purchase-upload-button input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.purchase-bulk-panel, .purchase-import-preview { display: grid; gap: 10px; padding: 12px; margin: 10px 0 14px; border: 1px solid var(--rdms-border, #dfe1e5); background: #fbfbfc; }
+.purchase-bulk-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; color: #666371; font-size: 12px; }
+.purchase-bulk-toolbar label { display: grid; gap: 4px; color: #4d4b55; font-size: 11px; font-weight: 600; }
+.purchase-bulk-toolbar input { width: min(420px, 80vw); }
+.purchase-bulk-table-wrap { overflow-x: auto; max-height: 360px; border: 1px solid #e5e6ea; background: #fff; }
+.purchase-bulk-table { width: 100%; min-width: 680px; border-collapse: collapse; }
+.purchase-bulk-table th, .purchase-bulk-table td { padding: 7px 9px; border-bottom: 1px solid #ececf0; text-align: left; font-size: 12px; }
+.purchase-bulk-table th { position: sticky; top: 0; z-index: 1; background: #f3f3f5; color: #55535d; font-size: 11px; }
+.purchase-bulk-table td:nth-child(3), .purchase-bulk-table th:nth-child(3), .purchase-bulk-table td:nth-child(4), .purchase-bulk-table th:nth-child(4) { text-align: right; }
+.purchase-bulk-table small { display: block; color: #7a7782; font-size: 10px; margin-top: 2px; }
+.purchase-bulk-table input { width: 110px; min-height: 30px; text-align: right; }
+.purchase-empty { padding: 16px; color: #6b6872; text-align: center; }
+.purchase-import-errors { display: grid; gap: 3px; color: #9d2e2e; font-size: 12px; }
+.purchase-import-errors p { margin: 0; }
+@media (max-width: 700px) {
+  .purchase-entry-tabs { width: 100%; margin-right: 0; }
+  .purchase-entry-tabs button { flex: 1; }
+  .purchase-bulk-toolbar input { width: 100%; }
+  .purchase-bulk-toolbar label { width: 100%; }
+}

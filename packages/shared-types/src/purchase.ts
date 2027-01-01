@@ -72,6 +72,41 @@ export interface PurchaseOrderData {
   lines: PurchaseOrderLineInput[];
 }
 
+export type PurchaseTemplateVisibility = 'PERSONAL' | 'SHARED';
+export type PurchaseTemplateStatus = 'ACTIVE' | 'ARCHIVED';
+export interface PurchaseTemplateLineDto {
+  id: string;
+  line_number: number;
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  uom_id: string;
+  uom_code: string;
+  quantity: string;
+  current_purchase_price: string | null;
+  active: boolean;
+  archived: boolean;
+}
+export interface PurchaseTemplateSummary {
+  id: string;
+  name: string;
+  description: string;
+  supplier_id: string | null;
+  organization_id: string | null;
+  branch_id: string | null;
+  warehouse_id: string | null;
+  visibility: PurchaseTemplateVisibility;
+  status: PurchaseTemplateStatus;
+  owner_user_id: string;
+  version: number;
+  line_count: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface PurchaseTemplateDetail extends PurchaseTemplateSummary {
+  lines: PurchaseTemplateLineDto[];
+}
+
 export interface PurchasePostingRequest {
   idempotencyKey: string;
   documentDate: string;

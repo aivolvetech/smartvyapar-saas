@@ -50,6 +50,8 @@ import type {
   PurchaseReceiptRequest,
   PurchaseReturnRequest,
   PurchaseStockTracking,
+  PurchaseTemplateDetail,
+  PurchaseTemplateSummary,
   ResolvedPriceDto,
   StandardMasterObjectApiName,
   StockAlertStatus,
@@ -3041,6 +3043,35 @@ export function createApiClient(config: ApiClientConfig) {
     },
     getPurchaseDocument: (tenantId: string, kind: PurchaseDocumentKind, id: string) =>
       request<PurchaseDocumentDetail>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}`),
+    listPurchaseTemplates: (tenantId: string, query?: { search?: string; status?: 'ACTIVE' | 'ARCHIVED'; offset?: number; limit?: number }) => {
+      const params = new URLSearchParams();
+      if (query?.search) params.set('search', query.search);
+      if (query?.status) params.set('status', query.status);
+      if (query?.offset !== undefined) params.set('offset', String(query.offset));
+      if (query?.limit !== undefined) params.set('limit', String(query.limit));
+      const suffix = params.toString() ? `?${params}` : '';
+      return request<{ items: PurchaseTemplateSummary[]; hasMore: boolean }>(`/tenants/${tenantId}/purchase/templates${suffix}`);
+    },
+    getPurchaseTemplate: (tenantId: string, id: string) =>
+      request<PurchaseTemplateDetail>(`/tenants/${tenantId}/purchase/templates/${id}`),
+    downloadPurchaseTemplateXlsx: (tenantId: string) =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(`/tenants/${tenantId}/purchase/templates/download/xlsx`),
+    previewPurchaseImport: (tenantId: string, input: { sourceFormat: 'CSV' | 'XLSX'; csvText?: string; xlsxBase64?: string }) =>
+      request<{ headers: string[]; rows: Array<Record<string, string>>; sourceFormat: 'CSV' | 'XLSX' }>(`/tenants/${tenantId}/purchase/imports/preview`, 'POST', input),
+    createPurchaseTemplate: (tenantId: string, input: {
+      name: string; description?: string; supplierId?: string | null; organizationId?: string | null;
+      branchId?: string | null; warehouseId?: string | null; visibility?: 'PERSONAL' | 'SHARED';
+      lines: Array<{ productId: string; uomId: string; quantity: string }>;
+    }) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates`, 'POST', input),
+    editPurchaseTemplate: (tenantId: string, id: string, input: {
+      name: string; description?: string; supplierId?: string | null; organizationId?: string | null;
+      branchId?: string | null; warehouseId?: string | null; visibility?: 'PERSONAL' | 'SHARED'; version: number;
+      lines: Array<{ productId: string; uomId: string; quantity: string }>;
+    }) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}`, 'PATCH', input),
+    archivePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/archive`, 'POST', { version }),
+    restorePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/restore`, 'POST', { version }),
+    clonePurchaseTemplate: (tenantId: string, id: string, name: string) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/clone`, 'POST', { name }),
+    deletePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}`, 'DELETE', { version }),
     quotePurchase: (tenantId: string, kind: 'ORDER' | 'INVOICE', input: PurchaseOrderData) =>
       request<{ currency: string; total: string; tax: string }>(
         `/tenants/${tenantId}/purchase/quotes/${kind}`,

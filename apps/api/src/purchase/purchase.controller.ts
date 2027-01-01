@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Inject,
@@ -31,6 +32,10 @@ import { purchaseCatalog } from './purchase-catalog.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 import { PurchasePostingService } from './purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase-receipt.service.js';
+import { PurchaseTemplateService } from './purchase-template.service.js';
+import { buildXlsxBuffer } from '../onboarding-readiness/xlsx-ooxml.helper.js';
+import { parseXlsxBase64 } from '../onboarding-readiness/xlsx-ooxml.helper.js';
+import { parseCsvText } from '../onboarding-readiness/csv-import.helper.js';
 import {
   createOrder,
   editOrder,
@@ -45,6 +50,9 @@ import {
   returnInput,
   debitNoteInput,
   purchaseReversal,
+  purchaseTemplateCreate,
+  purchaseTemplateEdit,
+  purchaseTemplateList,
   type PurchaseKind
 } from './purchase.schemas.js';
 
@@ -58,7 +66,8 @@ export class PurchaseController {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(PurchaseOrderService) private readonly orders: PurchaseOrderService,
     @Inject(PurchaseReceiptService) private readonly receipts: PurchaseReceiptService,
-    @Inject(PurchasePostingService) private readonly posting: PurchasePostingService
+    @Inject(PurchasePostingService) private readonly posting: PurchasePostingService,
+    @Inject(PurchaseTemplateService) private readonly templates: PurchaseTemplateService
   ) {}
 
   private async run<T>(
@@ -154,6 +163,83 @@ export class PurchaseController {
     return this.run(request, tenantId, query.kind, 'purchase.read', false, false, (client, ctx) =>
       this.orders.list(client, ctx, query)
     );
+  }
+
+  @Get('templates')
+  async listTemplates(@Req() request: Request, @Param('tenantId') tenantId: string, @Query() raw: unknown) {
+    const query = validateInput(purchaseTemplateList, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, (client, ctx) => this.templates.list(client, ctx, query));
+  }
+
+  @Get('templates/download/xlsx')
+  async downloadTemplateXlsx(@Req() request: Request, @Param('tenantId') tenantId: string) {
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () => ({
+      filename: 'purchase-order-template.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      base64Content: buildXlsxBuffer('Purchase Order', [['Product Code', 'Product Name', 'Quantity', 'UOM', 'Purchase Rate', 'Discount', 'Scheme Code', 'Remarks'], ['SKU-001', 'Example product', '10', 'PCS', '', '', '', '']]).toString('base64')
+    }));
+  }
+
+  @Post('imports/preview')
+  async previewPurchaseImport(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ sourceFormat: z.enum(['CSV', 'XLSX']), csvText: z.string().max(5_000_000).optional(), xlsxBase64: z.string().max(8_000_000).optional() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () => {
+      if (input.sourceFormat === 'CSV') {
+        if (!input.csvText) throw new BadRequestException('csvText is required');
+        const parsed = parseCsvText(input.csvText);
+        return { headers: parsed.headers, rows: parsed.rows.map((row) => row.values), sourceFormat: 'CSV' as const };
+      }
+      if (!input.xlsxBase64) throw new BadRequestException('xlsxBase64 is required');
+      const parsed = parseXlsxBase64(input.xlsxBase64);
+      return { headers: parsed.headers, rows: parsed.rows.map((row) => row.values), sourceFormat: 'XLSX' as const };
+    });
+  }
+
+  @Get('templates/:id')
+  async templateDetail(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, (client, ctx) => this.templates.detail(client, ctx, id));
+  }
+
+  @Post('templates')
+  async createTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(purchaseTemplateCreate, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.create', true, false, (client, ctx) => this.templates.create(client, ctx, input));
+  }
+
+  @Patch('templates/:id')
+  async editTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const input = validateInput(purchaseTemplateEdit, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.update(client, ctx, id, input));
+  }
+
+  @Post('templates/:id/archive')
+  async archiveTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.setStatus(client, ctx, id, 'ARCHIVED', version));
+  }
+
+  @Post('templates/:id/restore')
+  async restoreTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.setStatus(client, ctx, id, 'ACTIVE', version));
+  }
+
+  @Post('templates/:id/clone')
+  async cloneTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { name } = validateInput(z.strictObject({ name: z.string().trim().min(1).max(120) }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.create', true, false, (client, ctx) => this.templates.clone(client, ctx, id, name));
+  }
+
+  @Delete('templates/:id')
+  async deleteTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.delete', true, false, (client, ctx) => this.templates.remove(client, ctx, id, version));
   }
 
   @Get('documents/:kind/:id')
