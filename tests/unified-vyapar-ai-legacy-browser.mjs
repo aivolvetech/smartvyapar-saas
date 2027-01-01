@@ -69,6 +69,22 @@ try {
   await page.getByRole('button', { name: 'Confirm workflow', exact: true }).last().click();
   await page.getByText('Workflow completed', { exact: false }).first().waitFor();
 
+  await page.getByLabel('Message Vyapar AI').fill('Diagnose error');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('[VERIFIED] No active Warehouse configured', { exact: true }).first().waitFor();
+
+  await page.getByLabel('Message Vyapar AI').fill('Show recommendations');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('[WARNING] 3 low-stock items detected', { exact: true }).first().waitFor();
+
+  await page.getByLabel('Message Vyapar AI').fill('What is our policy?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('Wholesale Credit SOP (v2)', { exact: true }).first().waitFor();
+
+  await page.getByLabel('Message Vyapar AI').fill('Is e-invoice supported?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('GST E-Invoice Boundary', { exact: true }).first().waitFor();
+
   for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);

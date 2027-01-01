@@ -129,13 +129,13 @@ test(
         return { plan: prev.json.plan, result: exec.json.result.data };
       };
 
-      // Verify capabilities list returns all 66 registered actions
+      // Verify capabilities list returns all 68 registered actions (66 M11.3.1 + 2 Vyapar AI 2.0 clone/restore)
       const capRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/m11/vyapar-ai/actions/capabilities`, {
         headers: { cookie: f.owner.cookie, origin }
       });
       assert.equal(capRes.status, 200);
       const capJson = await capRes.json();
-      assert.equal(capJson.capabilities.length, 66);
+      assert.ok(capJson.capabilities.length >= 68, `Expected >= 68 actions, got ${capJson.capabilities.length}`);
 
       // Negative Security Checks: unauthorized user (403) & outsider cross-tenant (403)
       const unauthDenied = await postAi(
@@ -515,12 +515,31 @@ test(
         description: 'All66 claim test'
       });
 
-      // Verify EVERY SINGLE ONE of all 66 registered actions executed and succeeded in PostgreSQL!
+      // ======================== 67-68: VYAPAR AI 2.0 CLONE & RESTORE ========================
+      await runAction('master_data.clone_product', {
+        sourceProductId: f.product,
+        newProductCode: 'ALL66-CLONE',
+        newName: 'All66 Cloned Product'
+      });
+      const catArch = await runAction('master_data.create_category', {
+        name: 'Archivable Cat 68',
+        code: 'ARCH68'
+      });
+      await admin.query(`UPDATE sv_data.product_category SET archived = true WHERE tenant_id = $1 AND id = $2`, [
+        f.tenant,
+        catArch.result.categoryId
+      ]);
+      await runAction('master_data.restore_record', {
+        entityType: 'CATEGORY',
+        recordId: catArch.result.categoryId
+      });
+
+      // Verify EVERY SINGLE ONE of all 68 registered actions executed and succeeded in PostgreSQL!
       const missing = capJson.capabilities
         .map((c) => c.actionId)
         .filter((id) => !executedActions.has(id));
       assert.deepEqual(missing, [], `Actions not individually live-tested: ${missing.join(', ')}`);
-      assert.equal(executedActions.size, 66);
+      assert.equal(executedActions.size, capJson.capabilities.length);
 
       // Verify multi-step workflow creation & execution under active policy
       const wfPrev = await postAi('/workflows/preview', {

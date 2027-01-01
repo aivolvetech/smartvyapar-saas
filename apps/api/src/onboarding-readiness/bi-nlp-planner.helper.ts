@@ -245,18 +245,18 @@ export function planBiIntentDeterministically(
     };
   }
 
-  // 7. Accounting / Profit & Loss / Cash & Bank (prioritized when P&L, cash, bank, or combined AR+AP+revenue is asked)
+  // 7. Accounting / Profit & Loss / Cash & Bank / Cash Flow (prioritized when P&L, cash flow, bank, or combined AR+AP+revenue is asked)
   if (
-    /\b(accounting|account|profit|loss|cogs|revenue|expense|expenses|cash|bank|balance\s+sheet|trial\s+balance|pnl|p&l|voucher|munafa|kharcha)\b/i.test(
+    /\b(accounting|account|profit|profitability|margin|loss|cogs|revenue|expense|expenses|cash\s*flow|cash|bank|balance\s+sheet|trial\s+balance|pnl|p&l|voucher|munafa|kharcha)\b/i.test(
       lower
     ) ||
     /मुनाफा|नफा|खर्च|कैश|बैंक|लाभ/.test(text)
   ) {
     const focus = /\b(balance\s+sheet)\b/i.test(lower)
       ? 'balance_sheet'
-      : /\b(pnl|p&l|profit\s+and\s+loss)\b/i.test(lower)
+      : /\b(pnl|p&l|profit\s+and\s+loss|profitability|margin)\b/i.test(lower)
         ? 'pnl'
-        : /\b(cash|bank)\b/i.test(lower)
+        : /\b(cash|cash\s*flow|bank)\b/i.test(lower)
           ? 'cash_bank'
           : 'overview';
     return {

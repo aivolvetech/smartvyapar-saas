@@ -48,6 +48,22 @@ export function normalizeVyaparAiAnswer(value: unknown): VyaparAiStructuredAnswe
     toolsExecuted: Array.isArray(input.toolsExecuted) ? input.toolsExecuted : [],
     nextSteps: Array.isArray(input.nextSteps) ? input.nextSteps : [],
     clarificationOptions: Array.isArray(input.clarificationOptions) ? input.clarificationOptions : [],
+    recommendations: Array.isArray(input.recommendations) ? input.recommendations : [],
+    knowledgeCitations: Array.isArray(input.knowledgeCitations) ? input.knowledgeCitations : [],
+    systemKnowledge: Array.isArray(input.systemKnowledge) ? input.systemKnowledge : [],
+    diagnosis:
+      input.diagnosis && typeof input.diagnosis === 'object'
+        ? {
+            issueSummary:
+              typeof input.diagnosis.issueSummary === 'string' ? input.diagnosis.issueSummary : '',
+            verifiedCauses: Array.isArray(input.diagnosis.verifiedCauses)
+              ? input.diagnosis.verifiedCauses
+              : [],
+            possibleCauses: Array.isArray(input.diagnosis.possibleCauses)
+              ? input.diagnosis.possibleCauses
+              : []
+          }
+        : null,
     table: table
       ? {
           ...table,
@@ -304,6 +320,77 @@ function AnswerCards({
             <button type="button" key={option} onClick={() => onPrompt(option)}>
               {option}
             </button>
+          ))}
+        </div>
+      )}
+      {answer.diagnosis && (
+        <div className="vyapar-ai-registry">
+          <strong>{answer.diagnosis.issueSummary}</strong>
+          {[...answer.diagnosis.verifiedCauses, ...answer.diagnosis.possibleCauses].map((cause) => (
+            <div key={cause.code}>
+              <strong>
+                [{cause.certainty}] {cause.title}
+              </strong>
+              <span>{cause.explanation}</span>
+              {cause.setupRoute && (
+                <button type="button" onClick={() => onNavigate(cause.setupRoute!)}>
+                  Open {cause.setupRoute}
+                </button>
+              )}
+              {cause.suggestedActionPrompt && (
+                <button type="button" onClick={() => onPrompt(cause.suggestedActionPrompt!)}>
+                  {cause.suggestedActionPrompt}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.recommendations?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>Recommended next actions</strong>
+          {(answer.recommendations ?? []).map((rec) => (
+            <div key={rec.key}>
+              <strong>
+                [{rec.severity}] {rec.title}
+              </strong>
+              <span>{rec.evidence}</span>
+              <button type="button" onClick={() => onNavigate(rec.route)}>
+                Open {rec.route}
+              </button>
+              {rec.suggestedPrompt && (
+                <button type="button" onClick={() => onPrompt(rec.suggestedPrompt!)}>
+                  {rec.suggestedPrompt}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.knowledgeCitations?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>Tenant Knowledge Base citations (reference only)</strong>
+          {(answer.knowledgeCitations ?? []).map((cite) => (
+            <div key={`${cite.documentId}:${cite.heading ?? cite.excerpt.slice(0, 20)}`}>
+              <strong>
+                {cite.documentTitle} (v{cite.version})
+              </strong>
+              <span>{cite.excerpt}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.systemKnowledge?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>System documentation</strong>
+          {(answer.systemKnowledge ?? []).map((entry) => (
+            <div key={entry.key}>
+              <strong>{entry.title}</strong>
+              <span>{entry.description}</span>
+              <button type="button" onClick={() => onNavigate(entry.navigationRoute)}>
+                Open {entry.navigationRoute}
+              </button>
+            </div>
           ))}
         </div>
       )}

@@ -54,6 +54,19 @@ const toggleProductStatusSchema = z.object({
   archived: z.boolean()
 });
 
+const cloneProductSchema = z.object({
+  productRef: z.string().trim().min(1).max(160).optional(),
+  sourceProductId: z.string().uuid().optional(),
+  newProductCode: z.string().trim().min(1).max(64).optional(),
+  newName: z.string().trim().min(1).max(200).optional()
+});
+
+const restoreRecordSchema = z.object({
+  entityType: z.enum(['PRODUCT', 'CATEGORY', 'BRAND']).default('PRODUCT'),
+  recordId: z.string().uuid().optional(),
+  recordRef: z.string().trim().min(1).max(160).optional()
+});
+
 const createCustomerSchema = z.object({
   customerCode: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(200).optional(),
@@ -381,6 +394,148 @@ export function buildMasterOrgActionDefinitions(deps: MasterOrgHandlerDeps): Bus
           recordReferences: [{ entityType: 'product', id: res.id, codeOrNumber: res.product_code, label: res.name }],
           data: { productId: res.id, archived: res.archived },
           message: `Product "${res.name}" ${res.archived ? 'archived' : 'restored'}.`
+        };
+      }
+    },
+    {
+      actionId: 'master_data.clone_product',
+      version: '1.0.0',
+      category: 'MASTER_DATA',
+      title: 'Clone Product',
+      description: 'Clone an existing product catalog item with a new unique product code and name.',
+      supportedIntents: ['clone product', 'duplicate product', 'copy product'],
+      inputSchema: cloneProductSchema,
+      requiredFields: ['productRef'],
+      requiredPermissions: ['products.create'],
+      requiredFeature: null,
+      requiredModule: 'master_data',
+      riskLevel: 'LOW',
+      requiresConfirmation: true,
+      requiresMfa: false,
+      supportsApprovalWorkflow: false,
+      supportsReversal: false,
+      reversalActionId: null,
+      async resolveAndValidate(runtime, raw) {
+        const parsed = cloneProductSchema.safeParse(raw);
+        if (!parsed.success) return { valid: false, validationErrors: parsed.error.issues.map((i) => i.message) };
+        const ref = parsed.data.sourceProductId ?? parsed.data.productRef;
+        if (!ref) return { valid: false, missingFields: ['productRef'], clarificationPrompt: 'Which product should be cloned?' };
+        const prod = await resolveProductRef(runtime.client, runtime.ctx.tenantId, ref);
+        if (prod.status === 'NOT_FOUND') return { valid: false, missingFields: ['productRef'], clarificationPrompt: `No product matched "${ref}".` };
+        if (prod.status === 'AMBIGUOUS') return { valid: false, missingFields: ['productRef'], clarificationPrompt: `Multiple products matched "${ref}".`, clarificationOptions: prod.options };
+        const suffix = randomBytes(2).toString('hex').toUpperCase();
+        const newProductCode = parsed.data.newProductCode || `${prod.product.product_code}-COPY-${suffix}`;
+        const newName = parsed.data.newName || `${prod.product.name} (Copy ${suffix})`;
+        return {
+          valid: true,
+          normalizedInput: {
+            sourceProductId: prod.product.id,
+            sourceProduct: prod.product,
+            newProductCode,
+            newName
+          }
+        };
+      },
+      async buildPreview(_runtime, input) {
+        return {
+          actionId: 'master_data.clone_product',
+          actionVersion: '1.0.0',
+          category: 'MASTER_DATA',
+          riskLevel: 'LOW',
+          title: 'Clone Product',
+          summary: `Clone "${input.sourceProduct.name}" (${input.sourceProduct.product_code}) into new code ${input.newProductCode}.`,
+          resolvedRecords: [{ entityType: 'product', id: input.sourceProductId, codeOrNumber: input.sourceProduct.product_code, label: input.sourceProduct.name }],
+          requiredApprovals: [],
+          warnings: [],
+          dependencies: [],
+          requiresMfa: false,
+          expiresAt: defaultExpiresAt(),
+          payload: { sourceProductId: input.sourceProductId, newProductCode: input.newProductCode, newName: input.newName }
+        };
+      },
+      async execute(runtime, input) {
+        const cloned = await deps.catalog.cloneProduct(
+          runtime.client,
+          runtime.ctx.tenantId,
+          runtime.ctx,
+          input.sourceProductId,
+          { newProductCode: input.newProductCode, newName: input.newName }
+        );
+        return {
+          recordReferences: [{ entityType: 'product', id: cloned.id, codeOrNumber: cloned.product_code, label: cloned.name }],
+          data: { productId: cloned.id, productCode: cloned.product_code },
+          message: `Product cloned cleanly as "${cloned.name}" (${cloned.product_code}).`
+        };
+      }
+    },
+    {
+      actionId: 'master_data.restore_record',
+      version: '1.0.0',
+      category: 'MASTER_DATA',
+      title: 'Restore Archived Master Record',
+      description: 'Safely unarchive an archived Product, Category, or Brand without bypassing duplicate checks.',
+      supportedIntents: ['restore product', 'unarchive category', 'restore brand'],
+      inputSchema: restoreRecordSchema,
+      requiredFields: ['entityType', 'recordId'],
+      requiredPermissions: ['products.update'],
+      requiredFeature: null,
+      requiredModule: 'master_data',
+      riskLevel: 'MEDIUM',
+      requiresConfirmation: true,
+      requiresMfa: false,
+      supportsApprovalWorkflow: false,
+      supportsReversal: false,
+      reversalActionId: null,
+      async resolveAndValidate(runtime, raw) {
+        const parsed = restoreRecordSchema.safeParse(raw);
+        if (!parsed.success) return { valid: false, validationErrors: parsed.error.issues.map((i) => i.message) };
+        const { entityType, recordId, recordRef } = parsed.data;
+        if (entityType === 'PRODUCT' && !recordId && recordRef) {
+          const r = (
+            await runtime.client.query<{ id: string; code: string; name: string }>(
+              `SELECT id, product_code AS code, name FROM sv_data.product
+               WHERE tenant_id = $1 AND archived = true AND (lower(product_code) = lower($2) OR name ILIKE '%' || $2 || '%')
+               LIMIT 2`,
+              [runtime.ctx.tenantId, recordRef]
+            )
+          ).rows;
+          if (r.length === 1) {
+            return { valid: true, normalizedInput: { entityType, recordId: r[0]!.id, label: `${r[0]!.name} (${r[0]!.code})` } };
+          }
+          return { valid: false, missingFields: ['recordId'], clarificationPrompt: `Archived product "${recordRef}" not uniquely found.` };
+        }
+        if (!recordId) return { valid: false, missingFields: ['recordId'], clarificationPrompt: 'Provide the archived record ID to restore.' };
+        return { valid: true, normalizedInput: { entityType, recordId, label: recordId } };
+      },
+      async buildPreview(_runtime, input) {
+        return {
+          actionId: 'master_data.restore_record',
+          actionVersion: '1.0.0',
+          category: 'MASTER_DATA',
+          riskLevel: 'MEDIUM',
+          title: `Restore Archived ${input.entityType}`,
+          summary: `Restore archived ${input.entityType} (${input.label}) to active status.`,
+          resolvedRecords: [],
+          requiredApprovals: [],
+          warnings: [],
+          dependencies: [],
+          requiresMfa: false,
+          expiresAt: defaultExpiresAt(),
+          payload: { entityType: input.entityType, recordId: input.recordId }
+        };
+      },
+      async execute(runtime, input) {
+        if (input.entityType === 'CATEGORY') {
+          await deps.catalog.setCategoryArchived(runtime.client, runtime.ctx.tenantId, runtime.ctx, input.recordId, false);
+        } else if (input.entityType === 'BRAND') {
+          await deps.catalog.setBrandArchived(runtime.client, runtime.ctx.tenantId, runtime.ctx, input.recordId, false);
+        } else {
+          await deps.catalog.setProductArchived(runtime.client, runtime.ctx.tenantId, runtime.ctx, input.recordId, false);
+        }
+        return {
+          recordReferences: [{ entityType: input.entityType.toLowerCase(), id: input.recordId, codeOrNumber: input.recordId.slice(0, 8), label: `Restored ${input.entityType}` }],
+          data: { restored: true, entityType: input.entityType, recordId: input.recordId },
+          message: `Archived ${input.entityType} restored cleanly.`
         };
       }
     },

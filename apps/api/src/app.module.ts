@@ -55,6 +55,9 @@ import { BiToolRegistryService } from './onboarding-readiness/bi-tool-registry.s
 import { AiProviderAdapterService } from './onboarding-readiness/ai-provider-adapter.service.js';
 import { BusinessActionRegistryService } from './onboarding-readiness/business-action-registry.service.js';
 import { ActionWorkflowEngineService } from './onboarding-readiness/action-workflow-engine.service.js';
+import { ErrorDiagnosisService } from './onboarding-readiness/error-diagnosis.service.js';
+import { RecommendationsService } from './onboarding-readiness/recommendations.service.js';
+import { TenantKnowledgeBaseService } from './onboarding-readiness/tenant-knowledge-base.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -144,6 +147,9 @@ import { DistributionReportService } from './distribution/distribution-report.se
     AiProviderAdapterService,
     BusinessActionRegistryService,
     ActionWorkflowEngineService,
+    ErrorDiagnosisService,
+    TenantKnowledgeBaseService,
+    RecommendationsService,
     VyaparAiService
   ]
 })
