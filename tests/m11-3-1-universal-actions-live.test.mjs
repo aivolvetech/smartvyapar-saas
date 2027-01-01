@@ -308,8 +308,9 @@ test(
       });
       assert.equal(acctCapsRes.status, 200);
       const acctCaps = await acctCapsRes.json();
-      assert.equal(acctCaps.find((c) => c.actionId === 'accounting.create_voucher')?.authorizedForUser, true);
-      assert.equal(acctCaps.find((c) => c.actionId === 'sales.create_order')?.authorizedForUser, false);
+      assert.ok(Array.isArray(acctCaps.capabilities));
+      assert.equal(acctCaps.capabilities.find((c) => c.actionId === 'accounting.create_voucher')?.authorizedForUser, true);
+      assert.equal(acctCaps.capabilities.find((c) => c.actionId === 'sales.create_order')?.authorizedForUser, false);
 
       // Initialize accounting book + verify delegated non-admin executes accounting.create_voucher cleanly
       const acctInitRes = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/accounting/initialize`, {

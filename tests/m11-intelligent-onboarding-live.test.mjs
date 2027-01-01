@@ -314,9 +314,15 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       effectiveDate: today,
       idempotencyKey: `m11-os-${f.tenant}`
     });
-    const stockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1`, [f.tenant])).rows[0];
-    assert.equal(stockRow.q, '10.000000');
-    assert.equal(stockRow.v, '150.0000');
+    const wh1StockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2`, [f.tenant, f.warehouse])).rows[0];
+    assert.equal(wh1StockRow.q, '10.000000');
+    assert.equal(wh1StockRow.v, '150.0000');
+    const wh2StockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2`, [f.tenant, wh2])).rows[0];
+    assert.equal(wh2StockRow.q, '5.000000');
+    assert.equal(wh2StockRow.v, '75.0000');
+    const tenantStockTotal = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1`, [f.tenant])).rows[0];
+    assert.equal(tenantStockTotal.q, '15.000000');
+    assert.equal(tenantStockTotal.v, '225.0000');
 
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'OPENING_CUSTOMER_BALANCE',
