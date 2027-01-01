@@ -50,7 +50,24 @@ test('custom object rendering filters visible fields by runtime read and edit pe
   assert.match(dynamic, /metadata=\{objectViewMetadata\}/);
 });
 
-test('Platform Admin tenant list and detail use the common object view framework', () => {
+test('Platform Admin and all client modules use shared RecordViews without overlapping table-cell flexbox', () => {
+  const views = fs.readFileSync(new URL('../packages/ui/src/RecordViews.tsx', import.meta.url), 'utf8');
+  assert.match(views, /<td><div className="object-row-actions">/);
+  assert.doesNotMatch(views, /<td className="object-row-actions">/);
+
+  for (const relPath of [
+    '../apps/client-web/src/accounting/AccountingWorkspace.tsx',
+    '../apps/client-web/src/sales/SalesWorkspace.tsx',
+    '../apps/client-web/src/distribution/DistributionWorkspace.tsx',
+    '../apps/client-web/src/distribution/AdvancedDistributionWorkspace.tsx',
+    '../apps/client-web/src/customization/DynamicObjectWorkspace.tsx',
+    '../apps/client-web/src/setup/CompanyOrgSettingsPanel.tsx',
+    '../apps/platform-admin/src/main.tsx'
+  ]) {
+    const src = fs.readFileSync(new URL(relPath, import.meta.url), 'utf8');
+    assert.match(src, /<ObjectListView/, `${relPath} must use shared ObjectListView`);
+  }
+
   const platform = fs.readFileSync(new URL('../apps/platform-admin/src/main.tsx', import.meta.url), 'utf8');
   assert.match(platform, /<ObjectListView\s+objectApiName="tenant"/);
   assert.match(platform, /<RecordDetail\s+objectApiName="tenant"/);

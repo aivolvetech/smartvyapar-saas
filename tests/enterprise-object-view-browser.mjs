@@ -236,7 +236,25 @@ try {
   await cPage.screenshot({ path: path.join(artifactDir, 'client-unified-ai-1440.png'), fullPage: true });
   await cPage.locator('div[aria-label="Vyapar AI workspace"]').getByRole('button', { name: 'Close', exact: true }).click();
 
-  // Return to Products & test all 6 viewports
+  // Verify shared ObjectListView row actions & RecordDetail across multiple modules (Customers, Products) without column overlap
+  for (const modLabel of ['Customers', 'Products']) {
+    await navigateWorkspace(cPage, modLabel);
+    await cPage.waitForLoadState('networkidle');
+    await cPage.locator('table:visible').first().waitFor();
+    const rowActionCell = cPage.locator('table:visible tbody tr td .object-row-actions').first();
+    if (await rowActionCell.count()) {
+      const overlap = await cPage.evaluate(() => {
+        const div = document.querySelector('table tbody tr td .object-row-actions');
+        const td = div?.closest('td');
+        const prevTd = td?.previousElementSibling;
+        if (!div || !prevTd) return false;
+        return div.getBoundingClientRect().left < prevTd.getBoundingClientRect().right - 1;
+      });
+      assert.equal(overlap, false, `${modLabel} .object-row-actions overlaps adjacent column`);
+      await rowActionCell.getByRole('button', { name: 'Open', exact: true }).click();
+      await cPage.locator('.object-record-fields:visible').first().waitFor();
+    }
+  }
   await navigateWorkspace(cPage, 'Products');
   await cPage.waitForLoadState('networkidle');
   for (const vp of VIEWPORTS) {

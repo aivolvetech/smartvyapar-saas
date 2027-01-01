@@ -311,17 +311,32 @@ test(
       ).rows[0].c;
       assert.equal(poCountBefore, 0);
 
-      // 4. Draft Purchase Order + Scheme Application + Concurrent Budget Cap + Existing PO->GRN->Invoice Intact
-      const poCreate = await reqApi('POST', '/purchase/orders', {
-        idempotencyKey: `po-scheme-${randomBytes(4).toString('hex')}`,
+      // 4. Draft Purchase Order + Scheme Application + Duplicate Prevention + Concurrent Budget Cap + Existing PO->GRN->Invoice Intact
+      const po1IdempotencyKey = `po-scheme-${randomBytes(4).toString('hex')}`;
+      const po1Body = {
+        idempotencyKey: po1IdempotencyKey,
         organizationId: f.organization,
         branchId: f.branch,
         warehouseId: f.warehouse,
         supplierId: f.supplier,
         documentDate: today,
         lines: [{ productId: f.product, uomId: f.uom, quantity: '10', unitPrice: '50', unitDiscount: '0' }]
-      });
+      };
+      const poCreate = await reqApi('POST', '/purchase/orders', po1Body);
       assert.equal(poCreate.status, 201);
+      // Duplicate prevention: exact idempotent replay returns same PO; mismatched payload returns 409; DB row count stays 1
+      const poReplay = await reqApi('POST', '/purchase/orders', po1Body);
+      assert.ok([200, 201].includes(poReplay.status));
+      assert.equal(poReplay.json.id, poCreate.json.id);
+      const poConflictReplay = await reqApi('POST', '/purchase/orders', {
+        ...po1Body,
+        lines: [{ productId: f.product, uomId: f.uom, quantity: '11', unitPrice: '50', unitDiscount: '0' }]
+      });
+      assert.equal(poConflictReplay.status, 409);
+      const poCountAfterReplay = (
+        await admin.query(`SELECT count(*)::int AS c FROM sv_data.purchase_document WHERE tenant_id=$1 AND kind='ORDER'`, [f.tenant])
+      ).rows[0].c;
+      assert.equal(poCountAfterReplay, 1);
       const poDetail = await reqApi('GET', `/purchase/documents/ORDER/${poCreate.json.id}`);
       const lineId = poDetail.json.lines[0].id;
 
@@ -382,29 +397,96 @@ test(
       const cnfPo = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/actions/CONFIRM`, { version: 3 });
       assert.equal(cnfPo.status, 201);
 
-      const grnRes = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/receipts`, {
-        idempotencyKey: `grn-${randomBytes(4).toString('hex')}`,
+      const grnKey = `grn-${randomBytes(4).toString('hex')}`;
+      const grnBody = {
+        idempotencyKey: grnKey,
         documentDate: today,
         reference: `GRN-REF-${randomBytes(3).toString('hex')}`,
         lines: [{ orderLineId: lineId, quantity: '10' }]
-      });
+      };
+      const grnRes = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/receipts`, grnBody);
       assert.equal(grnRes.status, 201);
+      const grnReplay = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/receipts`, grnBody);
+      assert.ok([200, 201].includes(grnReplay.status));
+      assert.equal(grnReplay.json.id, grnRes.json.id);
 
       const grnDetail = await reqApi('GET', `/purchase/documents/RECEIPT/${grnRes.json.id}`);
-      const invRes = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/invoices`, {
-        idempotencyKey: `pi-${randomBytes(4).toString('hex')}`,
+      const invKey = `pi-${randomBytes(4).toString('hex')}`;
+      const invBody = {
+        idempotencyKey: invKey,
         documentDate: today,
         reference: `SUP-INV-${randomBytes(3).toString('hex')}`,
         matching: 'THREE_WAY',
         lines: [{ sourceLineId: grnDetail.json.lines[0].id, quantity: '10' }]
-      });
+      };
+      const invRes = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/invoices`, invBody);
       assert.equal(invRes.status, 201);
+      const invReplay = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/invoices`, invBody);
+      assert.ok([200, 201].includes(invReplay.status));
+      assert.equal(invReplay.json.id, invRes.json.id);
 
-      // Verify stock = 10.000000 once (not 20) and archiving/deleting template leaves PO intact
+      // Financial & Inventory Reconciliation against actual PostgreSQL ledger rows (plus no double stock or scheme mutation of posted docs)
+      const invSummary = (
+        await admin.query(
+          `SELECT count(*)::int AS move_count, coalesce(sum(itl.base_quantity), 0)::text AS qty_total
+           FROM sv_data.inventory_transaction_line itl
+           JOIN sv_data.inventory_transaction it ON (it.tenant_id, it.id) = (itl.tenant_id, itl.transaction_id)
+           WHERE itl.tenant_id=$1 AND itl.product_id=$2 AND it.transaction_type='GOODS_RECEIPT'`,
+          [f.tenant, f.product]
+        )
+      ).rows[0];
+      assert.equal(invSummary.move_count, 1);
+      assert.equal(Number(invSummary.qty_total), 10);
       const bal = (
         await admin.query(`SELECT coalesce(sum(sellable_qty), 0)::text AS qty FROM sv_data.inventory_balance WHERE tenant_id=$1 AND product_id=$2`, [f.tenant, f.product])
       ).rows[0].qty;
       assert.equal(Number(bal), 10);
+
+      const postedDocs = (
+        await admin.query(
+          `SELECT kind, total::text FROM sv_data.purchase_document
+           WHERE tenant_id=$1 AND id IN ($2, $3, $4)`,
+          [f.tenant, poCreate.json.id, grnRes.json.id, invRes.json.id]
+        )
+      ).rows;
+      assert.equal(postedDocs.length, 3);
+      for (const docRow of postedDocs) {
+        assert.equal(docRow.total, '500.0000');
+      }
+      const matchSum = (
+        await admin.query(
+          `SELECT count(*)::int AS match_rows, coalesce(sum(m.base_quantity), 0)::text AS matched_qty
+           FROM sv_data.purchase_document_match m
+           JOIN sv_data.purchase_document_line pl ON (pl.tenant_id, pl.id) = (m.tenant_id, m.line_id)
+           WHERE m.tenant_id=$1 AND pl.document_id=$2`,
+          [f.tenant, invRes.json.id]
+        )
+      ).rows[0];
+      assert.equal(matchSum.match_rows, 1);
+      assert.equal(Number(matchSum.matched_qty), 10);
+
+      const appliedOnPostedPo = (
+        await admin.query(
+          `SELECT status, financial_settlement_status, preview_discount_amount::text
+           FROM sv_data.purchase_applied_scheme
+           WHERE tenant_id=$1 AND purchase_order_id=$2`,
+          [f.tenant, poCreate.json.id]
+        )
+      ).rows[0];
+      assert.equal(appliedOnPostedPo.status, 'APPLIED');
+      assert.equal(appliedOnPostedPo.financial_settlement_status, 'PENDING_FINANCIAL_APPROVAL');
+      assert.equal(appliedOnPostedPo.preview_discount_amount, '50.0000');
+
+      const ledgerCheck = (
+        await admin.query(
+          `SELECT coalesce(sum(jl.debit), 0)::text AS debits, coalesce(sum(jl.credit), 0)::text AS credits
+           FROM sv_data.journal_entry_line jl
+           JOIN sv_data.journal_entry je ON (je.tenant_id, je.id) = (jl.tenant_id, jl.journal_id)
+           WHERE je.tenant_id=$1`,
+          [f.tenant]
+        )
+      ).rows[0];
+      assert.equal(Number(ledgerCheck.debits), Number(ledgerCheck.credits));
 
       // Expired scheme check (past-dated scheme rejected in preview)
       const pastDate = '2024-01-10';
@@ -442,16 +524,90 @@ test(
       assert.equal(expPreview.json.eligible, false);
       assert.match(expPreview.json.reason, /validity/);
 
-      // Concurrent reservation safety check under tight remaining budget cap
+      // Concurrent reservation safety check across TWO DISTINCT Draft POs under remaining 25.0000 budget cap
+      const po3Create = await reqApi('POST', '/purchase/orders', {
+        idempotencyKey: `po3-cap-${randomBytes(4).toString('hex')}`,
+        organizationId: f.organization,
+        branchId: f.branch,
+        warehouseId: f.warehouse,
+        supplierId: f.supplier,
+        documentDate: today,
+        lines: [{ productId: f.product, uomId: f.uom, quantity: '10', unitPrice: '50', unitDiscount: '0' }]
+      });
+      assert.equal(po3Create.status, 201);
+      const po3Detail = await reqApi('GET', `/purchase/documents/ORDER/${po3Create.json.id}`);
       const [c1, c2] = await Promise.all([
         reqApi('POST', `/purchase/orders/${po2Create.json.id}/lines/${po2Detail.json.lines[0].id}/scheme`, { schemeId: createSch.json.id }),
-        reqApi('POST', `/purchase/orders/${po2Create.json.id}/lines/${po2Detail.json.lines[0].id}/scheme`, { schemeId: createSch.json.id })
+        reqApi('POST', `/purchase/orders/${po3Create.json.id}/lines/${po3Detail.json.lines[0].id}/scheme`, { schemeId: createSch.json.id })
       ]);
-      assert.ok([201, 409].includes(c1.status) && [201, 409].includes(c2.status));
+      assert.deepEqual([c1.status, c2.status].sort((a, b) => a - b), [201, 409]);
       const reservedRow = (
         await admin.query(`SELECT reserved_benefit::text, budget_cap::text FROM sv_data.purchase_scheme WHERE id=$1`, [createSch.json.id])
       ).rows[0];
-      assert.ok(Number(reservedRow.reserved_benefit) <= Number(reservedRow.budget_cap));
+      assert.equal(reservedRow.reserved_benefit, '75.0000');
+      assert.equal(reservedRow.budget_cap, '75.0000');
+      const appliedActiveCount = (
+        await admin.query(
+          `SELECT count(*)::int AS c FROM sv_data.purchase_applied_scheme WHERE tenant_id=$1 AND scheme_id=$2 AND status='APPLIED'`,
+          [f.tenant, createSch.json.id]
+        )
+      ).rows[0].c;
+      assert.equal(appliedActiveCount, 2);
+      const loserPoId = c1.status === 409 ? po2Create.json.id : po3Create.json.id;
+      const loserActiveCount = (
+        await admin.query(
+          `SELECT count(*)::int AS c FROM sv_data.purchase_applied_scheme WHERE tenant_id=$1 AND purchase_order_id=$2 AND scheme_id=$3 AND status='APPLIED'`,
+          [f.tenant, loserPoId, createSch.json.id]
+        )
+      ).rows[0].c;
+      assert.equal(loserActiveCount, 0);
+
+      // Transaction rollback proof: conflicting exclusive scheme on already-discounted winner PO + non-DRAFT PO leave 0 partial rows or budget reservations
+      const winnerPoId = c1.status === 201 ? po2Create.json.id : po3Create.json.id;
+      const winnerLineId = c1.status === 201 ? po2Detail.json.lines[0].id : po3Detail.json.lines[0].id;
+      const exclSch = await reqApi('POST', '/purchase/schemes', {
+        organizationId: f.organization,
+        branchId: f.branch,
+        supplierId: f.supplier,
+        productId: f.product,
+        code: 'SCH-EXCL-RB',
+        name: 'Exclusive Rollback Verification',
+        schemeType: 'FIXED',
+        discountAmount: '15',
+        exclusive: true,
+        stackable: false,
+        startsOn: today,
+        endsOn: today
+      });
+      assert.equal(exclSch.status, 201);
+      const exclSub = await reqApi('POST', `/purchase/schemes/${exclSch.json.id}/submit`, { version: 1, reason: 'Submit rollback check' });
+      assert.equal(exclSub.status, 201);
+      const exclApp = await reqApi('POST', `/purchase/schemes/${exclSch.json.id}/approve`, { version: 2, reason: 'Approve rollback check' }, f.approver);
+      assert.equal(exclApp.status, 201);
+      const exclAct = await reqApi('POST', `/purchase/schemes/${exclSch.json.id}/activate`, { version: 3, reason: 'Activate rollback check' });
+      assert.equal(exclAct.status, 201);
+
+      const exclConflictDeny = await reqApi('POST', `/purchase/orders/${winnerPoId}/lines/${winnerLineId}/scheme`, {
+        schemeId: exclSch.json.id
+      });
+      assert.equal(exclConflictDeny.status, 409);
+      const confirmedPoDeny = await reqApi('POST', `/purchase/orders/${poCreate.json.id}/lines/${lineId}/scheme`, {
+        schemeId: exclSch.json.id
+      });
+      assert.equal(confirmedPoDeny.status, 409);
+
+      const rollbackSchemeState = (
+        await admin.query(`SELECT reserved_benefit::text FROM sv_data.purchase_scheme WHERE id=$1`, [exclSch.json.id])
+      ).rows[0];
+      assert.equal(rollbackSchemeState.reserved_benefit, '0.0000');
+      const rollbackAppliedCount = (
+        await admin.query(`SELECT count(*)::int AS c FROM sv_data.purchase_applied_scheme WHERE tenant_id=$1 AND scheme_id=$2`, [f.tenant, exclSch.json.id])
+      ).rows[0].c;
+      assert.equal(rollbackAppliedCount, 0);
+      const rollbackHistCount = (
+        await admin.query(`SELECT count(*)::int AS c FROM sv_data.purchase_applied_scheme_history WHERE tenant_id=$1 AND scheme_id=$2`, [f.tenant, exclSch.json.id])
+      ).rows[0].c;
+      assert.equal(rollbackHistCount, 0);
 
       const archTpl = await reqApi('POST', `/purchase/templates/${tplRes.json.id}/archive`, { version: 1 });
       assert.equal(archTpl.status, 201);
