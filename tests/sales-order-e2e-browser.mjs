@@ -242,7 +242,7 @@ try {
   await retailerRegion.getByRole('button', { name: 'View / Select', exact: true }).click();
   const profile = sales.getByRole('complementary', { name: 'Retailer profile', exact: true });
   await profile.waitFor();
-  await profile.getByText('0.0000').waitFor();
+  await profile.locator('dd').filter({ hasText: /^0(\.0+)?$/ }).first().waitFor();
   await profile.getByRole('button', { name: 'Create Sales Order', exact: true }).click();
 
   await sales.locator('.sales-entry').waitFor();
