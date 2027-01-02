@@ -57,5 +57,14 @@
   - `tests/premium-v3-parity.test.mjs`: **5/5 passed**
   - `prisma validate`: valid
   - `tests/mfa-qr-rendering-browser.mjs` & `tests/premium-v3-browser.mjs`: passed locally
-- **Disposable PG18 Live & Full CI Verification:** Executed via GitHub Actions CI on branch `qa/antigravity-full-app-test-fix` (see final CI run URLs in report).
-- **Rollback Plan:** All changes live exclusively on isolated branch `qa/antigravity-full-app-test-fix` (`f763b02` untouched on `feature/enterprise-saas-foundation`, zero new SQL migrations added). Reverting the single branch commit restores exact `f763b02` behavior immediately.
+- **Disposable PG18 Live & Full CI Verification (PR #45, commit `7a849f35757b5e773303cdd369490ab72b466269`):**
+  - Draft PR: `https://github.com/aivolvetech/smartvyapar-saas/pull/45` (`qa/antigravity-full-app-test-fix` -> `feature/enterprise-saas-foundation`)
+  - `CI` run `53299412054`: **6/6 jobs passed (`success`)** (`https://github.com/aivolvetech/smartvyapar-saas/actions/runs/53299412054`):
+    - `verify`: `197/197` unit tests (`fail 0, skipped 0`), **55/55 PostgreSQL 18 live & E2E tests (`fail 0, skipped 0`)**, `security:secrets` (`0` findings), `npm audit` (`0` high/critical vulnerabilities), `lint`, `build`, `typecheck`, `prisma validate`.
+    - `Container image builds`: `success`
+    - `Accounting browser acceptance (Chromium)`: `success`
+    - `Distribution browser acceptance (Chromium)`: `success`
+    - `Client Portal prototype browser acceptance (Chromium)`: `success`
+    - `Enterprise Object View & 6-Viewport Acceptance (Chromium)`: `success`
+  - `M11 frontend component acceptance` run `53299412071`: **passed (`success`)** (`https://github.com/aivolvetech/smartvyapar-saas/actions/runs/53299412071`).
+- **Rollback Plan:** All changes live exclusively on isolated branch `qa/antigravity-full-app-test-fix` (`f763b02` untouched on `feature/enterprise-saas-foundation`, zero new SQL migrations added). Reverting this branch restores exact `f763b02` behavior immediately.
