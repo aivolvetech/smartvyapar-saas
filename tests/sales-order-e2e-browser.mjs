@@ -389,13 +389,40 @@ try {
     sales.getByLabel('Template status').selectOption('ACTIVE')
   ]);
 
-  // Re-ensure explicit scheme + qty 10 before capturing & saving draft
-  await fileInput.setInputFiles(validXlsxPath);
+  // Test 1: Save & Resume Draft (without scheme budget lock) -> PATCH 200
+  await schemeSelect.selectOption('NONE');
+  await sales.getByRole('button', { name: 'Calculate total', exact: true }).click();
+  await sales.getByText('INR 590.0000', { exact: true }).waitFor();
+  const createPlainDraftRes = page.waitForResponse((r) => r.url().endsWith('/sales/documents/ORDER') && r.request().method() === 'POST');
+  await sales.getByRole('button', { name: 'Save draft', exact: true }).click();
+  const createdPlainDraft = await createPlainDraftRes;
+  assert.equal(createdPlainDraft.status(), 201);
+  const { id: plainOrderId } = await createdPlainDraft.json();
+
+  await sales.locator('.sales-record-workspace').waitFor();
+  await sales.getByRole('button', { name: 'Edit draft', exact: true }).click();
+  const resumedScheme = sales.locator('.sales-entry fieldset').first().getByLabel('Scheme');
+  await resumedScheme.locator(`option[value="${schemeRes.json.id}"]`).waitFor({ state: 'attached' });
+  assert.equal(await resumedScheme.inputValue(), 'NONE');
+  await sales.locator('.sales-entry fieldset').first().getByLabel('Quantity 1', { exact: true }).fill('8');
+  const updateOrderRes = page.waitForResponse((r) => r.url().endsWith(`/sales/documents/ORDER/${plainOrderId}`) && r.request().method() === 'PATCH');
+  await sales.getByRole('button', { name: 'Save draft', exact: true }).click();
+  assert.equal((await updateOrderRes).status(), 200);
+
+  // Test 2: New Retailer Order with Explicit Scheme -> Save Draft -> Final Order Review -> Place & Confirm Order (INR 531.0000)
+  await sales.getByRole('button', { name: 'New draft', exact: true }).click();
+  await retailerRegion.waitFor();
+  await retailerRegion.getByLabel('Search retailer').fill('QA customer');
+  await retailerRegion.getByText('1 authorized retailers').waitFor();
+  await retailerRegion.getByRole('button', { name: 'View / Select', exact: true }).click();
+  await profile.getByRole('button', { name: 'Create Sales Order', exact: true }).click();
+  await sales.locator('.sales-entry').waitFor();
+  await sales.locator('.sales-file-button input[type="file"]').setInputFiles(validXlsxPath);
   await previewBox.getByText('1 valid / 1 rows').waitFor();
   await previewBox.getByRole('button', { name: 'Replace with valid rows', exact: true }).click();
   await sales.getByRole('button', { name: 'Calculate total', exact: true }).click();
   await sales.getByText('INR 531.0000', { exact: true }).waitFor();
-  await schemeSelect.selectOption(schemeRes.json.id);
+  await sales.locator('.sales-entry fieldset').first().getByLabel('Scheme').selectOption(schemeRes.json.id);
   await sales.getByRole('button', { name: 'Calculate total', exact: true }).click();
   await sales.getByText('INR 531.0000', { exact: true }).waitFor();
 
@@ -406,15 +433,7 @@ try {
   assert.equal(createdOrder.status(), 201);
   const { id: orderId } = await createdOrder.json();
 
-  // Final Order Review, Resume Draft, and Place Order -> Confirmation
   await sales.locator('.sales-record-workspace').waitFor();
-  await sales.getByRole('button', { name: 'Edit draft', exact: true }).click();
-  const resumedScheme = sales.locator('.sales-entry fieldset').first().getByLabel('Scheme');
-  await resumedScheme.locator(`option[value="${schemeRes.json.id}"]`).waitFor({ state: 'attached' });
-  assert.equal(await resumedScheme.inputValue(), schemeRes.json.id);
-  const updateOrderRes = page.waitForResponse((r) => r.url().endsWith(`/sales/documents/ORDER/${orderId}`) && r.request().method() === 'PATCH');
-  await sales.getByRole('button', { name: 'Save draft', exact: true }).click();
-  assert.equal((await updateOrderRes).status(), 200);
 
   const submitRes = page.waitForResponse((r) => r.url().includes('/actions/SUBMIT') && r.request().method() === 'POST');
   await sales.getByRole('button', { name: 'SUBMIT', exact: true }).click();
