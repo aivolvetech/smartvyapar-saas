@@ -260,9 +260,9 @@ test(
       const f = await fixture(admin, auth);
       const date = new Date().toISOString().slice(0, 10);
       const prefix = `/v1/tenants/${f.tenant}/purchase`;
-      const network = async (path, body, actor = f.owner, endpoint = prefix) => {
+      const network = async (path, body, actor = f.owner, endpoint = prefix, method = body === undefined ? 'GET' : 'POST') => {
         const response = await fetch(baseUrl + endpoint + path, {
-          method: body === undefined ? 'GET' : 'POST',
+          method,
           headers: { Cookie: actor.cookie, Origin: origin, 'Content-Type': 'application/json' },
           body: body === undefined ? undefined : JSON.stringify(body)
         });
