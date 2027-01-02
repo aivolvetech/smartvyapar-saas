@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { createApiClient } from '@sv/api-client';
-import type { CustomerDto } from '@sv/shared-types';
+import type { CustomerDto, CustomerOutletType, SalesRetailerFilterOptionsDto } from '@sv/shared-types';
 
 type Api = ReturnType<typeof createApiClient>;
 
@@ -20,19 +20,30 @@ export function RetailerSelection({ api, tenantId, warehouseId, onSelect, onBack
   const [exposure, setExposure] = useState<string | null>(null);
   const [exposureLoading, setExposureLoading] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [filters, setFilters] = useState<SalesRetailerFilterOptionsDto | null>(null);
+  const [outletType, setOutletType] = useState<CustomerOutletType | ''>('');
+  const [territoryId, setTerritoryId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const [salesRepUserId, setSalesRepUserId] = useState('');
   const pageSize = 20;
+
+  useEffect(() => {
+    void api.getSalesRetailerFilters(tenantId)
+      .then(setFilters)
+      .catch((error: Error) => onError(error.message));
+  }, [api, tenantId, onError]);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       setLoading(true);
-      void api.listCustomers(tenantId, { customerType: 'RETAILER', activeOnly: true, search, limit: pageSize, offset })
+      void api.listCustomers(tenantId, { customerType: 'RETAILER', activeOnly: true, search, outletType: outletType || undefined, territoryId: territoryId || undefined, routeId: routeId || undefined, salesRepUserId: salesRepUserId || undefined, limit: pageSize, offset })
         .then((result) => { if (active) { setItems(result.items); setTotal(result.total); } })
         .catch((error: Error) => { if (active) onError(error.message); })
         .finally(() => { if (active) setLoading(false); });
     }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [api, tenantId, search, offset, onError]);
+  }, [api, tenantId, search, outletType, territoryId, routeId, salesRepUserId, offset, onError]);
 
   useEffect(() => {
     if (!selected) {
@@ -56,16 +67,22 @@ export function RetailerSelection({ api, tenantId, warehouseId, onSelect, onBack
       </header>
       <div className="sales-retailer-toolbar">
         <label>Search retailer<input autoFocus value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder="Name, code, mobile or GSTIN" /></label>
+        <label>Outlet type<select value={outletType} onChange={(event) => { setOutletType(event.target.value as CustomerOutletType | ''); setOffset(0); }}><option value="">All outlet types</option>{filters?.outletTypes.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
+        <label>Territory<select value={territoryId} onChange={(event) => { setTerritoryId(event.target.value); setOffset(0); }}><option value="">All territories</option>{filters?.territories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Route<select value={routeId} onChange={(event) => { setRouteId(event.target.value); setOffset(0); }}><option value="">All routes</option>{filters?.routes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Sales representative<select value={salesRepUserId} onChange={(event) => { setSalesRepUserId(event.target.value); setOffset(0); }}><option value="">All representatives</option>{filters?.salesReps.map((item) => <option key={item.user_id} value={item.user_id}>{item.display_name}</option>)}</select></label>
+        <button type="button" onClick={() => { setSearch(''); setOutletType(''); setTerritoryId(''); setRouteId(''); setSalesRepUserId(''); setOffset(0); }}>Clear filters</button>
         <span>{loading ? 'Loading retailers…' : `${total} authorized retailers`}</span>
       </div>
       <div className="sales-table sales-retailer-table-wrap">
-        <table><thead><tr><th>Retailer</th><th>Code</th><th>Contact</th><th>Terms</th><th>Credit limit</th><th>Action</th></tr></thead>
+        <table><thead><tr><th>Retailer</th><th>Code</th><th>Outlet</th><th>Territory / route</th><th>Sales representative</th><th>Contact</th><th>Action</th></tr></thead>
           <tbody>{items.map((customer) => <tr key={customer.id}>
             <td><strong>{customer.name}</strong><small>{customer.customer_type}</small></td>
             <td>{customer.customer_code}</td>
+            <td>{customer.outlet_type ?? 'Not configured'}</td>
+            <td>{customer.primary_territory_name ?? 'Unavailable'}<small>{customer.primary_route_name ?? 'Route unavailable'}</small></td>
+            <td>{customer.primary_sales_rep_user_id ?? 'Restricted'}</td>
             <td>{customer.mobile ?? 'Restricted'}</td>
-            <td>{customer.payment_terms || `${customer.credit_period_days} days`}</td>
-            <td>{customer.credit_limit ?? 'Restricted'}</td>
             <td><button type="button" onClick={() => setSelected(customer)}>View / Select</button></td>
           </tr>)}</tbody>
         </table>

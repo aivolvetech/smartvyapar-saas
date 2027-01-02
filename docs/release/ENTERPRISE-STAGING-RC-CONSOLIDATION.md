@@ -14,7 +14,7 @@
 | **PR #42** | `bb2178d365b45f71602367c897e99ec4b8ccfafd` | Codex FY/Structure/Master-Data/PO-Templates (`d8f888f..4d21339`), `RecordViews` action-cell fix, Purchase XLSX/CSV Import Preview & Supplier-Funded Purchase Scheme Engine |
 | **PR #43** | `bb763300c8bd510b71d9f766be3712ea46e57e30` | Sales Order Backend Completion (Retailer Filters & `outlet_type`, `sales_order_template`, Authoritative Sales XLSX/CSV Import Preview, Product-Level Scheme Selection & Typed Quote DTO) |
 | **Codex `5c7b36b`** | `5c7b36bbf36a504872a98ab758a5fd4828a97142` | Offline/Local TOTP MFA Enrollment QR Code rendering (`qrcode` in `@sv/ui`) |
-| **Codex `054bcde`** | `054bcde9e8eaf01b5a0aead7b4afdf4b6f6875f0` | Retailer-First Sales Order UI checkpoint (`RetailerSelection.tsx`, `SalesEntry.tsx`, `SalesWorkspace.tsx`, `sales-order-workspace-unit.test.mjs`) |
+| **Codex `054bcde` -> `7b95560`** | `7b95560a95eb07ea91484c80fa4c739e60363d36` | Full Sales Order UI integration (`RetailerSelection.tsx` filters/exposure, `SalesEntry.tsx` persistent Active/Archived templates lifecycle, CSV/XLSX template downloads & import preview Merge/Replace/Cancel, Automatic/Explicit/No-scheme controls, authoritative `quote` breakdown, individual line removal, draft resume preserving scheme selections, `dd0e6d9` `New draft` `setEntry(true)` fix, and authenticated PG18 + Chromium E2E acceptance `tests/sales-order-e2e-browser.mjs`) |
 
 ---
 
@@ -37,8 +37,30 @@
 
 ---
 
-## 4. Environment Gates
+## 4. Populated Disposable Neon Branch Migration Plan & Recovery Runbook
 
-- **PostgreSQL 18 Live Acceptance (`000`–`061` + Full `test:live`):** Executed on clean disposable PostgreSQL 18 inside GitHub Actions `verify`.
-- **Disposable Populated Neon Branch Verification:** Pending authorized Neon operator access (`neonctl` / `NEON_API_KEY` and external Neon DNS resolution are not available from the offline build host; do NOT run migrations directly against shared staging primary).
-- **Merge & Deployment:** Held pending Product Owner review and approval of the consolidated Draft PR.
+Migrations `057`–`061` MUST be validated on a **disposable populated Neon branch** before applying them to shared staging primary (`000`–`056` currently applied):
+
+1. **Authorization & Pre-Flight:** Requires an authorized Neon operator / API session (`NEON_API_KEY` + Neon project/staging branch IDs). Verify `000`–`056` applied checksums in staging match `feature/enterprise-saas-foundation` (`6cd9a808`) 100%.
+2. **Create Disposable Branch:** Fork `qa-rc-migration-061-<YYYYMMDD>` from the current populated staging branch at latest PITR timestamp; copy only ephemeral branch connection strings (never print or commit credentials).
+3. **Dry-Run Apply `057`–`061`:** Execute the ordered migration runner cleanly on the disposable branch only:
+   - `057_financial_year_lifecycle.sql`
+   - `058_purchase_order_templates.sql`
+   - `059_vyapar_ai_2_0_copilot.sql`
+   - `060_purchase_scheme_engine.sql`
+   - `061_sales_order_completion.sql`
+4. **Post-Migration Integrity & RLS Verification (Read-Only Checks):**
+   - Confirm migration ledger records `000`–`061` sequentially with untouched `000`–`056` checksums.
+   - Verify existing `Pal Sons LLP` tenant row counts (customers, products, sales/purchase documents, GL entries, stock ledger, and Better Auth users) match pre-branch baseline counts 100%.
+   - Verify `relrowsecurity = true` and `relforcerowsecurity = true` on new tables (`ai_knowledge_document`, `ai_knowledge_chunk`, `ai_interaction_feedback`, `ai_mcp_connection_registry`, `purchase_order_template`, `purchase_scheme`, `purchase_applied_scheme`, `sales_order_template`, `sales_order_template_line`) and zero `sv_platform_api` privileges on `sv_data.*`.
+5. **Coordinated Staging Cutover & Rollback:**
+   - Capture pre-cutover Neon PITR timestamp before running `057`–`061` on shared staging primary, deploy Render API, and deploy Vercel `client-web` & `platform-admin` simultaneously.
+   - Verify `/v1/health/ready`, Better Auth TOTP/OIDC login, and read-only smoke checks.
+   - If a migration or compatibility issue arises, restore shared staging via Neon PITR to the pre-cutover timestamp and roll back Render/Vercel deployments cleanly.
+6. **Cleanup:** Delete disposable branch `qa-rc-migration-061-<YYYYMMDD>` immediately after verification.
+
+## 5. Environment Gates
+
+- **PostgreSQL 18 Live Acceptance (`000`–`061` + Full `test:live` + `sales-order-e2e-browser.mjs`):** Executed on clean disposable PostgreSQL 18 inside GitHub Actions CI.
+- **Disposable Populated Neon Branch Verification:** Pending authorized Neon operator access (`neonctl` / `NEON_API_KEY` and external Neon DNS resolution are unavailable from the offline build host; do NOT run migrations directly against shared staging primary).
+- **Merge & Deployment:** Held pending Product Owner review and approval of consolidated Draft PR #44.

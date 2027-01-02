@@ -22,3 +22,18 @@ test('sales product entry supports bounded bulk catalogue quantities and safe ba
   assert.doesNotMatch(entry, /const p = products\[0\]/);
   assert.match(entry, /Clear all unsaved products from this draft/);
 });
+
+test('sales order UI is wired to the authoritative completion contracts', () => {
+  assert.match(retailer, /getSalesRetailerFilters\(tenantId\)/);
+  assert.match(retailer, /territoryId: territoryId/);
+  assert.match(entry, /listSalesTemplates\(tenantId/);
+  assert.match(entry, /createSalesTemplate\(tenantId/);
+  assert.match(entry, /archiveSalesTemplate\(tenantId/);
+  assert.match(entry, /restoreSalesTemplate\(tenantId/);
+  assert.match(entry, /deleteSalesTemplate\(tenantId/);
+  assert.match(entry, /previewSalesOrderImport\(tenantId/);
+  assert.match(entry, /getSalesOrderImportTemplate\(tenantId/);
+  assert.match(entry, /selectedSchemeIds/);
+  assert.match(entry, /availableSchemes/);
+  assert.doesNotMatch(entry, /localStorage/);
+});

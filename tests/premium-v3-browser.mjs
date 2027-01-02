@@ -144,10 +144,13 @@ try {
           : { items: [], total: 0, hasMore: false };
     } else if (pathname.includes('/sales/customers/') && pathname.endsWith('/exposure'))
       data = { amount: '0.0000' };
+    else if (pathname.endsWith('/sales/retailer-filters'))
+      data = { territories: [], routes: [], beatPlans: [], salesReps: [], outletTypes: [] };
     else if (
       pathname.endsWith('/products') ||
       pathname.endsWith('/suppliers') ||
       pathname.includes('/sales/documents') ||
+      pathname.includes('/sales/templates') ||
       pathname.includes('/purchase/documents') ||
       pathname.includes('/purchase/templates') ||
       pathname.includes('/purchase/schemes')
@@ -398,8 +401,10 @@ try {
     const baselineGets = readKeys(baselineRequests);
     const intentionalPoTemplateEndpoint = '/v1/tenants/synthetic/purchase/templates?status=ACTIVE&limit=100';
     const intentionalSalesRetailerEndpoints = [
+      '/v1/tenants/synthetic/sales/retailer-filters',
       '/v1/tenants/synthetic/master-data/customers?customerType=RETAILER&activeOnly=true&limit=20&offset=0',
-      '/v1/tenants/synthetic/sales/customers/retailer-1/exposure?warehouseId=warehouse-1'
+      '/v1/tenants/synthetic/sales/customers/retailer-1/exposure?warehouseId=warehouse-1',
+      '/v1/tenants/synthetic/sales/templates?status=ACTIVE&customerId=retailer-1&warehouseId=warehouse-1&limit=100'
     ];
     for (const endpoint of [intentionalPoTemplateEndpoint, ...intentionalSalesRetailerEndpoints]) {
       assert.ok(
