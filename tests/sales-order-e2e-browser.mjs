@@ -438,20 +438,45 @@ try {
   const submitRes = page.waitForResponse((r) => r.url().includes('/actions/SUBMIT') && r.request().method() === 'POST');
   await sales.getByRole('button', { name: 'SUBMIT', exact: true }).click();
   assert.equal((await submitRes).status(), 201);
-  await Promise.race([
-    sales.getByRole('button', { name: 'APPROVE', exact: true }).waitFor(),
-    sales.getByRole('button', { name: 'CONFIRM', exact: true }).waitFor()
-  ]);
-  if (await sales.getByRole('button', { name: 'APPROVE', exact: true }).isVisible().catch(() => false)) {
-    const approveRes = page.waitForResponse((r) => r.url().includes('/actions/APPROVE') && r.request().method() === 'POST');
-    await sales.getByRole('button', { name: 'APPROVE', exact: true }).click();
-    assert.equal((await approveRes).status(), 201);
-  }
-  const confirmRes = page.waitForResponse((r) => r.url().includes('/actions/CONFIRM') && r.request().method() === 'POST');
-  await sales.getByRole('button', { name: 'CONFIRM', exact: true }).click();
+  await sales.locator('.sales-record-workspace').getByText('PENDING APPROVAL').waitFor();
+
+  const submittedDetail = await (await fetch(`${baseUrl}/v1/tenants/${f.tenant}/sales/documents/ORDER/${orderId}`, { headers: { Cookie: f.owner.cookie } })).json();
+  assert.equal(submittedDetail.status, 'PENDING_APPROVAL');
+
+  // Maker-Checker Separation of Duties: Sign in as independent approver (f.approver) via real Better Auth + TOTP MFA to approve & confirm
+  const approverContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const approverPage = await approverContext.newPage();
+  approverPage.on('pageerror', (e) => errors.push(e.message));
+  await approverPage.goto('http://127.0.0.1:5173');
+  await approverPage.locator('input[name="email"]').fill(f.approver.email);
+  await approverPage.locator('input[name="password"]').fill(credentials.password);
+  await approverPage.getByRole('button', { name: /Sign in securely/i }).click();
+  await approverPage.locator('input[placeholder="000000"]').waitFor();
+  await approverPage.locator('input[placeholder="000000"]').fill(totp(f.approver.totpSecret));
+  await approverPage.getByRole('button', { name: /Verify Code/i }).click();
+  await approverPage.getByRole('button', { name: new RegExp(f.tenantName) }).click();
+  await approverPage.locator('.rdms-app').waitFor();
+  await approverPage.waitForLoadState('networkidle');
+
+  await navigateWorkspace(approverPage, 'Sales Orders');
+  await approverPage.waitForLoadState('networkidle');
+  const approverSales = approverPage.locator('.sales-workspace:visible');
+  await approverSales.getByLabel('Sales warehouse', { exact: true }).selectOption(f.warehouse);
+  await approverSales.getByRole('button', { name: submittedDetail.number, exact: true }).first().click();
+  const approverRecord = approverPage.locator('.sales-record-workspace:visible');
+  await approverRecord.waitFor();
+
+  const approveRes = approverPage.waitForResponse((r) => r.url().includes('/actions/APPROVE') && r.request().method() === 'POST');
+  await approverRecord.getByRole('button', { name: 'APPROVE', exact: true }).click();
+  assert.equal((await approveRes).status(), 201);
+
+  await approverRecord.getByRole('button', { name: 'CONFIRM', exact: true }).waitFor();
+  const confirmRes = approverPage.waitForResponse((r) => r.url().includes('/actions/CONFIRM') && r.request().method() === 'POST');
+  await approverRecord.getByRole('button', { name: 'CONFIRM', exact: true }).click();
   assert.equal((await confirmRes).status(), 201);
-  await sales.locator('.sales-record-workspace').getByText('CONFIRMED').waitFor();
-  await verifyLayoutAndCapture(page, 'order-confirmed', null);
+  await approverRecord.getByText('CONFIRMED').waitFor();
+  await verifyLayoutAndCapture(approverPage, 'order-confirmed', null);
+  await approverContext.close();
 
   const detail = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/sales/documents/ORDER/${orderId}`, { headers: { Cookie: f.owner.cookie } });
   assert.equal(detail.status, 200);
