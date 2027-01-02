@@ -435,8 +435,8 @@ export class PurchaseOrderService {
     }
 
     const supplier = (
-      await client.query<{ gstin: string | null; payment_terms: string }>(
-        `SELECT gstin, payment_terms FROM sv_data.supplier
+      await client.query<{ name: string; supplier_code: string; gstin: string | null; payment_terms: string }>(
+        `SELECT name, supplier_code, gstin, payment_terms FROM sv_data.supplier
        WHERE tenant_id = $1 AND id = $2 AND active AND NOT archived
          AND (organization_id IS NULL OR organization_id = $3) AND (branch_id IS NULL OR branch_id = $4)`,
         [ctx.tenantId, input.supplierId, input.organizationId, input.branchId]
@@ -444,8 +444,8 @@ export class PurchaseOrderService {
     ).rows[0];
     if (!supplier) throw new BadRequestException('Select an active supplier in the purchase scope');
     const org = (
-      await client.query<{ gstin: string | null; currency: string }>(
-        `SELECT o.gstin, coalesce(s.base_currency, 'INR') AS currency
+      await client.query<{ code: string; name: string; gstin: string | null; currency: string }>(
+        `SELECT o.code, o.name, o.gstin, coalesce(s.base_currency, 'INR') AS currency
        FROM sv_data.organization o
        LEFT JOIN sv_data.organization_settings s ON (s.tenant_id, s.organization_id) = (o.tenant_id, o.id)
        WHERE o.tenant_id = $1 AND o.id = $2 AND o.active`,
@@ -507,7 +507,9 @@ export class PurchaseOrderService {
         input,
         line,
         supplier.gstin,
-        org.gstin
+        org.gstin,
+        `${supplier.name} (${supplier.supplier_code})`,
+        `${org.name} (${org.code})`
       );
       total += parseDecimalScaled(result.tax.gross_amount, 4);
       lines.push(result);
@@ -529,7 +531,9 @@ export class PurchaseOrderService {
     input: OrderInput,
     line: OrderInput['lines'][number],
     supplierGstin: string | null,
-    organizationGstin: string | null
+    organizationGstin: string | null,
+    supplierLabel: string,
+    organizationLabel: string
   ) {
     const row = (
       await client.query<{
@@ -578,8 +582,18 @@ export class PurchaseOrderService {
     if (row.tax_rate_id && !row.rate_id)
       throw new BadRequestException('Product has no applicable active tax rate');
     if (row.tax_type === 'GST' && (!supplierGstin || !organizationGstin)) {
+      if (!supplierGstin && !organizationGstin) {
+        throw new BadRequestException(
+          'GST purchase requires supplier and buying organization GSTINs'
+        );
+      }
+      if (!organizationGstin) {
+        throw new BadRequestException(
+          `GST purchase requires a GSTIN on buying organization ${organizationLabel}. Configure it under Setup -> Company & Organizations -> Organization Structure (Company Legal GSTIN does not auto-assign an organization GSTIN).`
+        );
+      }
       throw new BadRequestException(
-        'GST purchase requires supplier and buying organization GSTINs'
+        `GST purchase requires a GSTIN on supplier ${supplierLabel}.`
       );
     }
     const unitDiscount = line.unitDiscount ?? '0';

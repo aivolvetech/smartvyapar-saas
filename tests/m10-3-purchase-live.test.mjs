@@ -597,6 +597,73 @@ test(
           invoiceNumber: persisted.number
         });
       }
+
+      // DEF-APP-01 live regression: Company Legal GSTIN must not be silently copied to buying organization,
+      // missing organization GSTIN must fail closed with explicit diagnostic, and explicit PATCH/POST organization.gstin unblocks GST purchase.
+      const orgNullRes = await admin.query(
+        'UPDATE sv_data.organization SET gstin = NULL WHERE tenant_id=$1 AND id=$2',
+        [f.tenant, f.organization]
+      );
+      assert.equal(orgNullRes.rowCount, 1);
+      const companyPut = await network(
+        '/company-profile',
+        { legalName: 'QA Legal Co', displayName: 'QA Legal', gstin: '27AAPFU0939F1ZV' },
+        f.owner,
+        `/v1/tenants/${f.tenant}`,
+        'PUT'
+      );
+      assert.equal(companyPut.status, 200);
+      const missingOrgGstinQuote = await network(
+        '/quote',
+        {
+          organizationId: f.organization,
+          branchId: f.branch,
+          warehouseId: f.warehouse,
+          supplierId: f.supplier,
+          documentDate: date,
+          lines: [{ productId: f.product, uomId: f.uom, quantity: '1', unitPrice: '100' }]
+        },
+        f.owner,
+        `/v1/tenants/${f.tenant}/purchase`
+      );
+      assert.equal(missingOrgGstinQuote.status, 400);
+      assert.match(String(missingOrgGstinQuote.body?.message ?? ''), /GST purchase requires a GSTIN on buying organization/);
+
+      const orgListBefore = await fetch(`${baseUrl}/v1/tenants/${f.tenant}/organizations`, {
+        headers: { Cookie: f.owner.cookie }
+      });
+      assert.equal(orgListBefore.status, 200);
+      const orgRowBefore = (await orgListBefore.json()).find((o) => o.id === f.organization);
+      assert.equal(orgRowBefore?.gstin, null);
+
+      const badOrgGstin = await network(
+        `/organizations/${f.organization}`,
+        { gstin: '96AAPFU0939F1ZV' },
+        f.owner,
+        `/v1/tenants/${f.tenant}`,
+        'PATCH'
+      );
+      assert.equal(badOrgGstin.status, 400);
+
+      const setOrgGstin = await network(
+        `/organizations/${f.organization}`,
+        { gstin: '27AAPFU0939F1ZV' },
+        f.owner,
+        `/v1/tenants/${f.tenant}`,
+        'PATCH'
+      );
+      assert.equal(setOrgGstin.status, 200);
+      assert.equal(setOrgGstin.body?.gstin, '27AAPFU0939F1ZV');
+
+      const validQuoteAfterOrgGstin = await call('/quote', {
+        organizationId: f.organization,
+        branchId: f.branch,
+        warehouseId: f.warehouse,
+        supplierId: f.supplier,
+        documentDate: date,
+        lines: [{ productId: f.product, uomId: f.uom, quantity: '1', unitPrice: '100' }]
+      });
+      assert.ok(Number(validQuoteAfterOrgGstin.total) > 100);
     } finally {
       await stopApi(api);
       await Promise.all([admin.end(), runtime.end(), auth.pool.end()]);

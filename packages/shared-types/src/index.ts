@@ -141,6 +141,8 @@ export interface OrganizationDto {
   name: string;
   legal_name: string;
   tax_id: string | null;
+  gstin?: string | null;
+  phone?: string | null;
   active: boolean;
   created_at: string;
 }

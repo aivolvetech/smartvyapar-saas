@@ -36,3 +36,21 @@ test('purchase tables use forced RLS and append-only event, match, and history t
     /REVOKE ALL ON sv_data.%I FROM PUBLIC, sv_platform_api, sv_auth_api, sv_worker_api/
   );
 });
+
+test('DEF-APP-01: organization GSTIN is exposed and validated without silently copying company_profile.gstin', () => {
+  const orgCtrl = readFileSync(
+    new URL('../apps/api/src/organization/organization.controller.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(orgCtrl, /SELECT id, tenant_id, code, name, legal_name, tax_id, gstin, phone, active, created_at/);
+  assert.match(orgCtrl, /INSERT INTO sv_data\.organization \(tenant_id, code, name, legal_name, tax_id, gstin\)/);
+  assert.match(orgCtrl, /validateIndianGstinAndPan\(data\.gstin, null\)/);
+
+  const poSvc = readFileSync(
+    new URL('../apps/api/src/purchase/purchase-order.service.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(poSvc, /GST purchase requires a GSTIN on buying organization/);
+  assert.match(poSvc, /GST purchase requires a GSTIN on supplier/);
+  assert.doesNotMatch(poSvc, /company_profile/);
+});
