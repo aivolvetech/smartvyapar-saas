@@ -616,7 +616,7 @@ test(
       );
       assert.equal(companyPut.status, 200);
       const missingOrgGstinQuote = await network(
-        '/quote',
+        '/quotes/ORDER',
         {
           organizationId: f.organization,
           branchId: f.branch,
@@ -657,7 +657,7 @@ test(
       assert.equal(setOrgGstin.status, 200);
       assert.equal(setOrgGstin.body?.gstin, '27AAPFU0939F1ZV');
 
-      const validQuoteAfterOrgGstin = await call('/quote', {
+      const validQuoteAfterOrgGstin = await call('/quotes/ORDER', {
         organizationId: f.organization,
         branchId: f.branch,
         warehouseId: f.warehouse,
