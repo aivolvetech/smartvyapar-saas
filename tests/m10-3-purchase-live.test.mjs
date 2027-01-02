@@ -37,6 +37,8 @@ const features = [
 const grants = [
   'core.context.read',
   'core.preference.write',
+  'admin.company',
+  'admin.organization',
   'purchase.settings.manage',
   'purchase.read',
   'purchase.cost.read',
