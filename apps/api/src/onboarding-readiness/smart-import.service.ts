@@ -474,8 +474,8 @@ export class SmartImportService {
                 skippedCount++;
               } else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
                 await client.query(
-                  `UPDATE sv_data.unit_of_measure SET name = $3, decimal_allowed = $4, decimal_places = $5, updated_by = $6 WHERE tenant_id = $1 AND id = $2`,
-                  [ctx.tenantId, exists.rows[0].id, name, parseCsvBoolean(v.decimal_allowed, false), Number(v.decimal_places || '0'), ctx.userId]
+                  `UPDATE sv_data.unit_of_measure SET name = $3, normalized_name = $4, decimal_allowed = $5, decimal_places = $6, updated_by = $7 WHERE tenant_id = $1 AND id = $2`,
+                  [ctx.tenantId, exists.rows[0].id, name, name.toLowerCase(), parseCsvBoolean(v.decimal_allowed, false), Number(v.decimal_places || '0'), ctx.userId]
                 );
                 updatedCount++;
               } else {
@@ -501,7 +501,7 @@ export class SmartImportService {
             if (exists.rows[0]) {
               if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
               else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
-                await client.query(`UPDATE sv_data.product_category SET name = $3, description = $4, updated_by = $5 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, exists.rows[0].id, name, v.description || '', ctx.userId]);
+                await client.query(`UPDATE sv_data.product_category SET name = $3, normalized_name = $4, description = $5, updated_by = $6 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, exists.rows[0].id, name, name.toLowerCase(), v.description || '', ctx.userId]);
                 updatedCount++;
               } else throw new BadRequestException(`Duplicate category code: ${code} already exists`);
             } else {
@@ -524,7 +524,7 @@ export class SmartImportService {
             if (exists.rows[0]) {
               if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
               else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
-                await client.query(`UPDATE sv_data.brand SET name = $3, manufacturer = $4, description = $5, updated_by = $6 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, exists.rows[0].id, name, v.manufacturer || '', v.description || '', ctx.userId]);
+                await client.query(`UPDATE sv_data.brand SET name = $3, normalized_name = $4, manufacturer = $5, description = $6, updated_by = $7 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, exists.rows[0].id, name, name.toLowerCase(), v.manufacturer || '', v.description || '', ctx.userId]);
                 updatedCount++;
               } else throw new BadRequestException(`Duplicate brand code: ${code} already exists`);
             } else {
@@ -539,8 +539,9 @@ export class SmartImportService {
           } else if (input.entity === 'TAX_RATE') {
             const taxCode = (v.tax_code || '').trim().toUpperCase();
             const name = (v.name || '').trim();
-            const rate = formatExactDecimal(parseExactDecimalStrict(v.rate_percent || '', 2), 2);
-            const half = (Number(rate) / 2).toFixed(2);
+            const rateBig = parseExactDecimalStrict(v.rate_percent || '', 2);
+            const rate = formatExactDecimal(rateBig, 2);
+            const half = formatExactDecimal(rateBig / 2n, 2);
             if (!taxCode || !name) throw new BadRequestException('tax_code and name are required');
             const exists = await client.query<{ id: string }>(
               `SELECT id FROM sv_data.tax_rate WHERE tenant_id = $1 AND normalized_code = $2`,
@@ -548,7 +549,13 @@ export class SmartImportService {
             );
             if (exists.rows[0]) {
               if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
-              else throw new BadRequestException(`Duplicate tax_code: ${taxCode} already exists`);
+              else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                await client.query(
+                  `UPDATE sv_data.tax_rate SET name = $3, rate_percent = $4::numeric, cgst_percent = $5::numeric, sgst_percent = $5::numeric, igst_percent = $4::numeric, updated_by = $6 WHERE tenant_id = $1 AND id = $2`,
+                  [ctx.tenantId, exists.rows[0].id, name, rate, half, ctx.userId]
+                );
+                updatedCount++;
+              } else throw new BadRequestException(`Duplicate tax_code: ${taxCode} already exists`);
             } else {
               const ins = await client.query<{ id: string }>(
                 `INSERT INTO sv_data.tax_rate (tenant_id, tax_code, normalized_code, name, tax_type, rate_percent, cgst_percent, sgst_percent, igst_percent, effective_from, owner_user_id, active, created_by, updated_by)
@@ -608,18 +615,12 @@ export class SmartImportService {
               if (input.duplicatePolicy === 'SKIP_EXISTING') {
                 skippedCount++;
               } else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                const sellingPrice = v.selling_price?.trim() ? formatExactDecimal(parseExactDecimalStrict(v.selling_price, 4), 4) : null;
+                const purchasePrice = v.purchase_price?.trim() ? formatExactDecimal(parseExactDecimalStrict(v.purchase_price, 4), 4) : null;
+                const mrpVal = v.mrp?.trim() ? formatExactDecimal(parseExactDecimalStrict(v.mrp, 4), 4) : null;
                 await client.query(
-                  `UPDATE sv_data.product SET name = $3, selling_price = $4::numeric, purchase_price = $5::numeric, mrp = $6::numeric, tax_rate_id = COALESCE($7, tax_rate_id), updated_by = $8 WHERE tenant_id = $1 AND id = $2`,
-                  [
-                    ctx.tenantId,
-                    existing.rows[0].id,
-                    name,
-                    formatExactDecimal(parseExactDecimalStrict(v.selling_price || '0', 4), 4),
-                    formatExactDecimal(parseExactDecimalStrict(v.purchase_price || '0', 4), 4),
-                    formatExactDecimal(parseExactDecimalStrict(v.mrp || '0', 4), 4),
-                    taxRateId,
-                    ctx.userId
-                  ]
+                  `UPDATE sv_data.product SET name = $3, normalized_name = $4, selling_price = COALESCE($5::numeric, selling_price), purchase_price = COALESCE($6::numeric, purchase_price), mrp = COALESCE($7::numeric, mrp), tax_rate_id = COALESCE($8, tax_rate_id), updated_by = $9 WHERE tenant_id = $1 AND id = $2`,
+                  [ctx.tenantId, existing.rows[0].id, name, name.toLowerCase(), sellingPrice, purchasePrice, mrpVal, taxRateId, ctx.userId]
                 );
                 updatedCount++;
               } else {
@@ -663,7 +664,7 @@ export class SmartImportService {
             if (existing.rows[0]) {
               if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
               else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
-                await client.query(`UPDATE sv_data.customer SET name = $3, mobile = COALESCE($4, mobile), email = COALESCE($5, email), updated_by = $6 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, existing.rows[0].id, name, v.mobile || null, v.email || null, ctx.userId]);
+                await client.query(`UPDATE sv_data.customer SET name = $3, normalized_name = $4, mobile = COALESCE($5, mobile), email = COALESCE($6, email), updated_by = $7 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, existing.rows[0].id, name, name.toLowerCase(), v.mobile || null, v.email || null, ctx.userId]);
                 updatedCount++;
               } else throw new BadRequestException(`Duplicate customer_code: ${customerCode} already exists`);
             } else {
@@ -696,7 +697,7 @@ export class SmartImportService {
             if (existing.rows[0]) {
               if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
               else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
-                await client.query(`UPDATE sv_data.supplier SET name = $3, phone = COALESCE($4, phone), email = COALESCE($5, email), updated_by = $6 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, existing.rows[0].id, name, v.phone || null, v.email || null, ctx.userId]);
+                await client.query(`UPDATE sv_data.supplier SET name = $3, normalized_name = $4, phone = COALESCE($5, phone), email = COALESCE($6, email), updated_by = $7 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, existing.rows[0].id, name, name.toLowerCase(), v.phone || null, v.email || null, ctx.userId]);
                 updatedCount++;
               } else throw new BadRequestException(`Duplicate supplier_code: ${supplierCode} already exists`);
             } else {
@@ -791,13 +792,31 @@ export class SmartImportService {
             );
             if (!cust.rows[0]) throw new BadRequestException(`Unknown customer_code: ${custCode}`);
             const addrType = ((v.address_type || 'SHIPPING').trim().toUpperCase() === 'BILLING' ? 'BILLING' : 'SHIPPING');
-            const ins = await client.query<{ id: string }>(
-              `INSERT INTO sv_data.customer_address (tenant_id, customer_id, address_type, label, line1, city, state, postal_code, country, is_default, active)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'IN',$9,true) RETURNING id`,
-              [ctx.tenantId, cust.rows[0].id, addrType, v.label || 'Primary', line1, v.city || '', v.state || '', v.postal_code || '', parseCsvBoolean(v.is_default, false)]
+            const label = (v.label || 'Primary').trim();
+            const existingAddr = await client.query<{ id: string }>(
+              `SELECT id FROM sv_data.customer_address
+               WHERE tenant_id = $1 AND customer_id = $2 AND address_type = $3
+                 AND lower(label) = lower($4) AND lower(line1) = lower($5) AND active = true LIMIT 1`,
+              [ctx.tenantId, cust.rows[0].id, addrType, label, line1]
             );
-            createdIds.push(ins.rows[0]!.id);
-            createdCount++;
+            if (existingAddr.rows[0]) {
+              if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
+              else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                await client.query(
+                  `UPDATE sv_data.customer_address SET city = $3, state = $4, postal_code = $5, is_default = $6, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+                  [ctx.tenantId, existingAddr.rows[0].id, v.city || '', v.state || '', v.postal_code || '', parseCsvBoolean(v.is_default, false)]
+                );
+                updatedCount++;
+              } else throw new BadRequestException(`Duplicate customer_address: ${custCode}/${label}`);
+            } else {
+              const ins = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.customer_address (tenant_id, customer_id, address_type, label, line1, city, state, postal_code, country, is_default, active)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'IN',$9,true) RETURNING id`,
+                [ctx.tenantId, cust.rows[0].id, addrType, label, line1, v.city || '', v.state || '', v.postal_code || '', parseCsvBoolean(v.is_default, false)]
+              );
+              createdIds.push(ins.rows[0]!.id);
+              createdCount++;
+            }
           } else if (input.entity === 'SUPPLIER_PRODUCT') {
             const supCode = (v.supplier_code || '').trim();
             const prodCode = (v.product_code || '').trim();
@@ -842,13 +861,30 @@ export class SmartImportService {
                 [ctx.tenantId, pbCode, pbCode.toLowerCase(), pbName, (v.currency || 'INR').toUpperCase(), input.defaultOrganizationId ?? null, input.defaultBranchId ?? null, ctx.userId]
               );
             }
-            const entry = await client.query<{ id: string }>(
-              `INSERT INTO sv_data.price_book_entry (tenant_id, price_book_id, product_id, uom_id, selling_price, effective_from, active, created_by, updated_by)
-               VALUES ($1,$2,$3,$4,$5::numeric,current_date,true,$6,$6) RETURNING id`,
-              [ctx.tenantId, pb.rows[0]!.id, prod.rows[0].id, prod.rows[0].base_uom_id, unitPrice, ctx.userId]
+            const existingEntry = await client.query<{ id: string }>(
+              `SELECT id FROM sv_data.price_book_entry
+               WHERE tenant_id = $1 AND price_book_id = $2 AND product_id = $3
+                 AND uom_id IS NOT DISTINCT FROM $4 AND effective_from = current_date AND active = true LIMIT 1`,
+              [ctx.tenantId, pb.rows[0]!.id, prod.rows[0].id, prod.rows[0].base_uom_id]
             );
-            createdIds.push(entry.rows[0]!.id);
-            createdCount++;
+            if (existingEntry.rows[0]) {
+              if (input.duplicatePolicy === 'SKIP_EXISTING') skippedCount++;
+              else if (input.duplicatePolicy === 'UPDATE_EXISTING') {
+                await client.query(
+                  `UPDATE sv_data.price_book_entry SET selling_price = $3::numeric, updated_by = $4, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+                  [ctx.tenantId, existingEntry.rows[0].id, unitPrice, ctx.userId]
+                );
+                updatedCount++;
+              } else throw new BadRequestException(`Duplicate price_book_entry: ${pbCode}/${prodCode}`);
+            } else {
+              const entry = await client.query<{ id: string }>(
+                `INSERT INTO sv_data.price_book_entry (tenant_id, price_book_id, product_id, uom_id, selling_price, effective_from, active, created_by, updated_by)
+                 VALUES ($1,$2,$3,$4,$5::numeric,current_date,true,$6,$6) RETURNING id`,
+                [ctx.tenantId, pb.rows[0]!.id, prod.rows[0].id, prod.rows[0].base_uom_id, unitPrice, ctx.userId]
+              );
+              createdIds.push(entry.rows[0]!.id);
+              createdCount++;
+            }
           } else if (input.entity === 'DISTRIBUTION_MASTER') {
             if (!input.defaultOrganizationId || !input.defaultBranchId) {
               throw new BadRequestException('defaultOrganizationId and defaultBranchId are required for DISTRIBUTION_MASTER');
@@ -907,10 +943,14 @@ export class SmartImportService {
               if (!locRes.rows[0]) throw new BadRequestException(`Unknown warehouse location_code: ${v.location_code}`);
               locationId = locRes.rows[0].id;
             }
+            const whScope = await client.query<{ organization_id: string; branch_id: string }>(
+              `SELECT organization_id, branch_id FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2`,
+              [ctx.tenantId, input.warehouseId]
+            );
             const tx = await this.inventoryTx.createTransaction(client, ctx.tenantId, ctx, {
               transactionType: 'OPENING_STOCK',
-              organizationId: input.defaultOrganizationId ?? ctx.allowedOrganizations[0]!,
-              branchId: input.defaultBranchId ?? ctx.allowedBranches[0]!,
+              organizationId: input.defaultOrganizationId ?? whScope.rows[0]?.organization_id ?? ctx.allowedOrganizations[0]!,
+              branchId: input.defaultBranchId ?? whScope.rows[0]?.branch_id ?? ctx.allowedBranches[0]!,
               warehouseId: input.warehouseId,
               effectiveDate: input.effectiveDate || new Date().toISOString().slice(0, 10),
               reason: 'Smart Import Opening Stock',

@@ -26,7 +26,8 @@ export const line = tracking.extend({
   uomId: uuid,
   quantity,
   unitPrice: money.optional(),
-  unitDiscount: money.optional()
+  unitDiscount: money.optional(),
+  selectedSchemeIds: z.array(uuid).max(10).optional()
 });
 export const saleInput = z.strictObject({
   organizationId: uuid,
@@ -54,6 +55,7 @@ export const saleInput = z.strictObject({
   remarks: z.string().max(1000).default(''),
   recordTypeId: uuid.optional(),
   customData: z.record(z.string(), z.unknown()).optional(),
+  applySchemes: z.boolean().optional(),
   lines: z.array(line).min(1).max(100)
 });
 export const createSale = saleInput.extend({ idempotencyKey: key });
@@ -120,3 +122,62 @@ export const salesCatalog = {
   RETURN: { object: 'sales_return', feature: 'sales_returns' },
   CREDIT_NOTE: { object: 'sales_credit_note', feature: 'sales_returns' }
 } as const;
+
+export const salesTemplateLineInput = z.strictObject({
+  productId: uuid,
+  uomId: uuid,
+  quantity,
+  notes: z.string().trim().max(300).default('')
+});
+
+export const salesTemplateCreate = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).default(''),
+  customerId: uuid.nullable().optional(),
+  organizationId: uuid.nullable().optional(),
+  branchId: uuid.nullable().optional(),
+  warehouseId: uuid.nullable().optional(),
+  visibility: z.enum(['PERSONAL', 'SHARED']).default('PERSONAL'),
+  lines: z.array(salesTemplateLineInput).min(1).max(100)
+});
+
+export const salesTemplateEdit = salesTemplateCreate.extend({
+  version: z.number().int().positive()
+});
+
+export const salesTemplateClone = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  visibility: z.enum(['PERSONAL', 'SHARED']).default('PERSONAL')
+});
+
+export const salesTemplateListQuery = z.object({
+  search: z.string().trim().max(80).default(''),
+  status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
+  customerId: uuid.optional(),
+  warehouseId: uuid.optional(),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50)
+});
+
+export const salesImportTemplateQuery = z.object({
+  format: z.enum(['CSV', 'XLSX']).default('XLSX')
+});
+
+export const salesImportPreview = z.strictObject({
+  sourceFormat: z.enum(['CSV', 'XLSX']),
+  csvText: z.string().max(1_600_000).optional(),
+  xlsxBase64: z.string().max(6_000_000).optional(),
+  organizationId: uuid,
+  branchId: uuid,
+  warehouseId: uuid,
+  customerId: uuid.optional(),
+  documentDate: z.iso.date(),
+  placeOfSupply: z.string().regex(/^\d{2}$/),
+  freight: money.default('0'),
+  additionalCharges: money.default('0'),
+  idempotencyKey: z.string().trim().min(8).max(96).optional()
+});
+
+export type SalesTemplateCreateInput = z.infer<typeof salesTemplateCreate>;
+export type SalesTemplateEditInput = z.infer<typeof salesTemplateEdit>;
+export type SalesImportPreviewInput = z.infer<typeof salesImportPreview>;

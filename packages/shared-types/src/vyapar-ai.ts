@@ -4,6 +4,10 @@ export type VyaparAiProviderMode = 'DETERMINISTIC' | 'OPENAI_COMPATIBLE' | 'GEMI
 
 export type VyaparAiResponseType =
   | 'TEXT'
+  | 'SYSTEM_KNOWLEDGE'
+  | 'KNOWLEDGE_BASE'
+  | 'DIAGNOSIS'
+  | 'RECOMMENDATION'
   | 'KPI_SUMMARY'
   | 'DATA_TABLE'
   | 'TREND_CHART'
@@ -22,6 +26,116 @@ export type VyaparAiResponseType =
   | 'VALIDATION_ERROR'
   | 'APPROVAL_REQUIRED'
   | 'MFA_REQUIRED';
+
+export type VyaparAiKnowledgeCategory =
+  | 'POLICY'
+  | 'SOP'
+  | 'PROCESS'
+  | 'PRODUCT_DOC'
+  | 'TRAINING'
+  | 'FAQ'
+  | 'GLOSSARY'
+  | 'CUSTOM_OBJECT_GUIDE';
+
+export type VyaparAiKnowledgeSourceFormat = 'TEXT' | 'MARKDOWN' | 'CSV' | 'XLSX' | 'DOCX' | 'PDF';
+
+export interface VyaparAiPageContextDto {
+  activeRoute?: string;
+  activeModule?: string;
+  financialYearCode?: string | null;
+  selectedRecord?: {
+    entityType: string;
+    id: string;
+    label?: string;
+  } | null;
+  validationErrors?: string[];
+  formFieldsSummary?: Record<string, string>;
+}
+
+export interface VyaparAiSystemKnowledgeEntryDto {
+  key: string;
+  module: string;
+  title: string;
+  description: string;
+  businessProcess: string[];
+  requiredPermissions: string[];
+  objectApiNames: string[];
+  dependencies: string[];
+  navigationRoute: string;
+  implemented: boolean;
+  limitations?: string;
+}
+
+export interface VyaparAiKnowledgeDocumentDto {
+  id: string;
+  title: string;
+  category: VyaparAiKnowledgeCategory;
+  sourceFormat: VyaparAiKnowledgeSourceFormat;
+  version: number;
+  chunkCount: number;
+  summary: string | null;
+  active: boolean;
+  archived: boolean;
+  updatedAt: string;
+}
+
+export interface VyaparAiKnowledgeChunkMatchDto {
+  documentId: string;
+  documentTitle: string;
+  category: VyaparAiKnowledgeCategory;
+  version: number;
+  heading: string | null;
+  excerpt: string;
+}
+
+export interface VyaparAiDiagnosisFindingDto {
+  code: string;
+  severity: 'INFO' | 'WARNING' | 'ERROR';
+  certainty: 'VERIFIED' | 'POSSIBLE';
+  title: string;
+  explanation: string;
+  resolutionSteps: string[];
+  setupRoute?: string | null;
+  suggestedActionPrompt?: string | null;
+}
+
+export interface VyaparAiDiagnosisResultDto {
+  issueSummary: string;
+  verifiedCauses: VyaparAiDiagnosisFindingDto[];
+  possibleCauses: VyaparAiDiagnosisFindingDto[];
+}
+
+export interface VyaparAiRecommendationDto {
+  key: string;
+  category: 'INVENTORY' | 'RECEIVABLES' | 'PAYABLES' | 'APPROVALS' | 'ORDERS' | 'SETUP' | 'IMPORTS';
+  severity: 'INFO' | 'WARNING' | 'HIGH';
+  title: string;
+  evidence: string;
+  route: string;
+  suggestedPrompt?: string | null;
+}
+
+export interface VyaparAiToolRegistryEntryDto {
+  toolName: string;
+  domain: 'BI' | 'ACTION' | 'SYSTEM_KNOWLEDGE' | 'DIAGNOSTIC' | 'KNOWLEDGE_BASE' | 'RECOMMENDATION';
+  title: string;
+  description: string;
+  readOnly: boolean;
+  requiredPermissions: string[];
+  requiresConfirmation: boolean;
+  requiresMfa: boolean;
+  mcpCompatible: boolean;
+  mcpTransportImplemented: false;
+  inputSchemaSummary: Record<string, unknown>;
+}
+
+export interface VyaparAiFeedbackInput {
+  conversationId: string;
+  messageId: string;
+  rating: 'HELPFUL' | 'NOT_HELPFUL';
+  category?: 'ACCURACY' | 'SAFETY' | 'CLARITY' | 'ACTION' | 'GUIDANCE' | 'OTHER';
+  comment?: string;
+}
 
 export type VyaparAiActionCategory =
   | 'MASTER_DATA'
@@ -276,6 +390,10 @@ export interface VyaparAiStructuredAnswer {
   actionPlan?: VyaparAiActionPlanDto | null;
   workflowPlan?: VyaparAiWorkflowPlanDto | null;
   actionPreview?: VyaparAiActionPreviewDto | null;
+  diagnosis?: VyaparAiDiagnosisResultDto | null;
+  recommendations?: VyaparAiRecommendationDto[];
+  knowledgeCitations?: VyaparAiKnowledgeChunkMatchDto[];
+  systemKnowledge?: VyaparAiSystemKnowledgeEntryDto[];
   usage: {
     tokensIn: number;
     tokensOut: number;
@@ -327,6 +445,9 @@ export interface VyaparAiProviderStatusDto {
   maxWorkflowSteps?: number;
   maxBulkActionSize?: number;
   dailyActionLimit?: number;
+  knowledgeBaseEnabled?: boolean;
+  diagnosticsEnabled?: boolean;
+  recommendationsEnabled?: boolean;
   configuredProviderMode: VyaparAiProviderMode;
   effectiveProviderMode: VyaparAiProviderMode;
   geminiConfiguredOnServer: boolean;

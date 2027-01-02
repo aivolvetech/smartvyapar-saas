@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { canDelegate } from '@sv/authorization';
@@ -6,6 +6,7 @@ import type {
   BranchDto,
   CompanyProfileDto,
   DisablePersonalMfaResultDto,
+  FinancialYearDto,
   NumberSequenceDto,
   OrganizationDto,
   OrganizationSettingsDto,
@@ -149,6 +150,13 @@ const createDeptSchema = z
   })
   .strict();
 
+const updateDeptSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    active: z.boolean().optional()
+  })
+  .strict();
+
 const createWarehouseSchema = z
   .object({
     organizationId: z.uuid(),
@@ -164,6 +172,15 @@ const createFySchema = z
     code: z.string().trim().min(2).max(32),
     startsOn: z.iso.date(),
     endsOn: z.iso.date()
+  })
+  .strict();
+
+const updateFySchema = z
+  .object({
+    organizationId: z.uuid().optional(),
+    code: z.string().trim().min(2).max(32).optional(),
+    startsOn: z.iso.date().optional(),
+    endsOn: z.iso.date().optional()
   })
   .strict();
 
@@ -352,6 +369,31 @@ export class OrganizationController {
     });
   }
 
+  @Delete('organizations/:orgId')
+  @ApiOperation({ summary: 'Delete an organization only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteOrganization(@Req() req: Request, @Param('id') rawId: string, @Param('orgId') rawOrgId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const orgId = validateInput(uuidSchema, rawOrgId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req), targetOrganizationId: orgId });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.organization WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, orgId])).rows[0];
+      if (!existing) throw new NotFoundException('Organization not found');
+      await client.query('SAVEPOINT organization_delete');
+      try {
+        await client.query('DELETE FROM sv_data.organization_settings WHERE tenant_id = $1 AND organization_id = $2', [tenantId, orgId]);
+        await client.query('DELETE FROM sv_data.organization WHERE tenant_id = $1 AND id = $2', [tenantId, orgId]);
+        await client.query('RELEASE SAVEPOINT organization_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT organization_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Organization cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'organizations', -1);
+    });
+  }
+
   @Get('branches')
   @ApiOperation({ summary: 'List branches scoped by organization and user branch assignments' })
   async listBranches(
@@ -480,6 +522,30 @@ export class OrganizationController {
     });
   }
 
+  @Delete('branches/:branchId')
+  @ApiOperation({ summary: 'Delete a branch only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteBranch(@Req() req: Request, @Param('id') rawId: string, @Param('branchId') rawBranchId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const branchId = validateInput(uuidSchema, rawBranchId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.branch WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, branchId])).rows[0];
+      if (!existing) throw new NotFoundException('Branch not found');
+      await client.query('SAVEPOINT branch_delete');
+      try {
+        await client.query('DELETE FROM sv_data.branch WHERE tenant_id = $1 AND id = $2', [tenantId, branchId]);
+        await client.query('RELEASE SAVEPOINT branch_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT branch_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Branch cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'branches', -1);
+    });
+  }
+
   @Get('departments')
   @ApiOperation({ summary: 'List departments for tenant' })
   async listDepartments(
@@ -547,6 +613,41 @@ export class OrganizationController {
           [tenantId, data.organizationId, data.branchId ?? null, data.code, data.name]
         )
       ).rows[0];
+    });
+  }
+
+  @Patch('departments/:departmentId')
+  @ApiOperation({ summary: 'Update or deactivate a department' })
+  async updateDepartment(@Req() req: Request, @Param('id') rawId: string, @Param('departmentId') rawDepartmentId: string, @Body() body: unknown) {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const departmentId = validateInput(uuidSchema, rawDepartmentId);
+    const data = validateInput(updateDeptSchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.department WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, departmentId])).rows[0];
+      if (!existing) throw new NotFoundException('Department not found');
+      return (await client.query(
+        `UPDATE sv_data.department SET name = COALESCE($3, name), active = COALESCE($4, active)
+         WHERE tenant_id = $1 AND id = $2
+         RETURNING id, tenant_id, organization_id, branch_id, code, name, active`,
+        [tenantId, departmentId, data.name ?? null, data.active ?? null]
+      )).rows[0];
+    });
+  }
+
+  @Delete('departments/:departmentId')
+  @ApiOperation({ summary: 'Delete an unused department' })
+  @HttpCode(204)
+  async deleteDepartment(@Req() req: Request, @Param('id') rawId: string, @Param('departmentId') rawDepartmentId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const departmentId = validateInput(uuidSchema, rawDepartmentId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query('SELECT id FROM sv_data.department WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, departmentId])).rows[0];
+      if (!existing) throw new NotFoundException('Department not found');
+      await client.query('DELETE FROM sv_data.department WHERE tenant_id = $1 AND id = $2', [tenantId, departmentId]);
     });
   }
 
@@ -684,13 +785,37 @@ export class OrganizationController {
     });
   }
 
+  @Delete('warehouses/:warehouseId')
+  @ApiOperation({ summary: 'Delete a warehouse only when no tenant records reference it' })
+  @HttpCode(204)
+  async deleteWarehouse(@Req() req: Request, @Param('id') rawId: string, @Param('warehouseId') rawWarehouseId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const warehouseId = validateInput(uuidSchema, rawWarehouseId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ active: boolean }>('SELECT active FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, warehouseId])).rows[0];
+      if (!existing) throw new NotFoundException('Warehouse not found');
+      await client.query('SAVEPOINT warehouse_delete');
+      try {
+        await client.query('DELETE FROM sv_data.warehouse WHERE tenant_id = $1 AND id = $2', [tenantId, warehouseId]);
+        await client.query('RELEASE SAVEPOINT warehouse_delete');
+      } catch (error: unknown) {
+        await client.query('ROLLBACK TO SAVEPOINT warehouse_delete');
+        if (error && typeof error === 'object' && 'code' in error && error.code === '23503') throw new BadRequestException('Warehouse cannot be deleted because records reference it; deactivate it instead');
+        throw error;
+      }
+      if (existing.active) await assertAndConsumeQuota(client, tenantId, 'warehouses', -1);
+    });
+  }
+
   @Get('financial-years')
   @ApiOperation({ summary: 'List financial years' })
   async listFinancialYears(
     @Req() req: Request,
     @Param('id') rawId: string,
     @Query() query: Record<string, unknown>
-  ) {
+  ): Promise<FinancialYearDto[]> {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const targetOrgId = optionalUuidQuery(query, 'organizationId');
@@ -712,6 +837,111 @@ export class OrganizationController {
           [tenantId, targetOrgId]
         )
       ).rows;
+    });
+  }
+
+  @Patch('financial-years/:financialYearId')
+  @ApiOperation({ summary: 'Safely edit an unused or unposted financial year' })
+  async updateFinancialYear(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Param('financialYearId') rawFinancialYearId: string,
+    @Body() body: unknown
+  ): Promise<FinancialYearDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const financialYearId = validateInput(uuidSchema, rawFinancialYearId);
+    const data = validateInput(updateFySchema, body);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, {
+        category: 'CORE_ADMIN', write: true, admin: true,
+        requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req),
+        targetOrganizationId: data.organizationId
+      });
+      const existing = (await client.query<FinancialYearDto>(
+        `SELECT id, tenant_id, organization_id, code, starts_on::text, ends_on::text, status
+         FROM sv_data.financial_year WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        [tenantId, financialYearId]
+      )).rows[0];
+      if (!existing) throw new NotFoundException('Financial year not found');
+      if (existing.status !== 'OPEN') throw new BadRequestException('Only an OPEN financial year can be edited');
+      const nextOrganizationId = data.organizationId ?? existing.organization_id;
+      const nextStartsOn = data.startsOn ?? existing.starts_on;
+      const nextEndsOn = data.endsOn ?? existing.ends_on;
+      if (nextStartsOn >= nextEndsOn) throw new BadRequestException('Financial year start date must be before end date');
+      const dependent = await client.query<{ count: string }>(
+        `SELECT (
+          (SELECT count(*) FROM sv_data.purchase_document WHERE tenant_id = $1 AND financial_year_id = $2) +
+          (SELECT count(*) FROM sv_data.sales_document WHERE tenant_id = $1 AND financial_year_id = $2) +
+          (SELECT count(*) FROM sv_data.inventory_transaction WHERE tenant_id = $1 AND financial_year_id = $2) +
+          (SELECT count(*) FROM sv_data.accounting_period WHERE tenant_id = $1 AND financial_year_id = $2)
+        )::text AS count`, [tenantId, financialYearId]
+      );
+      if (Number(dependent.rows[0]?.count ?? 0) > 0 &&
+          (nextOrganizationId !== existing.organization_id || nextStartsOn !== existing.starts_on || nextEndsOn !== existing.ends_on)) {
+        throw new BadRequestException('Financial year dates or organization cannot change after transactions or accounting periods reference it');
+      }
+      try {
+        return (await client.query<FinancialYearDto>(
+          `UPDATE sv_data.financial_year
+           SET organization_id = $3, code = COALESCE($4, code), starts_on = $5, ends_on = $6
+           WHERE tenant_id = $1 AND id = $2
+           RETURNING id, tenant_id, organization_id, code, starts_on::text, ends_on::text, status`,
+          [tenantId, financialYearId, nextOrganizationId, data.code ?? null, nextStartsOn, nextEndsOn]
+        )).rows[0]!;
+      } catch (error: unknown) {
+        if (error instanceof Error && error.message.includes('FINANCIAL_YEAR_OVERLAP')) {
+          throw new BadRequestException('Financial year dates overlap another year in this organization');
+        }
+        throw error;
+      }
+    });
+  }
+
+  @Post('financial-years/:financialYearId/close')
+  @ApiOperation({ summary: 'Close an open financial year without deleting history' })
+  async closeFinancialYear(@Req() req: Request, @Param('id') rawId: string, @Param('financialYearId') rawFinancialYearId: string): Promise<FinancialYearDto> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const financialYearId = validateInput(uuidSchema, rawFinancialYearId);
+    return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<FinancialYearDto>(
+        `SELECT id, tenant_id, organization_id, code, starts_on::text, ends_on::text, status FROM sv_data.financial_year WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, [tenantId, financialYearId]
+      )).rows[0];
+      if (!existing) throw new NotFoundException('Financial year not found');
+      if (existing.status !== 'OPEN') throw new BadRequestException(`Financial year is already ${existing.status}`);
+      const drafts = await client.query<{ count: string }>(
+        `SELECT ((SELECT count(*) FROM sv_data.purchase_document WHERE tenant_id = $1 AND financial_year_id = $2 AND status = 'DRAFT') +
+                 (SELECT count(*) FROM sv_data.sales_document WHERE tenant_id = $1 AND financial_year_id = $2 AND status = 'DRAFT'))::text AS count`, [tenantId, financialYearId]
+      );
+      if (Number(drafts.rows[0]?.count ?? 0) > 0) throw new BadRequestException('Complete or cancel draft purchase and sales documents before closing this financial year');
+      return (await client.query<FinancialYearDto>(
+        `UPDATE sv_data.financial_year SET status = 'CLOSED' WHERE tenant_id = $1 AND id = $2
+         RETURNING id, tenant_id, organization_id, code, starts_on::text, ends_on::text, status`, [tenantId, financialYearId]
+      )).rows[0]!;
+    });
+  }
+
+  @Delete('financial-years/:financialYearId')
+  @ApiOperation({ summary: 'Delete an unused financial year after dependency validation' })
+  @HttpCode(204)
+  async deleteFinancialYear(@Req() req: Request, @Param('id') rawId: string, @Param('financialYearId') rawFinancialYearId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const financialYearId = validateInput(uuidSchema, rawFinancialYearId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      await verifyTenantContext(client, identity, tenantId, { category: 'CORE_ADMIN', write: true, admin: true, requiredPermission: 'admin.organization', declaredChannel: extractDeclaredChannel(req) });
+      const existing = (await client.query<{ status: string }>(`SELECT status FROM sv_data.financial_year WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, [tenantId, financialYearId])).rows[0];
+      if (!existing) throw new NotFoundException('Financial year not found');
+      const dependent = await client.query<{ count: string }>(
+        `SELECT ((SELECT count(*) FROM sv_data.purchase_document WHERE tenant_id = $1 AND financial_year_id = $2) +
+                 (SELECT count(*) FROM sv_data.sales_document WHERE tenant_id = $1 AND financial_year_id = $2) +
+                 (SELECT count(*) FROM sv_data.inventory_transaction WHERE tenant_id = $1 AND financial_year_id = $2) +
+                 (SELECT count(*) FROM sv_data.accounting_period WHERE tenant_id = $1 AND financial_year_id = $2))::text AS count`, [tenantId, financialYearId]
+      );
+      if (Number(dependent.rows[0]?.count ?? 0) > 0) throw new BadRequestException('Financial year cannot be deleted because business or accounting records reference it; archive or close it instead');
+      await client.query(`DELETE FROM sv_data.financial_year WHERE tenant_id = $1 AND id = $2`, [tenantId, financialYearId]);
     });
   }
 

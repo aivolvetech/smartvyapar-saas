@@ -457,6 +457,7 @@ try {
 
   await openModule(approvalPage, 'Bank Statement Import');
   await approvalPage.getByText('Validated CSV import', { exact: false }).waitFor();
+  await approvalPage.waitForLoadState('networkidle');
   await approvalPage
     .locator('textarea')
     .fill('date,debit,credit,reference,description\n2026-01-01,10,,BROWSER-BANK-1,Payment');

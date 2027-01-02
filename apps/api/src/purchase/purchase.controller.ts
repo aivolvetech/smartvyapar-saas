@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Inject,
@@ -11,13 +12,15 @@ import {
   Post,
   Put,
   Query,
-  Req
+  Req,
+  UseGuards
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { TenantAuthGuard, type RequestWithTenantIdentity } from '../common/tenant-auth.guard.js';
 import {
   extractDeclaredChannel,
   verifyTenantContext,
@@ -26,9 +29,14 @@ import {
 import { uuidSchema, validateInput } from '../common/validation.js';
 import { DatabaseService } from '../database/database.service.js';
 import { purchaseCatalog } from './purchase-catalog.js';
+import { PurchaseImportService } from './purchase-import.service.js';
 import { PurchaseOrderService } from './purchase-order.service.js';
 import { PurchasePostingService } from './purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase-receipt.service.js';
+import { PurchaseSchemeService } from './purchase-scheme.service.js';
+import { PurchaseTemplateService } from './purchase-template.service.js';
+import { parseXlsxBase64 } from '../onboarding-readiness/xlsx-ooxml.helper.js';
+import { parseCsvText } from '../onboarding-readiness/csv-import.helper.js';
 import {
   createOrder,
   editOrder,
@@ -43,11 +51,24 @@ import {
   returnInput,
   debitNoteInput,
   purchaseReversal,
+  purchaseTemplateCreate,
+  purchaseTemplateEdit,
+  purchaseTemplateList,
+  purchaseOrderImportPreviewSchema,
+  purchaseSchemeCreateSchema,
+  purchaseSchemeEditSchema,
+  purchaseSchemeListSchema,
+  purchaseSchemeTransitionSchema,
+  purchaseSchemeEligibleQuerySchema,
+  purchaseSchemePreviewSchema,
+  purchaseApplyLineSchemeSchema,
+  purchaseRemoveLineSchemeSchema,
   type PurchaseKind
 } from './purchase.schemas.js';
 
 @ApiTags('Purchase Management')
 @ApiBearerAuth()
+@UseGuards(TenantAuthGuard)
 @Controller('v1/tenants/:tenantId/purchase')
 export class PurchaseController {
   constructor(
@@ -55,7 +76,10 @@ export class PurchaseController {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(PurchaseOrderService) private readonly orders: PurchaseOrderService,
     @Inject(PurchaseReceiptService) private readonly receipts: PurchaseReceiptService,
-    @Inject(PurchasePostingService) private readonly posting: PurchasePostingService
+    @Inject(PurchasePostingService) private readonly posting: PurchasePostingService,
+    @Inject(PurchaseTemplateService) private readonly templates: PurchaseTemplateService,
+    @Inject(PurchaseImportService) private readonly imports: PurchaseImportService,
+    @Inject(PurchaseSchemeService) private readonly schemes: PurchaseSchemeService
   ) {}
 
   private async run<T>(
@@ -68,8 +92,10 @@ export class PurchaseController {
     callback: (client: PoolClient, ctx: VerifiedTenantContext) => Promise<T>,
     inventoryPermission?: string
   ): Promise<T> {
+    const identity =
+      (request as RequestWithTenantIdentity).svAuthIdentity ??
+      (await this.auth.verifyRequest(request));
     const tenantId = validateInput(uuidSchema, rawTenantId);
-    const identity = await this.auth.verifyRequest(request);
     const declaredChannel = extractDeclaredChannel(request);
     return this.db.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
@@ -149,6 +175,297 @@ export class PurchaseController {
     return this.run(request, tenantId, query.kind, 'purchase.read', false, false, (client, ctx) =>
       this.orders.list(client, ctx, query)
     );
+  }
+
+  @Get('templates')
+  async listTemplates(@Req() request: Request, @Param('tenantId') tenantId: string, @Query() raw: unknown) {
+    const query = validateInput(purchaseTemplateList, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, (client, ctx) => this.templates.list(client, ctx, query));
+  }
+
+  @Get('templates/download/xlsx')
+  async downloadTemplateXlsx(@Req() request: Request, @Param('tenantId') tenantId: string) {
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () =>
+      this.imports.buildImportTemplate('XLSX')
+    );
+  }
+
+  @Get('orders/import-template')
+  async downloadOrderImportTemplate(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Query('format') rawFormat?: string
+  ) {
+    const format = validateInput(z.enum(['CSV', 'XLSX']).default('XLSX'), rawFormat);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.create', false, false, async () =>
+      this.imports.buildImportTemplate(format)
+    );
+  }
+
+  @Post('orders/import-preview')
+  async previewOrderImport(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(purchaseOrderImportPreviewSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.create', false, false, (client, ctx) =>
+      this.imports.previewOrderImport(client, ctx, input)
+    );
+  }
+
+  @Get('schemes')
+  async listSchemes(@Req() request: Request, @Param('tenantId') tenantId: string, @Query() raw: unknown) {
+    const query = validateInput(purchaseSchemeListSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.list(client, ctx, query)
+    );
+  }
+
+  @Get('schemes/eligible')
+  async discoverEligibleSchemes(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Query() raw: unknown
+  ) {
+    const query = validateInput(purchaseSchemeEligibleQuerySchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.discoverEligible(client, ctx, query)
+    );
+  }
+
+  @Post('schemes/preview')
+  async previewScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Body() raw: unknown
+  ) {
+    const input = validateInput(purchaseSchemePreviewSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.previewBenefit(client, ctx, input)
+    );
+  }
+
+  @Get('schemes/:schemeId')
+  async getScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.read', false, false, (client, ctx) =>
+      this.schemes.detail(client, ctx, schemeId)
+    );
+  }
+
+  @Post('schemes')
+  async createScheme(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(purchaseSchemeCreateSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.create(client, ctx, input)
+    );
+  }
+
+  @Patch('schemes/:schemeId')
+  async editScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const input = validateInput(purchaseSchemeEditSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.update(client, ctx, schemeId, input)
+    );
+  }
+
+  @Post('schemes/:schemeId/submit')
+  async submitScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.manage', true, false, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'SUBMIT', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/approve')
+  async approveScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.approve', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'APPROVE', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/reject')
+  async rejectScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.approve', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'REJECT', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/activate')
+  async activateScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.activate', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'ACTIVATE', version, reason)
+    );
+  }
+
+  @Post('schemes/:schemeId/deactivate')
+  async deactivateScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('schemeId') rawSchemeId: string,
+    @Body() raw: unknown
+  ) {
+    const schemeId = validateInput(uuidSchema, rawSchemeId);
+    const { version, reason } = validateInput(purchaseSchemeTransitionSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.scheme.activate', true, true, (client, ctx) =>
+      this.schemes.transition(client, ctx, schemeId, 'DEACTIVATE', version, reason)
+    );
+  }
+
+  @Post('orders/:id/lines/:lineId/scheme')
+  async applyOrderLineScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string,
+    @Param('lineId') rawLineId: string,
+    @Body() raw: unknown
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    const lineId = validateInput(uuidSchema, rawLineId);
+    const { schemeId, reason } = validateInput(purchaseApplyLineSchemeSchema, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.applyToOrderLine(client, ctx, orderId, lineId, schemeId, reason)
+    );
+  }
+
+  @Delete('orders/:id/lines/:lineId/scheme')
+  async removeOrderLineScheme(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string,
+    @Param('lineId') rawLineId: string,
+    @Body() raw: unknown
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    const lineId = validateInput(uuidSchema, rawLineId);
+    const { schemeId, reason } = validateInput(purchaseRemoveLineSchemeSchema, raw ?? {});
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.removeFromOrderLine(client, ctx, orderId, lineId, schemeId, reason)
+    );
+  }
+
+  @Post('orders/:id/recalculate-schemes')
+  async recalculateOrderSchemes(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.order.edit', true, false, (client, ctx) =>
+      this.schemes.recalculateOrderSchemes(client, ctx, orderId)
+    );
+  }
+
+  @Get('orders/:id/schemes/history')
+  async listOrderSchemeHistory(
+    @Req() request: Request,
+    @Param('tenantId') tenantId: string,
+    @Param('id') rawId: string
+  ) {
+    const orderId = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.read', false, false, (client, ctx) =>
+      this.schemes.appliedHistory(client, ctx, orderId)
+    );
+  }
+
+  @Post('imports/preview')
+  async previewPurchaseImport(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(z.strictObject({ sourceFormat: z.enum(['CSV', 'XLSX']), csvText: z.string().max(5_000_000).optional(), xlsxBase64: z.string().max(8_000_000).optional() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, async () => {
+      if (input.sourceFormat === 'CSV') {
+        if (!input.csvText) throw new BadRequestException('csvText is required');
+        const parsed = parseCsvText(input.csvText);
+        return { headers: parsed.headers, rows: parsed.rows.map((row) => row.values), sourceFormat: 'CSV' as const };
+      }
+      if (!input.xlsxBase64) throw new BadRequestException('xlsxBase64 is required');
+      const parsed = parseXlsxBase64(input.xlsxBase64);
+      return { headers: parsed.headers, rows: parsed.rows.map((row) => row.values), sourceFormat: 'XLSX' as const };
+    });
+  }
+
+  @Get('templates/:id')
+  async templateDetail(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string) {
+    const id = validateInput(uuidSchema, rawId);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.read', false, false, (client, ctx) => this.templates.detail(client, ctx, id));
+  }
+
+  @Post('templates')
+  async createTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Body() raw: unknown) {
+    const input = validateInput(purchaseTemplateCreate, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.create', true, false, (client, ctx) => this.templates.create(client, ctx, input));
+  }
+
+  @Patch('templates/:id')
+  async editTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const input = validateInput(purchaseTemplateEdit, raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.update(client, ctx, id, input));
+  }
+
+  @Post('templates/:id/archive')
+  async archiveTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.setStatus(client, ctx, id, 'ARCHIVED', version));
+  }
+
+  @Post('templates/:id/restore')
+  async restoreTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.edit', true, false, (client, ctx) => this.templates.setStatus(client, ctx, id, 'ACTIVE', version));
+  }
+
+  @Post('templates/:id/clone')
+  async cloneTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { name } = validateInput(z.strictObject({ name: z.string().trim().min(1).max(120) }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.create', true, false, (client, ctx) => this.templates.clone(client, ctx, id, name));
+  }
+
+  @Delete('templates/:id')
+  async deleteTemplate(@Req() request: Request, @Param('tenantId') tenantId: string, @Param('id') rawId: string, @Body() raw: unknown) {
+    const id = validateInput(uuidSchema, rawId);
+    const { version } = validateInput(z.strictObject({ version: z.number().int().positive() }), raw);
+    return this.run(request, tenantId, 'ORDER', 'purchase.template.delete', true, false, (client, ctx) => this.templates.remove(client, ctx, id, version));
   }
 
   @Get('documents/:kind/:id')

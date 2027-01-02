@@ -2,6 +2,16 @@ export type ProductType = 'GOODS' | 'SERVICE';
 export type UnitCategory = 'COUNT' | 'WEIGHT' | 'VOLUME' | 'LENGTH' | 'OTHER';
 export type BarcodeType = 'EAN13' | 'EAN8' | 'UPC' | 'CODE128' | 'CUSTOM';
 export type CustomerType = 'RETAILER' | 'DISTRIBUTOR' | 'WHOLESALER' | 'INDIVIDUAL' | 'BUSINESS';
+export type CustomerOutletType =
+  | 'KIRANA'
+  | 'GENERAL_TRADE'
+  | 'MODERN_TRADE'
+  | 'CHEMIST'
+  | 'HORECA'
+  | 'WHOLESALE'
+  | 'SUPERMARKET'
+  | 'INSTITUTIONAL'
+  | 'OTHER';
 export type AddressType = 'BILLING' | 'SHIPPING';
 export type TaxType = 'GST' | 'EXEMPT' | 'ZERO_RATED' | 'NIL_RATED' | 'NON_GST';
 export type TaxRoundingMode = 'HALF_UP' | 'HALF_EVEN' | 'CEILING' | 'FLOOR' | 'NEAREST_RUPEE';
@@ -242,7 +252,13 @@ export interface CustomerDto {
   customer_code: string;
   name: string;
   customer_type: CustomerType;
+  outlet_type?: CustomerOutletType | null;
   parent_distributor_id: string | null;
+  primary_territory_id?: string | null;
+  primary_territory_name?: string | null;
+  primary_route_id?: string | null;
+  primary_route_name?: string | null;
+  primary_sales_rep_user_id?: string | null;
   contact_person: string;
   mobile: string | null;
   email: string | null;

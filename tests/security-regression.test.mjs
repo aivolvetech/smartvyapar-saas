@@ -1,5 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { GUARDS_METADATA } from '@nestjs/common/constants.js';
+import { TenantAuthGuard } from '../apps/api/dist/common/tenant-auth.guard.js';
+import { AccountingController } from '../apps/api/dist/accounting/accounting.controller.js';
+import { DistributionController } from '../apps/api/dist/distribution/distribution.controller.js';
+import { PurchaseController } from '../apps/api/dist/purchase/purchase.controller.js';
+import { SalesController } from '../apps/api/dist/sales/sales.controller.js';
 import { canTenantAdmin } from '../packages/authorization/dist/index.js';
 import { DEFAULT_BRANDING, resolveBranding } from '../packages/shared-types/dist/index.js';
 import { withTenantScope } from '../packages/database/dist/index.js';
@@ -134,4 +141,18 @@ test('readiness endpoint returns HTTP 503 when auth or database is unconfigured'
   assert.equal(payload.status, 'unconfigured');
   assert.equal(payload.databaseConfigured, false);
   assert.equal(payload.authConfigured, false);
+});
+
+test('DEF-BE-01: Accounting, Distribution, Purchase, and Sales controllers enforce TenantAuthGuard before DTO validation', async () => {
+  for (const Ctrl of [AccountingController, DistributionController, PurchaseController, SalesController]) {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, Ctrl) ?? [];
+    assert.ok(guards.includes(TenantAuthGuard), `${Ctrl.name} must apply @UseGuards(TenantAuthGuard)`);
+  }
+  const env = parseEnv({ NODE_ENV: 'development' });
+  const guard = new TenantAuthGuard(new AuthService(env));
+  const req = { headers: {} };
+  const ctx = { switchToHttp: () => ({ getRequest: () => req }) };
+  await assert.rejects(() => guard.canActivate(ctx), /Unauthorized/);
+  const sql = readFileSync('packages/database/migrations/056_p0_portal_isolation_and_account_security.sql', 'utf8');
+  assert.match(sql, /portalScope/);
 });

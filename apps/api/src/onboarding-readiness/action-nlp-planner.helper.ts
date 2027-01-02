@@ -37,13 +37,17 @@ function extractNumberAfterKeywords(text: string, keywords: string[]): string | 
 }
 
 function extractQuantityAndProduct(text: string): { quantity?: string; productRef?: string } {
-  const qtyMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:pcs|pieces|units|qty|kg|box|boxes|nos|pack|packs)?/i);
+  const qtyMatch =
+    text.match(/(?:quantity|qty)\s*(?:to|of|=|:)?\s*(\d+(?:\.\d+)?)/i) ??
+    text.match(/(\d+(?:\.\d+)?)\s*(?:pcs|pieces|units|qty|kg|box|boxes|nos|pack|packs)?/i);
+  const commaQtyMatch = text.match(/(?:\bwith|\bof)\s+(?:the\s+)?([a-zA-Z0-9._-]+(?:\s+[a-zA-Z0-9._-]+){0,3}?)\s*,\s*(?:quantity|qty)\s*\d+/i);
   const prodMatch =
-    text.match(/(?:product|item|sku|code|barcode)\s+([a-zA-Z0-9._-]+(?:\s+[a-zA-Z0-9._-]+)?)/i) ??
+    commaQtyMatch ??
+    text.match(/(?:product|item|sku|code|barcode)\s+([a-zA-Z0-9._-]+(?:\s+(?!quantity\b|qty\b)[a-zA-Z0-9._-]+)?)/i) ??
     text.match(/(?:for|with|of)\s+([a-zA-Z0-9._-]+)(?:\s+\d+)/i);
   return {
     quantity: qtyMatch?.[1],
-    productRef: prodMatch?.[1]?.trim()
+    productRef: prodMatch?.[1]?.trim().replace(/[.,;]+$/, '')
   };
 }
 
@@ -134,7 +138,7 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
   }
 
   // Extended Sales & Purchase & Custom Object intents
-  if (/(update|edit|change)\s+(?:draft\s+)?sales\s*order/i.test(lower)) {
+  if (/(update|edit|change)\s+(?:the\s+)?(?:draft\s+)?sales\s*order/i.test(lower)) {
     const docNum = text.match(/\b(SO[-A-Z0-9]+)\b/i)?.[1];
     const { quantity, productRef } = extractQuantityAndProduct(text);
     return {
@@ -282,6 +286,30 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
     };
   }
 
+  if (/(?:create|record|make|add|banao)\s+(?:a\s+)?(?:customer|supplier|vendor)?\s*(?:payment|receipt|contra|expense)\s+voucher|(?:payment|receipt)\s+voucher\s+banao/i.test(lower)) {
+    const voucherType = /receipt/i.test(lower)
+      ? 'RECEIPT'
+      : /contra/i.test(lower)
+        ? 'CONTRA'
+        : /expense/i.test(lower)
+          ? 'EXPENSE'
+          : 'PAYMENT';
+    const partyType = /supplier|vendor/i.test(lower)
+      ? 'SUPPLIER'
+      : /customer|retailer/i.test(lower)
+        ? 'CUSTOMER'
+        : undefined;
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'accounting.create_voucher',
+      rawInput: {
+        voucherType,
+        ...(partyType ? { partyType } : {})
+      }
+    };
+  }
+
   // Master Data actions
   if (/(create|add|new|banao)\s+(?:a\s+)?product|product\s+banao/i.test(lower)) {
     const nameMatch = text.match(/product\s+(?:named\s+|called\s+)?([a-zA-Z0-9 ._-]{2,80}?)(?:\s+(?:price|selling|rate|with|uom)|$)/i);
@@ -329,7 +357,7 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
       kind: 'SINGLE_ACTION',
       language,
       actionId: 'organization.create_branch',
-      rawInput: { name: nameMatch?.[1]?.trim() }
+      rawInput: { name: nameMatch?.[1]?.trim().replace(/[.,;]+$/, '') }
     };
   }
 
@@ -339,7 +367,7 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
       kind: 'SINGLE_ACTION',
       language,
       actionId: 'organization.create_warehouse',
-      rawInput: { name: nameMatch?.[1]?.trim() }
+      rawInput: { name: nameMatch?.[1]?.trim().replace(/[.,;]+$/, '') }
     };
   }
 
@@ -382,6 +410,30 @@ export function planActionIntentDeterministically(prompt: string): PlannedUserIn
       language,
       actionId: 'distribution.create_territory',
       rawInput: { name: nameMatch?.[1]?.trim() }
+    };
+  }
+
+  // Clone & Restore Master Data
+  if (/\b(clone|duplicate|copy)\s+product\b/i.test(lower)) {
+    const refMatch = text.match(/product\s+([a-zA-Z0-9 ._-]{2,80})/i);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'master_data.clone_product',
+      rawInput: { productRef: refMatch?.[1]?.trim() }
+    };
+  }
+
+  if (/\b(restore|unarchive)\s+(product|category|brand)\b/i.test(lower)) {
+    const kindMatch = text.match(/\b(product|category|brand)\s+([a-zA-Z0-9 ._-]{2,80})/i);
+    return {
+      kind: 'SINGLE_ACTION',
+      language,
+      actionId: 'master_data.restore_record',
+      rawInput: {
+        entityType: (kindMatch?.[1] ?? 'PRODUCT').toUpperCase(),
+        recordRef: kindMatch?.[2]?.trim()
+      }
     };
   }
 

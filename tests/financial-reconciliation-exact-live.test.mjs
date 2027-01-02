@@ -36,9 +36,9 @@ test(
         `UPDATE sv_control.membership
          SET grants = grants || ARRAY[
            'accounting.voucher.create','accounting.voucher.post','accounting.journal.approve','accounting.allocation.create',
-           'accounting.books.manage','accounting.vouchers.create','ai.action.use',
-           'purchase.orders.create','purchase.orders.update','purchase.receipts.post','purchase.invoices.post',
-           'sales.orders.create','sales.order.edit','sales.invoices.create','sales.invoices.post','sales.return','sales.credit.issue'
+           'accounting.accounts.manage','ai.action.use',
+           'purchase.order.create','purchase.order.edit','purchase.receipt.post','purchase.invoice.post',
+           'sales.order.create','sales.order.edit','sales.invoice.post','sales.return','sales.credit.issue'
          ]::text[]
          WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])`,
         [f.tenant, [f.owner.id, f.approver.id]]

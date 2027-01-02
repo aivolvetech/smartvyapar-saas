@@ -196,6 +196,30 @@ export class SalesDocumentService {
             )
           ).rows
         : [],
+      applied_schemes: amounts
+        ? (
+            await c.query<{
+              id: string;
+              code: string;
+              name: string;
+              schemeType: string;
+              channel: string;
+              paidLine: number;
+              freeLine: number | null;
+              monetaryBenefit: string;
+              freeQuantity: string;
+            }>(
+              `SELECT a.scheme_id AS id, s.code, s.name, s.scheme_type AS "schemeType", s.channel,
+                      a.paid_line_number AS "paidLine", a.free_line_number AS "freeLine",
+                      a.monetary_benefit::text AS "monetaryBenefit", a.free_quantity::text AS "freeQuantity"
+               FROM sv_data.distribution_applied_scheme a
+               JOIN sv_data.distribution_scheme s ON (s.tenant_id, s.id) = (a.tenant_id, a.scheme_id)
+               WHERE a.tenant_id=$1 AND a.sales_document_id=$2
+               ORDER BY a.paid_line_number ASC, s.priority ASC`,
+              [x.tenantId, id]
+            )
+          ).rows
+        : [],
       balance: amounts ? await this.balance(c, x.tenantId, id) : null
     };
   }

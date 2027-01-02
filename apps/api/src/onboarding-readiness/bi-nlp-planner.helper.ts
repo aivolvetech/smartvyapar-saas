@@ -98,11 +98,16 @@ export function planBiIntentDeterministically(
     return { kind: 'MUTATION_REFUSED', mutationRefusalMessage: refusal, detectedLanguage };
   }
 
-  // 2. Onboarding / import / help guidance detection (route to existing M11 guidance unless clearly BI)
-  const isOnboardingQuestion =
-    /\b(wizard|onboarding|checklist|csv|xlsx|excel|import|template|practice\s+mode|tour|setup|step|how\s+to\s+(?:add|import|setup|configure)|kaise\s+(?:import|setup|banaye))\b/i.test(
+  // 2. Onboarding / import / help guidance / system knowledge / diagnosis / KB / recommendations detection
+  const isCopilotNonBiQuestion =
+    /\b(e-invoice|einvoice|e-way|eway|irn|gstn|mcp|limitation|supported|implemented|permissions?\s+(?:needed|required)|what\s+permissions?|how\s+(?:do|to)\s+(?:use|enable|configure|fix|resolve)|diagnos|troubleshoot|why\s+(?:did|is|does|am)\b.*\b(?:fail|failed|error|blocked|denied|unable)|insufficient\s+stock|overlapping\s+(?:financial|fy|period)|policy|sop|company\s+rule|our\s+(?:policy|process|sop|guideline|product)|handbook|knowledge\s+base|recommend|recommendation|recommendations|kya\s+dhyan)\b/i.test(
       lower
-    ) && !/\b(sales|purchase|stock|inventory|profit|revenue|outstanding|invoice\s+count)\b/i.test(lower);
+    );
+  const isOnboardingQuestion =
+    isCopilotNonBiQuestion ||
+    (/\b(wizard|onboarding|checklist|csv|xlsx|excel|import|template|practice\s+mode|tour|setup|step|how\s+to\s+(?:add|import|setup|configure)|kaise\s+(?:import|setup|banaye))\b/i.test(
+      lower
+    ) && !/\b(sales|purchase|stock|inventory|profit|revenue|outstanding|invoice\s+count)\b/i.test(lower));
   if (isOnboardingQuestion) {
     return { kind: 'ONBOARDING_GUIDANCE', detectedLanguage };
   }
@@ -245,18 +250,18 @@ export function planBiIntentDeterministically(
     };
   }
 
-  // 7. Accounting / Profit & Loss / Cash & Bank (prioritized when P&L, cash, bank, or combined AR+AP+revenue is asked)
+  // 7. Accounting / Profit & Loss / Cash & Bank / Cash Flow (prioritized when P&L, cash flow, bank, or combined AR+AP+revenue is asked)
   if (
-    /\b(accounting|account|profit|loss|cogs|revenue|expense|expenses|cash|bank|balance\s+sheet|trial\s+balance|pnl|p&l|voucher|munafa|kharcha)\b/i.test(
+    /\b(accounting|account|profit|profitability|margin|loss|cogs|revenue|expense|expenses|cash\s*flow|cash|bank|balance\s+sheet|trial\s+balance|pnl|p&l|voucher|munafa|kharcha)\b/i.test(
       lower
     ) ||
     /मुनाफा|नफा|खर्च|कैश|बैंक|लाभ/.test(text)
   ) {
     const focus = /\b(balance\s+sheet)\b/i.test(lower)
       ? 'balance_sheet'
-      : /\b(pnl|p&l|profit\s+and\s+loss)\b/i.test(lower)
+      : /\b(pnl|p&l|profit\s+and\s+loss|profitability|margin)\b/i.test(lower)
         ? 'pnl'
-        : /\b(cash|bank)\b/i.test(lower)
+        : /\b(cash|cash\s*flow|bank)\b/i.test(lower)
           ? 'cash_bank'
           : 'overview';
     return {

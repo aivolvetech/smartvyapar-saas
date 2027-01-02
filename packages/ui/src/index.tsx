@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { DEFAULT_BRANDING, type BrandingConfig } from '@sv/shared-types';
 export {
   EnterpriseObjectList,
@@ -144,6 +145,42 @@ export function MfaPanel({
   onVerify,
   onCancel
 }: MfaPanelProps) {
+  const [generatedQr, setGeneratedQr] = useState('');
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrError, setQrError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setGeneratedQr('');
+    setQrError('');
+    if (qrCode || !totpUri) {
+      setQrLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    setQrLoading(true);
+    void QRCode.toDataURL(totpUri, {
+      width: 220,
+      margin: 2,
+      errorCorrectionLevel: 'M'
+    })
+      .then((dataUrl) => {
+        if (active) setGeneratedQr(dataUrl);
+      })
+      .catch(() => {
+        if (active) setQrError('QR generation failed. Use the secure manual setup key below.');
+      })
+      .finally(() => {
+        if (active) setQrLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrCode, totpUri]);
+
+  const resolvedQr = qrCode || generatedQr;
+
   return (
     <div className="panel">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
@@ -155,7 +192,27 @@ export function MfaPanel({
         )}
       </div>
       {subtitle && <p>{subtitle}</p>}
-      {qrCode && <img src={qrCode} alt="Authenticator enrollment QR" width={180} />}
+      {(resolvedQr || qrLoading || qrError || totpUri) && (
+        <section className="mfa-qr-enrollment" aria-label="Authenticator QR enrollment">
+          <h3>Scan with your authenticator app</h3>
+          {resolvedQr ? (
+            <img
+              src={resolvedQr}
+              alt="Authenticator enrollment QR code"
+              width={220}
+              height={220}
+            />
+          ) : qrLoading ? (
+            <p role="status">Preparing your private enrollment QR code…</p>
+          ) : (
+            <p role="alert">{qrError || 'QR code unavailable. Use the manual setup key below.'}</p>
+          )}
+          <p className="mfa-qr-hint">
+            Scan this code in Google Authenticator, Microsoft Authenticator, Authy, or another
+            compatible TOTP app. The code is generated locally in this browser.
+          </p>
+        </section>
+      )}
       {(secret || totpUri) && (
         <div className="note" style={{ marginBottom: 14, wordBreak: 'break-all' }}>
           <p style={{ margin: '0 0 6px' }}>

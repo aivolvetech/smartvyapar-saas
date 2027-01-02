@@ -16,6 +16,7 @@ import './client-workspace.css';
 import '../../../packages/ui/src/styles.css';
 import '@sv/ui/enterprise.css';
 import './premium-v3.css';
+import './purchase/purchase.css';
 
 const branding = resolveBranding({
   productName: import.meta.env.VITE_APP_NAME,

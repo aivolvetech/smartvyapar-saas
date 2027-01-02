@@ -12,6 +12,7 @@ import type {
   BusinessApplicationDto,
   CustomerAddressDto,
   CustomerDto,
+  CustomerOutletType,
   CustomerType,
   DisablePersonalMfaDto,
   DisablePersonalMfaResultDto,
@@ -50,7 +51,28 @@ import type {
   PurchaseReceiptRequest,
   PurchaseReturnRequest,
   PurchaseStockTracking,
+  PurchaseTemplateDetail,
+  PurchaseTemplateSummary,
+  PurchaseOrderImportPreviewRequest,
+  PurchaseOrderImportPreviewResponse,
+  PurchaseSchemeDto,
+  PurchaseSchemeType,
+  PurchaseSchemeCommercialMode,
+  PurchaseSchemeApprovalStatus,
+  PurchaseSchemeLifecycleStatus,
+  PurchaseSchemeSlabRule,
+  PurchaseSchemePreviewBenefitDto,
+  PurchaseAppliedSchemeDto,
+  PurchaseAppliedSchemeHistoryDto,
   ResolvedPriceDto,
+  SalesOrderImportPreviewRequest,
+  SalesOrderImportPreviewResponse,
+  SalesOrderTemplateDetail,
+  SalesOrderTemplateSummary,
+  SalesQuoteResponseDto,
+  SalesRetailerFilterOptionsDto,
+  SalesTemplateStatus,
+  SalesTemplateVisibility,
   StandardMasterObjectApiName,
   StockAlertStatus,
   StockBatchDto,
@@ -899,6 +921,18 @@ export function createApiClient(config: ApiClientConfig) {
         'PATCH',
         payload
       ),
+    deleteOrganization: (tenantId: string, organizationId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(organizationId)}`, 'DELETE'),
+    deleteBranch: (tenantId: string, branchId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}`, 'DELETE'),
+    updateDepartment: (tenantId: string, departmentId: string, payload: { name?: string; active?: boolean }) =>
+      request<{ id: string; tenant_id: string; organization_id: string; branch_id: string | null; code: string; name: string; active: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/departments/${encodeURIComponent(departmentId)}`, 'PATCH', payload
+      ),
+    deleteDepartment: (tenantId: string, departmentId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/departments/${encodeURIComponent(departmentId)}`, 'DELETE'),
+    deleteWarehouse: (tenantId: string, warehouseId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}`, 'DELETE'),
     listDepartments: (tenantId: string) =>
       request<
         Array<{
@@ -941,6 +975,16 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         payload
       ),
+    updateFinancialYear: (tenantId: string, financialYearId: string, payload: { organizationId?: string; code?: string; startsOn?: string; endsOn?: string }) =>
+      request<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}`, 'PATCH', payload
+      ),
+    closeFinancialYear: (tenantId: string, financialYearId: string) =>
+      request<{ id: string; tenant_id: string; organization_id: string; code: string; starts_on: string; ends_on: string; status: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}/close`, 'POST'
+      ),
+    deleteFinancialYear: (tenantId: string, financialYearId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/financial-years/${encodeURIComponent(financialYearId)}`, 'DELETE'),
     getOrganizationSettings: (tenantId: string, orgId: string) =>
       request<OrganizationSettingsDto>(
         `/tenants/${encodeURIComponent(tenantId)}/organizations/${encodeURIComponent(orgId)}/settings`
@@ -2034,6 +2078,8 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         {}
       ),
+    deleteProductCategory: (tenantId: string, catId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/master-data/categories/${encodeURIComponent(catId)}`, 'DELETE'),
 
     listBrands: (
       tenantId: string,
@@ -2098,6 +2144,8 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         {}
       ),
+    deleteBrand: (tenantId: string, brandId: string) =>
+      request<void>(`/tenants/${encodeURIComponent(tenantId)}/master-data/brands/${encodeURIComponent(brandId)}`, 'DELETE'),
 
     listUnits: (tenantId: string, activeOnly?: boolean) =>
       request<UnitOfMeasureDto[]>(
@@ -2401,6 +2449,13 @@ export function createApiClient(config: ApiClientConfig) {
       query?: {
         search?: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType;
+        territoryId?: string;
+        routeId?: string;
+        beatPlanId?: string;
+        salesRepUserId?: string;
+        organizationId?: string;
+        branchId?: string;
         activeOnly?: boolean;
         includeArchived?: boolean;
         limit?: number;
@@ -2410,6 +2465,13 @@ export function createApiClient(config: ApiClientConfig) {
       const qs = new URLSearchParams();
       if (query?.search) qs.set('search', query.search);
       if (query?.customerType) qs.set('customerType', query.customerType);
+      if (query?.outletType) qs.set('outletType', query.outletType);
+      if (query?.territoryId) qs.set('territoryId', query.territoryId);
+      if (query?.routeId) qs.set('routeId', query.routeId);
+      if (query?.beatPlanId) qs.set('beatPlanId', query.beatPlanId);
+      if (query?.salesRepUserId) qs.set('salesRepUserId', query.salesRepUserId);
+      if (query?.organizationId) qs.set('organizationId', query.organizationId);
+      if (query?.branchId) qs.set('branchId', query.branchId);
       if (query?.activeOnly) qs.set('activeOnly', 'true');
       if (query?.includeArchived) qs.set('includeArchived', 'true');
       if (query?.limit !== undefined) qs.set('limit', String(query.limit));
@@ -2429,6 +2491,7 @@ export function createApiClient(config: ApiClientConfig) {
         customerCode: string;
         name: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType | null;
         parentDistributorId?: string | null;
         contactPerson?: string;
         mobile?: string | null;
@@ -2480,6 +2543,7 @@ export function createApiClient(config: ApiClientConfig) {
         customerCode?: string;
         name?: string;
         customerType?: CustomerType;
+        outletType?: CustomerOutletType | null;
         parentDistributorId?: string | null;
         contactPerson?: string;
         mobile?: string | null;
@@ -2968,8 +3032,115 @@ export function createApiClient(config: ApiClientConfig) {
       method: 'POST' | 'PUT' | 'PATCH' = 'POST'
     ) => request<{ id: string }>(`/tenants/${tenantId}/sales/${path}`, method, input),
     quoteSale: (tenantId: string, input: unknown) =>
-      request<{ total: string; currency: string; lines: Array<{ gross_amount: string }> }>(
-        `/tenants/${tenantId}/sales/quote`,
+      request<SalesQuoteResponseDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/quote`,
+        'POST',
+        input
+      ),
+    getSalesRetailerFilters: (tenantId: string) =>
+      request<SalesRetailerFilterOptionsDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/retailer-filters`
+      ),
+    listSalesTemplates: (
+      tenantId: string,
+      query?: {
+        search?: string;
+        status?: SalesTemplateStatus;
+        customerId?: string;
+        warehouseId?: string;
+        limit?: number;
+        offset?: number;
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (query?.search) qs.set('search', query.search);
+      if (query?.status) qs.set('status', query.status);
+      if (query?.customerId) qs.set('customerId', query.customerId);
+      if (query?.warehouseId) qs.set('warehouseId', query.warehouseId);
+      if (query?.limit !== undefined) qs.set('limit', String(query.limit));
+      if (query?.offset !== undefined) qs.set('offset', String(query.offset));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<{ items: SalesOrderTemplateSummary[]; hasMore: boolean }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates${suffix}`
+      );
+    },
+    getSalesTemplate: (tenantId: string, templateId: string) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`
+      ),
+    createSalesTemplate: (
+      tenantId: string,
+      input: {
+        name: string;
+        description?: string;
+        customerId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        visibility?: SalesTemplateVisibility;
+        lines: Array<{ productId: string; uomId: string; quantity: string; notes?: string }>;
+      }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates`,
+        'POST',
+        input
+      ),
+    editSalesTemplate: (
+      tenantId: string,
+      templateId: string,
+      input: {
+        version: number;
+        name: string;
+        description?: string;
+        customerId?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        visibility?: SalesTemplateVisibility;
+        lines: Array<{ productId: string; uomId: string; quantity: string; notes?: string }>;
+      }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`,
+        'PATCH',
+        input
+      ),
+    cloneSalesTemplate: (
+      tenantId: string,
+      templateId: string,
+      input: { name: string; visibility?: SalesTemplateVisibility }
+    ) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/clone`,
+        'POST',
+        input
+      ),
+    archiveSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/archive`,
+        'POST',
+        { version }
+      ),
+    restoreSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<SalesOrderTemplateDetail>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}/restore`,
+        'POST',
+        { version }
+      ),
+    deleteSalesTemplate: (tenantId: string, templateId: string, version: number) =>
+      request<{ deleted: boolean; id: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/templates/${encodeURIComponent(templateId)}`,
+        'DELETE',
+        { version }
+      ),
+    getSalesOrderImportTemplate: (tenantId: string, format: 'CSV' | 'XLSX' = 'XLSX') =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/orders/import-template?format=${format}`
+      ),
+    previewSalesOrderImport: (tenantId: string, input: SalesOrderImportPreviewRequest) =>
+      request<SalesOrderImportPreviewResponse>(
+        `/tenants/${encodeURIComponent(tenantId)}/sales/orders/import-preview`,
         'POST',
         input
       ),
@@ -3015,6 +3186,227 @@ export function createApiClient(config: ApiClientConfig) {
     },
     getPurchaseDocument: (tenantId: string, kind: PurchaseDocumentKind, id: string) =>
       request<PurchaseDocumentDetail>(`/tenants/${tenantId}/purchase/documents/${kind}/${id}`),
+    listPurchaseTemplates: (tenantId: string, query?: { search?: string; status?: 'ACTIVE' | 'ARCHIVED'; offset?: number; limit?: number }) => {
+      const params = new URLSearchParams();
+      if (query?.search) params.set('search', query.search);
+      if (query?.status) params.set('status', query.status);
+      if (query?.offset !== undefined) params.set('offset', String(query.offset));
+      if (query?.limit !== undefined) params.set('limit', String(query.limit));
+      const suffix = params.toString() ? `?${params}` : '';
+      return request<{ items: PurchaseTemplateSummary[]; hasMore: boolean }>(`/tenants/${tenantId}/purchase/templates${suffix}`);
+    },
+    getPurchaseTemplate: (tenantId: string, id: string) =>
+      request<PurchaseTemplateDetail>(`/tenants/${tenantId}/purchase/templates/${id}`),
+    downloadPurchaseTemplateXlsx: (tenantId: string) =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(`/tenants/${tenantId}/purchase/templates/download/xlsx`),
+    downloadPurchaseOrderImportTemplate: (tenantId: string, format: 'CSV' | 'XLSX' = 'XLSX') =>
+      request<{ filename: string; mimeType: string; base64Content: string }>(
+        `/tenants/${tenantId}/purchase/orders/import-template?format=${format}`
+      ),
+    previewPurchaseImport: (tenantId: string, input: { sourceFormat: 'CSV' | 'XLSX'; csvText?: string; xlsxBase64?: string }) =>
+      request<{ headers: string[]; rows: Array<Record<string, string>>; sourceFormat: 'CSV' | 'XLSX' }>(`/tenants/${tenantId}/purchase/imports/preview`, 'POST', input),
+    previewPurchaseOrderImport: (tenantId: string, input: PurchaseOrderImportPreviewRequest) =>
+      request<PurchaseOrderImportPreviewResponse>(`/tenants/${tenantId}/purchase/orders/import-preview`, 'POST', input),
+    listPurchaseSchemes: (
+      tenantId: string,
+      query?: {
+        supplierId?: string;
+        organizationId?: string;
+        branchId?: string;
+        productId?: string;
+        status?: PurchaseSchemeApprovalStatus;
+        lifecycleStatus?: PurchaseSchemeLifecycleStatus;
+        search?: string;
+        offset?: number;
+        limit?: number;
+      }
+    ) => {
+      const params = new URLSearchParams();
+      if (query?.supplierId) params.set('supplierId', query.supplierId);
+      if (query?.organizationId) params.set('organizationId', query.organizationId);
+      if (query?.branchId) params.set('branchId', query.branchId);
+      if (query?.productId) params.set('productId', query.productId);
+      if (query?.status) params.set('status', query.status);
+      if (query?.lifecycleStatus) params.set('lifecycleStatus', query.lifecycleStatus);
+      if (query?.search) params.set('search', query.search);
+      if (query?.offset !== undefined) params.set('offset', String(query.offset));
+      if (query?.limit !== undefined) params.set('limit', String(query.limit));
+      const suffix = params.toString() ? `?${params}` : '';
+      return request<{ items: PurchaseSchemeDto[]; hasMore: boolean }>(`/tenants/${tenantId}/purchase/schemes${suffix}`);
+    },
+    getPurchaseScheme: (tenantId: string, schemeId: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}`),
+    createPurchaseScheme: (
+      tenantId: string,
+      input: {
+        organizationId: string;
+        branchId?: string | null;
+        supplierId: string;
+        productId?: string | null;
+        categoryId?: string | null;
+        brandId?: string | null;
+        uomId?: string | null;
+        code: string;
+        name: string;
+        description?: string;
+        schemeType: PurchaseSchemeType;
+        commercialMode?: PurchaseSchemeCommercialMode;
+        supplierAgreementRef?: string | null;
+        confirmedByName?: string | null;
+        startsOn: string;
+        endsOn: string;
+        minQuantity?: string;
+        minValue?: string;
+        discountPercent?: string;
+        discountAmount?: string;
+        perUnitDiscount?: string;
+        promotionalUnitPrice?: string | null;
+        slabs?: PurchaseSchemeSlabRule[];
+        buyQuantity?: string | null;
+        freeQuantity?: string | null;
+        freeProductId?: string | null;
+        freeUomId?: string | null;
+        maximumBenefit?: string | null;
+        budgetCap?: string | null;
+        priority?: number;
+        stackable?: boolean;
+        exclusive?: boolean;
+      }
+    ) => request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes`, 'POST', input),
+    updatePurchaseScheme: (
+      tenantId: string,
+      schemeId: string,
+      input: {
+        organizationId: string;
+        branchId?: string | null;
+        supplierId: string;
+        productId?: string | null;
+        categoryId?: string | null;
+        brandId?: string | null;
+        uomId?: string | null;
+        code: string;
+        name: string;
+        description?: string;
+        schemeType: PurchaseSchemeType;
+        commercialMode?: PurchaseSchemeCommercialMode;
+        supplierAgreementRef?: string | null;
+        confirmedByName?: string | null;
+        startsOn: string;
+        endsOn: string;
+        minQuantity?: string;
+        minValue?: string;
+        discountPercent?: string;
+        discountAmount?: string;
+        perUnitDiscount?: string;
+        promotionalUnitPrice?: string | null;
+        slabs?: PurchaseSchemeSlabRule[];
+        buyQuantity?: string | null;
+        freeQuantity?: string | null;
+        freeProductId?: string | null;
+        freeUomId?: string | null;
+        maximumBenefit?: string | null;
+        budgetCap?: string | null;
+        priority?: number;
+        stackable?: boolean;
+        exclusive?: boolean;
+        version: number;
+        reason?: string;
+      }
+    ) => request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}`, 'PATCH', input),
+    submitPurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/submit`, 'POST', { version, reason }),
+    approvePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/approve`, 'POST', { version, reason }),
+    rejectPurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/reject`, 'POST', { version, reason }),
+    activatePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/activate`, 'POST', { version, reason }),
+    deactivatePurchaseScheme: (tenantId: string, schemeId: string, version: number, reason: string) =>
+      request<PurchaseSchemeDto>(`/tenants/${tenantId}/purchase/schemes/${schemeId}/deactivate`, 'POST', { version, reason }),
+    discoverEligiblePurchaseSchemes: (
+      tenantId: string,
+      query: {
+        organizationId: string;
+        branchId?: string;
+        supplierId: string;
+        productId: string;
+        uomId: string;
+        quantity: string;
+        unitPrice: string;
+        documentDate: string;
+      }
+    ) => {
+      const params = new URLSearchParams({
+        organizationId: query.organizationId,
+        supplierId: query.supplierId,
+        productId: query.productId,
+        uomId: query.uomId,
+        quantity: query.quantity,
+        unitPrice: query.unitPrice,
+        documentDate: query.documentDate
+      });
+      if (query.branchId) params.set('branchId', query.branchId);
+      return request<PurchaseSchemePreviewBenefitDto[]>(`/tenants/${tenantId}/purchase/schemes/eligible?${params}`);
+    },
+    previewPurchaseSchemeBenefit: (
+      tenantId: string,
+      input: {
+        schemeId: string;
+        organizationId: string;
+        branchId?: string;
+        supplierId: string;
+        productId: string;
+        uomId: string;
+        quantity: string;
+        unitPrice: string;
+        documentDate: string;
+      }
+    ) => request<PurchaseSchemePreviewBenefitDto>(`/tenants/${tenantId}/purchase/schemes/preview`, 'POST', input),
+    applyPurchaseOrderLineScheme: (
+      tenantId: string,
+      orderId: string,
+      lineId: string,
+      input: { schemeId: string; reason?: string }
+    ) =>
+      request<PurchaseAppliedSchemeDto>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/lines/${lineId}/scheme`,
+        'POST',
+        input
+      ),
+    removePurchaseOrderLineScheme: (
+      tenantId: string,
+      orderId: string,
+      lineId: string,
+      input?: { schemeId?: string; reason?: string }
+    ) =>
+      request<{ removedCount: number }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/lines/${lineId}/scheme`,
+        'DELETE',
+        input ?? {}
+      ),
+    recalculatePurchaseOrderSchemes: (tenantId: string, orderId: string) =>
+      request<{ recalculated: PurchaseAppliedSchemeDto[]; removedCount: number }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/recalculate-schemes`,
+        'POST'
+      ),
+    listPurchaseOrderSchemeHistory: (tenantId: string, orderId: string) =>
+      request<{ activeSchemes: PurchaseAppliedSchemeDto[]; history: PurchaseAppliedSchemeHistoryDto[] }>(
+        `/tenants/${tenantId}/purchase/orders/${orderId}/schemes/history`
+      ),
+    createPurchaseTemplate: (tenantId: string, input: {
+      name: string; description?: string; supplierId?: string | null; organizationId?: string | null;
+      branchId?: string | null; warehouseId?: string | null; visibility?: 'PERSONAL' | 'SHARED';
+      lines: Array<{ productId: string; uomId: string; quantity: string }>;
+    }) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates`, 'POST', input),
+    editPurchaseTemplate: (tenantId: string, id: string, input: {
+      name: string; description?: string; supplierId?: string | null; organizationId?: string | null;
+      branchId?: string | null; warehouseId?: string | null; visibility?: 'PERSONAL' | 'SHARED'; version: number;
+      lines: Array<{ productId: string; uomId: string; quantity: string }>;
+    }) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}`, 'PATCH', input),
+    archivePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/archive`, 'POST', { version }),
+    restorePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/restore`, 'POST', { version }),
+    clonePurchaseTemplate: (tenantId: string, id: string, name: string) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}/clone`, 'POST', { name }),
+    deletePurchaseTemplate: (tenantId: string, id: string, version: number) => request<{ id: string }>(`/tenants/${tenantId}/purchase/templates/${id}`, 'DELETE', { version }),
     quotePurchase: (tenantId: string, kind: 'ORDER' | 'INVOICE', input: PurchaseOrderData) =>
       request<{ currency: string; total: string; tax: string }>(
         `/tenants/${tenantId}/purchase/quotes/${kind}`,
@@ -3914,6 +4306,7 @@ export function createApiClient(config: ApiClientConfig) {
         branchId?: string | null;
         warehouseId?: string | null;
         conversationId?: string | null;
+        pageContext?: import('@sv/shared-types').VyaparAiPageContextDto | null;
       }
     ) =>
       request<import('@sv/shared-types').VyaparAiStructuredAnswer>(
@@ -3921,6 +4314,79 @@ export function createApiClient(config: ApiClientConfig) {
         'POST',
         body
       ),
+    searchAiSystemKnowledge: (tenantId: string, q?: string, route?: string) => {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (route) params.set('route', route);
+      const qs = params.toString();
+      return request<{
+        version: string;
+        entries: import('@sv/shared-types').VyaparAiSystemKnowledgeEntryDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/system-knowledge${qs ? `?${qs}` : ''}`);
+    },
+    diagnoseAiIssue: (
+      tenantId: string,
+      body: {
+        symptom: string;
+        errorCode?: string | null;
+        organizationId?: string | null;
+        branchId?: string | null;
+        warehouseId?: string | null;
+        language?: 'en' | 'hi' | 'hinglish';
+        pageContext?: import('@sv/shared-types').VyaparAiPageContextDto | null;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiDiagnosisResultDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/diagnose`,
+        'POST',
+        body
+      ),
+    getAiRecommendations: (tenantId: string, organizationId?: string | null, warehouseId?: string | null) => {
+      const params = new URLSearchParams();
+      if (organizationId) params.set('organizationId', organizationId);
+      if (warehouseId) params.set('warehouseId', warehouseId);
+      const qs = params.toString();
+      return request<{ recommendations: import('@sv/shared-types').VyaparAiRecommendationDto[] }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/recommendations${qs ? `?${qs}` : ''}`
+      );
+    },
+    listAiKnowledgeDocuments: (tenantId: string, includeArchived = false) =>
+      request<import('@sv/shared-types').VyaparAiKnowledgeDocumentDto[]>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge${includeArchived ? '?includeArchived=true' : ''}`
+      ),
+    upsertAiKnowledgeDocument: (
+      tenantId: string,
+      body: {
+        title: string;
+        category: import('@sv/shared-types').VyaparAiKnowledgeCategory;
+        sourceFormat: import('@sv/shared-types').VyaparAiKnowledgeSourceFormat;
+        textContent?: string;
+        fileBase64?: string;
+        summary?: string;
+      }
+    ) =>
+      request<import('@sv/shared-types').VyaparAiKnowledgeDocumentDto>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge`,
+        'POST',
+        body
+      ),
+    deleteAiKnowledgeDocument: (tenantId: string, docId: string) =>
+      request<{ deleted: true; id: string }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/knowledge/${encodeURIComponent(docId)}`,
+        'DELETE'
+      ),
+    submitAiFeedback: (tenantId: string, body: import('@sv/shared-types').VyaparAiFeedbackInput) =>
+      request<{ recorded: true; rating: 'HELPFUL' | 'NOT_HELPFUL' }>(
+        `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/feedback`,
+        'POST',
+        body
+      ),
+    listAiToolRegistry: (tenantId: string) =>
+      request<{
+        mcpTransportImplemented: false;
+        mcpGovernanceNote: string;
+        tools: import('@sv/shared-types').VyaparAiToolRegistryEntryDto[];
+      }>(`/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/tools`),
     getAiProviderStatus: (tenantId: string) =>
       request<import('@sv/shared-types').VyaparAiProviderStatusDto>(
         `/tenants/${encodeURIComponent(tenantId)}/m11/vyapar-ai/provider-status`

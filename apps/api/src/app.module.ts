@@ -2,9 +2,12 @@ import { SalesController } from './sales/sales.controller.js';
 import { SalesDocumentService } from './sales/sales-document.service.js';
 import { SalesPostingService } from './sales/sales-posting.service.js';
 import { SalesSettlementService } from './sales/sales-settlement.service.js';
+import { SalesTemplateService } from './sales/sales-template.service.js';
+import { SalesImportService } from './sales/sales-import.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { TenantAuthGuard } from './common/tenant-auth.guard.js';
 import { AccessController } from './access/access.controller.js';
 import { AccountSecurityService } from './auth/account-security.service.js';
 import { AuthService } from './auth/auth.service.js';
@@ -38,9 +41,12 @@ import { InventoryLocationService } from './inventory/inventory-location.service
 import { InventoryTransactionService } from './inventory/inventory-transaction.service.js';
 import { InventoryOperationsService } from './inventory/inventory-operations.service.js';
 import { PurchaseController } from './purchase/purchase.controller.js';
+import { PurchaseImportService } from './purchase/purchase-import.service.js';
 import { PurchaseOrderService } from './purchase/purchase-order.service.js';
 import { PurchasePostingService } from './purchase/purchase-posting.service.js';
 import { PurchaseReceiptService } from './purchase/purchase-receipt.service.js';
+import { PurchaseSchemeService } from './purchase/purchase-scheme.service.js';
+import { PurchaseTemplateService } from './purchase/purchase-template.service.js';
 import { WorkspaceController } from './workspace/workspace.controller.js';
 import { WorkspaceService } from './workspace/workspace.service.js';
 import { AccountingController } from './accounting/accounting.controller.js';
@@ -54,6 +60,9 @@ import { BiToolRegistryService } from './onboarding-readiness/bi-tool-registry.s
 import { AiProviderAdapterService } from './onboarding-readiness/ai-provider-adapter.service.js';
 import { BusinessActionRegistryService } from './onboarding-readiness/business-action-registry.service.js';
 import { ActionWorkflowEngineService } from './onboarding-readiness/action-workflow-engine.service.js';
+import { ErrorDiagnosisService } from './onboarding-readiness/error-diagnosis.service.js';
+import { RecommendationsService } from './onboarding-readiness/recommendations.service.js';
+import { TenantKnowledgeBaseService } from './onboarding-readiness/tenant-knowledge-base.service.js';
 import { FinancialEventProcessorService } from './accounting/financial-event-processor.service.js';
 import { DistributionController } from './distribution/distribution.controller.js';
 import { DistributionService } from './distribution/distribution.service.js';
@@ -112,6 +121,7 @@ import { DistributionReportService } from './distribution/distribution-report.se
       provide: APP_GUARD,
       useClass: ThrottlerGuard
     },
+    TenantAuthGuard,
     EmailService,
     AccountSecurityService,
     DynamicRecordsService,
@@ -129,7 +139,12 @@ import { DistributionReportService } from './distribution/distribution-report.se
     SalesDocumentService,
     SalesPostingService,
     SalesSettlementService,
+    SalesTemplateService,
+    SalesImportService,
     PurchaseReceiptService,
+    PurchaseTemplateService,
+    PurchaseSchemeService,
+    PurchaseImportService,
     PurchasePostingService,
     AccountingService,
     FinancialEventProcessorService,
@@ -142,6 +157,9 @@ import { DistributionReportService } from './distribution/distribution-report.se
     AiProviderAdapterService,
     BusinessActionRegistryService,
     ActionWorkflowEngineService,
+    ErrorDiagnosisService,
+    TenantKnowledgeBaseService,
+    RecommendationsService,
     VyaparAiService
   ]
 })

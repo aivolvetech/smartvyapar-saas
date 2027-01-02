@@ -29,7 +29,7 @@ test(
       );
       await admin.query(
         `UPDATE sv_control.membership
-         SET grants = grants || ARRAY['core.context.read','ai.action.use','ai.workflow.execute','master_data.products.create','master_data.customers.create','sales.orders.create','inventory.transactions.create']::text[]
+         SET grants = grants || ARRAY['core.context.read','ai.action.use','ai.workflow.execute','products.create','customers.create','sales.order.create','inventory.opening.post','inventory.transaction.create']::text[]
          WHERE tenant_id = $1 AND user_id = $2`,
         [f.tenant, f.owner.id]
       );

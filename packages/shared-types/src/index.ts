@@ -145,6 +145,16 @@ export interface OrganizationDto {
   created_at: string;
 }
 
+export interface FinancialYearDto {
+  id: string;
+  tenant_id: string;
+  organization_id: string;
+  code: string;
+  starts_on: string;
+  ends_on: string;
+  status: 'OPEN' | 'CLOSED' | 'LOCKED' | string;
+}
+
 export interface BranchDto {
   id: string;
   tenant_id: string;

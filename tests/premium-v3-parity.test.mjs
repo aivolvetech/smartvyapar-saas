@@ -200,7 +200,9 @@ test('V3 keeps all baseline domain forms, validations and calculations byte-iden
     'apps/client-web/src/master-data/PartyMasterPanel.tsx',
     'apps/client-web/src/master-data/PriceBookPanel.tsx',
     'apps/client-web/src/master-data/ProductMasterPanel.tsx',
+    'apps/client-web/src/purchase/PurchaseOrderForm.tsx',
     'apps/client-web/src/purchase/PurchaseWorkspace.tsx',
+    'apps/client-web/src/sales/SalesEntry.tsx',
     'apps/client-web/src/sales/SalesWorkspace.tsx',
     'apps/client-web/src/setup/CompanyOrgSettingsPanel.tsx',
     'apps/client-web/src/setup/PermissionSetsPanel.tsx',
@@ -229,7 +231,9 @@ test('V3 keeps all baseline domain forms, validations and calculations byte-iden
     for (const [filePath, requiredTokens] of [
       ['apps/client-web/src/accounting/AccountingWorkspace.tsx', ['ObjectListView', 'listAccountingJournals', 'listAccountingVouchers']],
       ['apps/client-web/src/sales/SalesWorkspace.tsx', ['ObjectListView', 'RecordDetail', 'salesCommand']],
+      ['apps/client-web/src/sales/SalesEntry.tsx', ['quoteSale', 'salesCommand', 'lookupProductByBarcode', 'addBulkLines']],
       ['apps/client-web/src/purchase/PurchaseWorkspace.tsx', ['RecordList', 'RecordDetail', 'transitionPurchaseOrder', 'postPurchaseInvoiceDraft']],
+      ['apps/client-web/src/purchase/PurchaseOrderForm.tsx', ['createPurchaseOrder', 'quotePurchase', 'lookupProductByBarcode', 'listPurchaseTemplates']],
       ['apps/client-web/src/master-data/ProductMasterPanel.tsx', ['RecordList', 'RecordDetail', 'createProduct', 'updateProduct']],
       ['apps/client-web/src/customization/DynamicObjectWorkspace.tsx', ['ObjectListView', 'RecordDetail', 'effectiveRead', 'effectiveEdit']]
     ]) {

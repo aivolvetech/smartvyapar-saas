@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
+import { TenantAuthGuard, type RequestWithTenantIdentity } from '../common/tenant-auth.guard.js';
 import {
   extractDeclaredChannel,
   verifyTenantContext,
@@ -64,6 +65,7 @@ const bankTransaction = z.strictObject({
 
 @ApiTags('Accounting & Banking')
 @ApiBearerAuth()
+@UseGuards(TenantAuthGuard)
 @Controller('v1/tenants/:tenantId/accounting')
 export class AccountingController {
   constructor(
@@ -82,8 +84,10 @@ export class AccountingController {
     work: (client: PoolClient, ctx: VerifiedTenantContext) => Promise<T>,
     admin = false
   ): Promise<T> {
+    const identity =
+      (request as RequestWithTenantIdentity).svAuthIdentity ??
+      (await this.auth.verifyRequest(request));
     const tenantId = validateInput(uuidSchema, rawTenantId);
-    const identity = await this.auth.verifyRequest(request);
     return this.db.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'COMMERCIAL_MODULE',

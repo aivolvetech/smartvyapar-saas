@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { createApiClient } from '@sv/api-client';
 import { ObjectListView, RecordDetail } from '@sv/ui';
 import type {
@@ -12,18 +12,23 @@ import type {
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
-function SetupEntityList({ apiName, items, onToggle }: {
+function SetupEntityList({ apiName, title, items, onToggle, onDelete, rowActions }: {
   apiName: string;
+  title?: string;
   items: Array<{ id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }>;
   onToggle?: (id: string, active: boolean) => void;
+  onDelete?: (item: { id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }) => void;
+  rowActions?: (item: { id: string; name: string; code: string; active?: boolean; fields?: Record<string, string> }) => ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = items.find((item) => item.id === selectedId);
   return <>
     <ObjectListView
       objectApiName={apiName}
+      title={title ? `${title} (${items.length})` : undefined}
       records={items.map((item) => ({ id: item.id, name: item.name, status: item.active === undefined ? 'ACTIVE' : item.active ? 'ACTIVE' : 'INACTIVE', fields: { code: item.code, ...item.fields } }))}
-      columns={[{ id: 'name', label: 'Name', defaultVisible: true }, { id: 'code', label: 'Code', defaultVisible: true }, { id: 'status', label: 'Status', defaultVisible: true }, ...(onToggle ? [{ id: 'actions', label: 'Actions', sortable: false, render: (record: { id: string }) => { const item = items.find((entry) => entry.id === record.id); return item ? <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button> : null; } }] : [])]}
+      columns={[{ id: 'name', label: 'Name', defaultVisible: true }, { id: 'code', label: 'Code', defaultVisible: true }, { id: 'status', label: 'Status', defaultVisible: true }]}
+      rowActions={(record) => { const item = items.find((entry) => entry.id === record.id); return item ? <>{onToggle && <button type="button" onClick={() => onToggle(item.id, !item.active)}>{item.active ? 'Deactivate' : 'Reactivate'}</button>}{onDelete && <button type="button" onClick={() => onDelete(item)}>Delete</button>}{rowActions?.(item)}</> : null; }}
       onOpen={(record) => setSelectedId(record.id)}
     />
     {selected && <RecordDetail objectApiName={apiName} title={selected.name} fields={{ Code: selected.code, ...selected.fields, ...(selected.active === undefined ? {} : { Status: selected.active ? 'ACTIVE' : 'INACTIVE' }) }} actions={<button type="button" onClick={() => setSelectedId(null)}>Close detail</button>} />}
@@ -45,7 +50,7 @@ export function CompanyOrgSettingsPanel({
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [branches, setBranches] = useState<BranchDto[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseDto[]>([]);
-  const [depts, setDepts] = useState<Array<{ id: string; code: string; name: string; organization_id: string }>>([]);
+  const [depts, setDepts] = useState<Array<{ id: string; code: string; name: string; organization_id: string; active: boolean }>>([]);
   const [fys, setFys] = useState<Array<{ id: string; code: string; starts_on: string; ends_on: string; status: string }>>([]);
   const [sequences, setSequences] = useState<NumberSequenceDto[]>([]);
 
@@ -89,6 +94,10 @@ export function CompanyOrgSettingsPanel({
   const [fyCode, setFyCode] = useState('');
   const [fyStart, setFyStart] = useState('2026-04-01');
   const [fyEnd, setFyEnd] = useState('2027-03-31');
+  const [editingFyId, setEditingFyId] = useState<string | null>(null);
+  const [editingFyCode, setEditingFyCode] = useState('');
+  const [editingFyStart, setEditingFyStart] = useState('');
+  const [editingFyEnd, setEditingFyEnd] = useState('');
 
   // Document numbering
   const [seqOrgId, setSeqOrgId] = useState('');
@@ -156,6 +165,69 @@ export function CompanyOrgSettingsPanel({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const formatDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
+  });
+
+  const beginFinancialYearEdit = (item: { id: string; code: string; fields?: Record<string, string> }) => {
+    setEditingFyId(item.id);
+    setEditingFyCode(item.code);
+    setEditingFyStart(item.fields?.StartsRaw ?? '');
+    setEditingFyEnd(item.fields?.EndsRaw ?? '');
+  };
+
+  const saveFinancialYear = async () => {
+    if (!editingFyId) return;
+    try {
+      await api.updateFinancialYear(tenantId, editingFyId, {
+        code: editingFyCode,
+        startsOn: editingFyStart,
+        endsOn: editingFyEnd
+      });
+      setEditingFyId(null);
+      onMessage('Financial year updated.', 'success');
+      await loadAll();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Financial year update failed.', 'error');
+    }
+  };
+
+  const closeFinancialYear = async (id: string) => {
+    if (!window.confirm('Close this financial year? Closed years cannot be edited.')) return;
+    try {
+      await api.closeFinancialYear(tenantId, id);
+      onMessage('Financial year closed.', 'success');
+      await loadAll();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Financial year close failed.', 'error');
+    }
+  };
+
+  const deleteFinancialYear = async (id: string, code: string) => {
+    if (!window.confirm(`Delete unused financial year ${code}? This cannot be undone.`)) return;
+    try {
+      await api.deleteFinancialYear(tenantId, id);
+      onMessage('Financial year deleted.', 'success');
+      await loadAll();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : 'Financial year deletion failed.', 'error');
+    }
+  };
+
+  const deleteStructureRecord = async (kind: 'organization' | 'branch' | 'department' | 'warehouse', item: { id: string; code: string }) => {
+    if (!window.confirm(`Delete unused ${kind} ${item.code}? The server will reject deletion if records reference it.`)) return;
+    try {
+      if (kind === 'organization') await api.deleteOrganization(tenantId, item.id);
+      if (kind === 'branch') await api.deleteBranch(tenantId, item.id);
+      if (kind === 'department') await api.deleteDepartment(tenantId, item.id);
+      if (kind === 'warehouse') await api.deleteWarehouse(tenantId, item.id);
+      onMessage(`${kind[0]?.toUpperCase()}${kind.slice(1)} deleted.`, 'success');
+      await loadAll();
+    } catch (err: unknown) {
+      onMessage(err instanceof Error ? err.message : `${kind} deletion failed.`, 'error');
+    }
+  };
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -540,11 +612,19 @@ export function CompanyOrgSettingsPanel({
 
           <div className="panel">
             <h4 style={{ marginTop: 0 }}>Branches & Warehouses Status Control</h4>
-            <SetupEntityList apiName="organization" items={orgs.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active }))} onToggle={(id, active) => void api.updateOrganization(tenantId, id, { active }).then(() => { onMessage('Organization status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-<SetupEntityList apiName="branch" items={branches.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateBranch(tenantId, id, { active }).then(() => { onMessage('Branch status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-<SetupEntityList apiName="warehouse" items={warehouses.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Branch: item.branch_id } }))} onToggle={(id, active) => void api.updateWarehouse(tenantId, id, { active }).then(() => { onMessage('Warehouse status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} />
-<SetupEntityList apiName="department" items={depts.map((item) => ({ id: item.id, name: item.name, code: item.code, fields: { Organization: item.organization_id } }))} />
-<SetupEntityList apiName="financial_year" items={fys.map((item) => ({ id: item.id, name: item.code, code: item.code, fields: { Starts: item.starts_on, Ends: item.ends_on, Status: item.status } }))} />
+            <SetupEntityList apiName="organization" title="Organizations" items={orgs.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active }))} onToggle={(id, active) => void api.updateOrganization(tenantId, id, { active }).then(() => { onMessage('Organization status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('organization', item)} />
+            <SetupEntityList apiName="branch" title="Branches" items={branches.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateBranch(tenantId, id, { active }).then(() => { onMessage('Branch status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('branch', item)} />
+            <SetupEntityList apiName="warehouse" title="Warehouses" items={warehouses.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Branch: item.branch_id } }))} onToggle={(id, active) => void api.updateWarehouse(tenantId, id, { active }).then(() => { onMessage('Warehouse status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('warehouse', item)} />
+            <SetupEntityList apiName="department" title="Departments" items={depts.map((item) => ({ id: item.id, name: item.name, code: item.code, active: item.active, fields: { Organization: item.organization_id } }))} onToggle={(id, active) => void api.updateDepartment(tenantId, id, { active }).then(() => { onMessage('Department status updated.', 'success'); return loadAll(); }).catch((err: unknown) => onMessage(err instanceof Error ? err.message : 'Update failed.', 'error'))} onDelete={(item) => void deleteStructureRecord('department', item)} />
+            {editingFyId && <div className="note" role="dialog" aria-label="Edit financial year">
+              <div className="rdms-grid-2">
+                <label>Code<input value={editingFyCode} onChange={(event) => setEditingFyCode(event.target.value.toUpperCase())} /></label>
+                <label>Starts on<input type="date" value={editingFyStart} onChange={(event) => setEditingFyStart(event.target.value)} /></label>
+                <label>Ends on<input type="date" value={editingFyEnd} onChange={(event) => setEditingFyEnd(event.target.value)} /></label>
+              </div>
+              <div className="actions"><button type="button" className="primary" onClick={() => void saveFinancialYear()}>Save changes</button><button type="button" onClick={() => setEditingFyId(null)}>Cancel</button></div>
+            </div>}
+            <SetupEntityList apiName="financial_year" title="Financial Years" items={fys.map((item) => ({ id: item.id, name: item.code, code: item.code, fields: { Starts: formatDate(item.starts_on), Ends: formatDate(item.ends_on), StartsRaw: item.starts_on.slice(0, 10), EndsRaw: item.ends_on.slice(0, 10), Status: item.status } }))} rowActions={(item) => <>{item.fields?.Status === 'OPEN' && <><button type="button" onClick={() => beginFinancialYearEdit(item)}>Edit</button><button type="button" onClick={() => void closeFinancialYear(item.id)}>Close</button></>}{<button type="button" onClick={() => void deleteFinancialYear(item.id, item.code)}>Delete</button>}</>} />
           </div>
         </div>
       )}

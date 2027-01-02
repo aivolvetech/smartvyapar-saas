@@ -351,6 +351,18 @@ const addressBodySchema = z
   })
   .strict();
 
+const outletTypeEnum = z.enum([
+  'KIRANA',
+  'GENERAL_TRADE',
+  'MODERN_TRADE',
+  'CHEMIST',
+  'HORECA',
+  'WHOLESALE',
+  'SUPERMARKET',
+  'INSTITUTIONAL',
+  'OTHER'
+]);
+
 const customerCreateSchema = z
   .object({
     customerCode: z.string().trim().min(1).max(32),
@@ -358,6 +370,7 @@ const customerCreateSchema = z
     customerType: z
       .enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'])
       .optional(),
+    outletType: outletTypeEnum.nullable().optional(),
     parentDistributorId: z.uuid().nullable().optional(),
     contactPerson: z.string().trim().max(120).optional(),
     mobile: z.string().trim().max(24).nullable().optional(),
@@ -385,6 +398,7 @@ const customerUpdateSchema = z
     customerType: z
       .enum(['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'])
       .optional(),
+    outletType: outletTypeEnum.nullable().optional(),
     parentDistributorId: z.uuid().nullable().optional(),
     contactPerson: z.string().trim().max(120).optional(),
     mobile: z.string().trim().max(24).nullable().optional(),
@@ -803,6 +817,22 @@ export class MasterDataController {
     });
   }
 
+  @Delete('categories/:catId')
+  @HttpCode(204)
+  async deleteCategory(@Req() req: Request, @Param('id') rawId: string, @Param('catId') rawCatId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const catId = validateInput(uuidSchema, rawCatId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'COMMERCIAL_MODULE', featureCode: 'product_catalog', moduleCode: 'product_catalog',
+        requireModuleImplemented: true, requiredPermission: 'products.delete', write: true, admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await this.catalog.deleteCategory(client, tenantId, ctx, catId);
+    });
+  }
+
   // ==================== Brands ====================
 
   @Get('brands')
@@ -933,6 +963,22 @@ export class MasterDataController {
         declaredChannel: extractDeclaredChannel(req)
       });
       return this.catalog.setBrandArchived(client, tenantId, ctx, brandId, false);
+    });
+  }
+
+  @Delete('brands/:brandId')
+  @HttpCode(204)
+  async deleteBrand(@Req() req: Request, @Param('id') rawId: string, @Param('brandId') rawBrandId: string): Promise<void> {
+    const identity = await this.authService.verifyRequest(req);
+    const tenantId = validateInput(uuidSchema, rawId);
+    const brandId = validateInput(uuidSchema, rawBrandId);
+    await this.databaseService.withTenant(identity.id, tenantId, async (client) => {
+      const ctx = await verifyTenantContext(client, identity, tenantId, {
+        category: 'COMMERCIAL_MODULE', featureCode: 'product_catalog', moduleCode: 'product_catalog',
+        requireModuleImplemented: true, requiredPermission: 'products.delete', write: true, admin: false,
+        declaredChannel: extractDeclaredChannel(req)
+      });
+      await this.catalog.deleteBrand(client, tenantId, ctx, brandId);
     });
   }
 
@@ -1440,6 +1486,13 @@ export class MasterDataController {
     @Param('id') rawId: string,
     @Query('search') search?: string,
     @Query('customerType') customerType?: string,
+    @Query('outletType') outletType?: string,
+    @Query('territoryId') rawTerritoryId?: string,
+    @Query('routeId') rawRouteId?: string,
+    @Query('beatPlanId') rawBeatPlanId?: string,
+    @Query('salesRepUserId') rawSalesRepUserId?: string,
+    @Query('organizationId') rawOrganizationId?: string,
+    @Query('branchId') rawBranchId?: string,
     @Query('activeOnly') activeOnly?: string,
     @Query('includeArchived') includeArchived?: string,
     @Query('limit') limit?: string,
@@ -1452,6 +1505,13 @@ export class MasterDataController {
       ['RETAILER', 'DISTRIBUTOR', 'WHOLESALER', 'INDIVIDUAL', 'BUSINESS'].includes(customerType)
         ? (customerType as 'RETAILER' | 'DISTRIBUTOR' | 'WHOLESALER' | 'INDIVIDUAL' | 'BUSINESS')
         : undefined;
+    const oType = outletType ? validateInput(outletTypeEnum, outletType) : undefined;
+    const territoryId = rawTerritoryId ? validateInput(uuidSchema, rawTerritoryId) : undefined;
+    const routeId = rawRouteId ? validateInput(uuidSchema, rawRouteId) : undefined;
+    const beatPlanId = rawBeatPlanId ? validateInput(uuidSchema, rawBeatPlanId) : undefined;
+    const salesRepUserId = rawSalesRepUserId ? validateInput(uuidSchema, rawSalesRepUserId) : undefined;
+    const organizationId = rawOrganizationId ? validateInput(uuidSchema, rawOrganizationId) : undefined;
+    const branchId = rawBranchId ? validateInput(uuidSchema, rawBranchId) : undefined;
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       const ctx = await verifyTenantContext(client, identity, tenantId, {
         category: 'COMMERCIAL_MODULE',
@@ -1466,6 +1526,13 @@ export class MasterDataController {
       return this.party.listCustomers(client, tenantId, ctx, {
         search,
         customerType: cType,
+        outletType: oType,
+        territoryId,
+        routeId,
+        beatPlanId,
+        salesRepUserId,
+        organizationId,
+        branchId,
         activeOnly: activeOnly === 'true',
         includeArchived: includeArchived === 'true',
         limit: limit ? Number(limit) : undefined,

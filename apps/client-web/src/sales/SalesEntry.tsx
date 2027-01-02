@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StandardCustomFieldsEditor } from '../master-data/masterDataShared.js';
+import { downloadImportFile, encodeWorkbook } from '../components/m11-import-model.js';
 import type { createApiClient } from '@sv/api-client';
 import type {
   DynamicObjectRuntimeBundleDto,
@@ -10,6 +11,9 @@ import type {
   WarehouseDto,
   StockBatchDto,
   WarehouseLocationDto
+  ,SalesOrderImportPreviewResponse,
+  SalesOrderTemplateDetail,
+  SalesQuoteResponseDto
 } from '@sv/shared-types';
 type Api = ReturnType<typeof createApiClient>;
 type Line = {
@@ -23,6 +27,7 @@ type Line = {
   batchId: string;
   serials: string;
   name: string;
+  selectedSchemeIds?: string[];
 };
 export function SalesEntry({
   api,
@@ -32,6 +37,7 @@ export function SalesEntry({
   pos,
   sessionId,
   editing,
+  initialCustomerId,
   onSaved,
   onError
 }: {
@@ -42,6 +48,7 @@ export function SalesEntry({
   pos?: boolean;
   sessionId?: string;
   editing?: SalesDocumentDetail;
+  initialCustomerId?: string;
   onSaved: (id: string) => void;
   onError: (s: string) => void;
 }) {
@@ -86,28 +93,50 @@ export function SalesEntry({
   }, [api, tenantId, warehouse.id]);
   const [products, setProducts] = useState<ProductDto[]>([]),
     [customers, setCustomers] = useState<CustomerDto[]>([]),
-    [customer, setCustomer] = useState(editing?.customer_id ?? ''),
-    [search, setSearch] = useState('');
+    [customer, setCustomer] = useState(editing?.customer_id ?? initialCustomerId ?? ''),
+    [search, setSearch] = useState(''),
+    [entryMode, setEntryMode] = useState<'QUICK' | 'BULK'>('QUICK'),
+    [bulkProducts, setBulkProducts] = useState<ProductDto[]>([]),
+    [bulkQuantities, setBulkQuantities] = useState<Record<string, string>>({}),
+    [bulkSearch, setBulkSearch] = useState(''),
+    [bulkLoading, setBulkLoading] = useState(false);
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string; status: 'ACTIVE' | 'ARCHIVED'; version: number; line_count: number }>>([]),
+    [templateStatus, setTemplateStatus] = useState<'ACTIVE' | 'ARCHIVED'>('ACTIVE'),
+    [templateId, setTemplateId] = useState(''),
+    [importPreview, setImportPreview] = useState<SalesOrderImportPreviewResponse | null>(null),
+    [importName, setImportName] = useState(''),
+    [importBusy, setImportBusy] = useState(false),
+    [quote, setQuote] = useState<SalesQuoteResponseDto | null>(null);
   const [lines, setLines] = useState<Line[]>(
-      () =>
-        editing?.lines.map((l) => ({
-          row: l.id,
-          productId: l.product_id,
-          uomId: l.uom_id,
-          quantity: l.quantity,
-          unitPrice: l.unit_price ?? '',
-          unitDiscount: l.unit_discount ?? '0',
-          locationId: l.location_id ?? '',
-          batchId: l.batch_id ?? '',
-          serials: l.serial_numbers.join(','),
-          name: String(l.product_snapshot.name ?? '')
-        })) ?? []
+      () => {
+        const draftLines = Array.isArray(editing?.draft_input?.lines)
+          ? (editing.draft_input.lines as Array<{ selectedSchemeIds?: string[] }>)
+          : [];
+        return (
+          editing?.lines.map((l, idx) => ({
+            row: l.id,
+            productId: l.product_id,
+            uomId: l.uom_id,
+            quantity: l.quantity,
+            unitPrice: l.unit_price ?? '',
+            unitDiscount: l.unit_discount ?? '0',
+            locationId: l.location_id ?? '',
+            batchId: l.batch_id ?? '',
+            serials: l.serial_numbers.join(','),
+            name: String(l.product_snapshot.name ?? ''),
+            selectedSchemeIds: draftLines[idx]?.selectedSchemeIds
+          })) ?? []
+        );
+      }
     ),
     [supply, setSupply] = useState(String(editing?.terms_snapshot.placeOfSupply ?? '27')),
     [date, setDate] = useState(editing?.document_date ?? new Date().toISOString().slice(0, 10)),
     [discount, setDiscount] = useState(String(editing?.terms_snapshot.documentDiscount ?? '0')),
     [freight, setFreight] = useState(String(editing?.draft_input?.freight ?? '0')),
     [remarks, setRemarks] = useState(editing?.remarks ?? '');
+  useEffect(() => {
+    if (initialCustomerId && !editing) setCustomer(initialCustomerId);
+  }, [initialCustomerId, editing]);
   const [preview, setPreview] = useState(''),
     [busy, setBusy] = useState(false),
     [idempotencyKey, setKey] = useState(crypto.randomUUID());
@@ -137,7 +166,25 @@ export function SalesEntry({
       clearTimeout(timer);
     };
   }, [api, tenantId, search, onError]);
-  function add(p: ProductDto) {
+  useEffect(() => {
+    if (entryMode !== 'BULK') return;
+    let active = true;
+    const timer = setTimeout(() => {
+      setBulkLoading(true);
+      void api.listProducts(tenantId, { search: bulkSearch, activeOnly: true, productType: 'GOODS', limit: 200 })
+        .then((result) => { if (active) setBulkProducts(result.items); })
+        .catch((error: Error) => { if (active) onError(error.message); })
+        .finally(() => { if (active) setBulkLoading(false); });
+    }, 220);
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, tenantId, entryMode, bulkSearch, onError]);
+  useEffect(() => {
+    if (kind !== 'ORDER') return;
+    void api.listSalesTemplates(tenantId, { status: templateStatus, customerId: customer || undefined, warehouseId: warehouse.id, limit: 100 })
+      .then((result) => setTemplates(result.items))
+      .catch(() => setTemplates([]));
+  }, [api, tenantId, kind, customer, warehouse.id, templateStatus]);
+  function add(p: ProductDto, quantity = '1') {
     void api
       .getProduct(tenantId, p.id)
       .then((d) => setDetails((v) => ({ ...v, [p.id]: d })))
@@ -148,13 +195,14 @@ export function SalesEntry({
         row: crypto.randomUUID(),
         productId: p.id,
         uomId: p.default_sales_uom_id ?? p.base_uom_id,
-        quantity: '1',
+        quantity,
         unitPrice: '',
         unitDiscount: '0',
         locationId: '',
         batchId: '',
         serials: '',
-        name: p.name
+        name: p.name,
+        selectedSchemeIds: undefined
       }
     ]);
     setPreview('');
@@ -162,6 +210,99 @@ export function SalesEntry({
   function patch(row: string, v: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.row === row ? { ...l, ...v } : l)));
     setPreview('');
+  }
+  function addBulkLines() {
+    for (const product of bulkProducts) {
+      const quantity = bulkQuantities[product.id];
+      if (quantity && Number(quantity) > 0) add(product, quantity);
+    }
+    setBulkQuantities({});
+  }
+  async function loadTemplate(id: string) {
+    if (!id) {
+      setTemplateId('');
+      return;
+    }
+    try {
+      const template: SalesOrderTemplateDetail = await api.getSalesTemplate(tenantId, id);
+      const next = template.lines.filter((line) => line.active && !line.archived).map((line) => ({
+        row: crypto.randomUUID(), productId: line.product_id, uomId: line.uom_id, quantity: line.quantity,
+        unitPrice: '', unitDiscount: '0', locationId: '', batchId: '', serials: '', name: line.product_name
+      }));
+      if (lines.length && !window.confirm('Replace the current unsaved products with this template?')) return;
+      setLines(next);
+      setTemplateId(id);
+      setPreview('');
+      setQuote(null);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to load sales template');
+    }
+  }
+  async function saveTemplate() {
+    const name = window.prompt('Template name');
+    if (!name?.trim() || !lines.length) return;
+    setBusy(true);
+    try {
+      const created = await api.createSalesTemplate(tenantId, { name: name.trim(), customerId: customer || null, organizationId: warehouse.organization_id, branchId: warehouse.branch_id, warehouseId: warehouse.id, visibility: 'PERSONAL', lines: lines.map((line) => ({ productId: line.productId, uomId: line.uomId, quantity: line.quantity })) });
+      setTemplateStatus('ACTIVE');
+      const result = await api.listSalesTemplates(tenantId, { status: 'ACTIVE', customerId: customer || undefined, warehouseId: warehouse.id, limit: 100 });
+      setTemplates(result.items);
+      setTemplateId(created.id);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to create sales template');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function manageTemplate(action: 'archive' | 'restore' | 'delete' | 'clone' | 'rename') {
+    const current = templates.find((template) => template.id === templateId);
+    if (!current) return;
+    setBusy(true);
+    try {
+      if (action === 'archive' && !window.confirm(`Archive ${current.name}?`)) return;
+      if (action === 'delete' && !window.confirm(`Permanently delete archived template ${current.name}?`)) return;
+      if (action === 'archive') await api.archiveSalesTemplate(tenantId, current.id, current.version);
+      if (action === 'restore') await api.restoreSalesTemplate(tenantId, current.id, current.version);
+      if (action === 'delete') await api.deleteSalesTemplate(tenantId, current.id, current.version);
+      if (action === 'clone') {
+        const name = window.prompt('Cloned template name', `${current.name} copy`);
+        if (!name?.trim()) return;
+        await api.cloneSalesTemplate(tenantId, current.id, { name: name.trim(), visibility: 'PERSONAL' });
+      }
+      if (action === 'rename') {
+        const name = window.prompt('New template name', current.name);
+        if (!name?.trim()) return;
+        const detail = await api.getSalesTemplate(tenantId, current.id);
+        await api.editSalesTemplate(tenantId, current.id, { version: detail.version, name: name.trim(), description: detail.description, customerId: detail.customer_id, organizationId: detail.organization_id, branchId: detail.branch_id, warehouseId: detail.warehouse_id, visibility: detail.visibility, lines: detail.lines.map((line) => ({ productId: line.product_id, uomId: line.uom_id, quantity: line.quantity, notes: line.notes })) });
+      }
+      if (action === 'archive' || action === 'restore' || action === 'delete') setTemplateId('');
+      const nextStatus = action === 'restore' ? 'ACTIVE' : templateStatus;
+      setTemplateStatus(nextStatus);
+      const result = await api.listSalesTemplates(tenantId, { status: nextStatus, customerId: customer || undefined, warehouseId: warehouse.id, limit: 100 });
+      setTemplates(result.items);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to update sales template');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function previewImport(file: File) {
+    setImportBusy(true);
+    try {
+      const sourceFormat = /\.xlsx$/i.test(file.name) ? 'XLSX' as const : 'CSV' as const;
+      const result = await api.previewSalesOrderImport(tenantId, { sourceFormat, ...(sourceFormat === 'XLSX' ? { xlsxBase64: encodeWorkbook(await file.arrayBuffer()) } : { csvText: await file.text() }), organizationId: warehouse.organization_id, branchId: warehouse.branch_id, warehouseId: warehouse.id, customerId: customer || undefined, documentDate: date, placeOfSupply: supply });
+      setImportName(file.name);
+      setImportPreview(result);
+    } catch (error) { onError(error instanceof Error ? error.message : 'Sales import preview failed'); }
+    finally { setImportBusy(false); }
+  }
+  function mergeImport(replace: boolean) {
+    if (!importPreview) return;
+    const imported = importPreview.validLines.map((line) => ({ row: crypto.randomUUID(), productId: line.productId, uomId: line.uomId, quantity: line.quantity, unitPrice: '', unitDiscount: line.unitDiscount ?? '0', locationId: '', batchId: '', serials: '', name: line.productName }));
+    setLines((current) => replace ? imported : [...current, ...imported]);
+    setImportPreview(null);
+    setPreview('');
+    setQuote(null);
   }
   const input = () => ({
     ...editing?.draft_input,
@@ -188,11 +329,24 @@ export function SalesEntry({
       quantity: l.quantity,
       unitPrice: l.unitPrice || undefined,
       unitDiscount: l.unitDiscount,
+      selectedSchemeIds: l.selectedSchemeIds,
       locationId: l.locationId || undefined,
       batchId: l.batchId || undefined,
       serialNumbers: l.serials ? l.serials.split(',').map((s) => s.trim()) : undefined
     }))
   });
+  useEffect(() => {
+    if (kind !== 'ORDER' || !customer || !lines.length || lines.some((line) => !line.productId || !line.uomId || Number(line.quantity) <= 0)) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void api.quoteSale(tenantId, input())
+        .then((result) => { if (active) { setQuote(result); setPreview(`${result.currency} ${result.total}`); } })
+        .catch(() => { if (active) setQuote(null); });
+    }, 650);
+    return () => { active = false; clearTimeout(timer); };
+  // `input` is an intentionally render-local serializer; its primitive inputs are listed here.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, tenantId, kind, customer, warehouse.id, date, supply, discount, freight, charges, rounding, lines]);
   async function save(checkout: boolean) {
     setBusy(true);
     try {
@@ -245,6 +399,7 @@ export function SalesEntry({
             ))}
           </select>
         </label>
+        {initialCustomerId && !editing && <p className="sales-customer-strip">Retailer selected. Current price, GST and credit controls will be revalidated by the secured Sales API.</p>}
         <label>
           Date
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -254,7 +409,22 @@ export function SalesEntry({
           <input value={supply} maxLength={2} onChange={(e) => setSupply(e.target.value)} />
         </label>
       </div>
-      <label>
+      {kind === 'ORDER' && <div className="sales-entry-toolbar" role="tablist" aria-label="Product entry mode">
+        <button type="button" role="tab" aria-selected={entryMode === 'QUICK'} onClick={() => setEntryMode('QUICK')}>Quick entry</button>
+        <button type="button" role="tab" aria-selected={entryMode === 'BULK'} onClick={() => setEntryMode('BULK')}>Bulk catalogue</button>
+        <button type="button" onClick={() => { if (window.confirm('Clear all unsaved products from this draft?')) { setLines([]); setPreview(''); setQuote(null); } }}>Clear all products</button>
+      </div>}
+      {kind === 'ORDER' && <div className="sales-order-toolbar" aria-label="Order tools">
+        <label>Template status<select disabled={busy} value={templateStatus} onChange={(event) => { setTemplateStatus(event.target.value as 'ACTIVE' | 'ARCHIVED'); setTemplateId(''); }}><option value="ACTIVE">Active</option><option value="ARCHIVED">Archived</option></select></label>
+        <label>Select template<select disabled={busy} value={templateId} onChange={(event) => { const id = event.target.value; if (templateStatus === 'ARCHIVED') setTemplateId(id); else void loadTemplate(id); }}><option value="">Choose saved template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name} ({template.line_count})</option>)}</select></label>
+        <button type="button" onClick={() => void saveTemplate()} disabled={busy || !lines.length}>Create template</button>
+        {templateId && <><button type="button" disabled={busy} onClick={() => void manageTemplate('rename')}>Rename</button><button type="button" disabled={busy} onClick={() => void manageTemplate('clone')}>Clone</button>{templates.find((template) => template.id === templateId)?.status === 'ACTIVE' ? <button type="button" disabled={busy} onClick={() => void manageTemplate('archive')}>Archive</button> : <><button type="button" disabled={busy} onClick={() => void manageTemplate('restore')}>Restore</button><button type="button" disabled={busy} onClick={() => void manageTemplate('delete')}>Delete</button></>}</>}
+        <label className="sales-file-button">Upload CSV/XLSX<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={importBusy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void previewImport(file); event.currentTarget.value = ''; }} /></label>
+        <button type="button" onClick={() => void api.getSalesOrderImportTemplate(tenantId, 'CSV').then((file) => downloadImportFile(Uint8Array.from(atob(file.base64Content), (char) => char.charCodeAt(0)), file.filename, file.mimeType)).catch((e: Error) => onError(e.message))}>Download CSV template</button>
+        <button type="button" onClick={() => void api.getSalesOrderImportTemplate(tenantId, 'XLSX').then((file) => downloadImportFile(Uint8Array.from(atob(file.base64Content), (char) => char.charCodeAt(0)), file.filename, file.mimeType)).catch((e: Error) => onError(e.message))}>Download Excel template</button>
+      </div>}
+      {importPreview && <section className="sales-import-preview" aria-label="Sales import preview"><strong>Import preview: {importName}</strong><span>{importPreview.validCount} valid / {importPreview.totalRows} rows</span>{importPreview.errors.slice(0, 8).map((error) => <p role="alert" key={`${error.rowNumber}-${error.field}`}>Row {error.rowNumber}: {error.message}</p>)}<div className="sales-actions"><button type="button" disabled={!importPreview.validCount} onClick={() => mergeImport(false)}>Merge valid rows</button><button type="button" disabled={!importPreview.validCount} onClick={() => mergeImport(true)}>Replace with valid rows</button><button type="button" onClick={() => setImportPreview(null)}>Cancel</button></div></section>}
+      {entryMode === 'QUICK' && <label>
         Search products / barcode
         <input
           autoFocus
@@ -266,15 +436,12 @@ export function SalesEntry({
               void api
                 .lookupProductByBarcode(tenantId, search)
                 .then(add)
-                .catch(() => {
-                  const p = products[0];
-                  if (p) add(p);
-                });
+                .catch(() => onError('No active product matches that barcode.'));
             }
           }}
         />
-      </label>
-      <div className="sales-product-grid">
+      </label>}
+      {entryMode === 'QUICK' && <div className="sales-product-grid">
         {products.map((p) => (
           <button type="button" key={p.id} onClick={() => add(p)}>
             {p.name}
@@ -283,7 +450,17 @@ export function SalesEntry({
             </small>
           </button>
         ))}
-      </div>
+      </div>}
+      {entryMode === 'BULK' && <section className="sales-bulk-panel" aria-label="Bulk product catalogue">
+        <div className="sales-retailer-toolbar">
+          <label>Search catalogue<input value={bulkSearch} onChange={(e) => setBulkSearch(e.target.value)} placeholder="Code, name, SKU or barcode" /></label>
+          <span>{bulkLoading ? 'Loading catalogue...' : `${bulkProducts.length} active products`}</span>
+        </div>
+        <div className="sales-table sales-bulk-table-wrap"><table><thead><tr><th>Code</th><th>Product</th><th>Price</th><th>Order quantity</th></tr></thead><tbody>
+          {bulkProducts.map((p) => <tr key={p.id}><td>{p.product_code}</td><td>{p.name}</td><td>{p.selling_price ?? 'Revalidated on quote'}</td><td><input aria-label={`Quantity for ${p.name}`} inputMode="decimal" value={bulkQuantities[p.id] ?? ''} onChange={(e) => setBulkQuantities((current) => ({ ...current, [p.id]: e.target.value }))} /></td></tr>)}
+        </tbody></table>{!bulkLoading && !bulkProducts.length && <p className="sales-empty">No active products match this search.</p>}</div>
+        <button type="button" onClick={addBulkLines} disabled={!Object.values(bulkQuantities).some((value) => Number(value) > 0)}>Add selected products</button>
+      </section>}
       {kind === 'ORDER' && <p className="entry-hint">Search or scan a product, then press Enter to add it. Quantities and prices remain editable before saving.</p>}
       {kind === 'ORDER' && !lines.length && <div className="order-empty">No items yet. Select a product above to start this order.</div>}
       {lines.map((l, i) => (
@@ -315,6 +492,12 @@ export function SalesEntry({
                   ))}
               </select>
             </label>
+            {kind === 'ORDER' && <label>Scheme
+              <select value={l.selectedSchemeIds === undefined ? 'AUTO' : l.selectedSchemeIds[0] ?? 'NONE'} onChange={(event) => patch(l.row, { selectedSchemeIds: event.target.value === 'AUTO' ? undefined : event.target.value === 'NONE' ? [] : [event.target.value] })}>
+                <option value="AUTO">Automatic</option><option value="NONE">No scheme</option>
+                {(quote?.availableSchemes ?? []).filter((scheme) => scheme.lineIndex === i).map((scheme) => <option key={scheme.schemeId} value={scheme.schemeId} disabled={!scheme.eligible}>{scheme.name}{scheme.eligible ? '' : ` - ${scheme.ineligibleReason ?? 'Not eligible'}`}</option>)}
+              </select>
+            </label>}
             <label>
               Price override
               <input
@@ -456,13 +639,17 @@ export function SalesEntry({
           onClick={() => {
             void api
               .quoteSale(tenantId, input())
-              .then((q) => setPreview(`${q.currency} ${q.total}`))
+              .then((q) => {
+                setQuote(q);
+                setPreview(`${q.currency} ${q.total}`);
+              })
               .catch((e: Error) => onError(e.message));
           }}
         >
           Calculate total
         </button>
         <strong aria-live="polite">{preview}</strong>
+        {quote && <span className="sales-quote-summary">Subtotal {quote.subtotal ?? 'Unavailable'} | Tax {quote.taxTotal ?? 'Unavailable'} | Schemes {quote.appliedSchemes?.length ?? 0}</span>}
         <button type="button" className="primary" disabled={busy || !lines.length} onClick={() => void save(false)}>
           {pos ? 'Hold cart' : 'Save draft'}
         </button>
@@ -483,6 +670,7 @@ export function SalesEntry({
             setLines([]);
             setKey(crypto.randomUUID());
             setPreview('');
+            setQuote(null);
           }}
         >
           Clear cart

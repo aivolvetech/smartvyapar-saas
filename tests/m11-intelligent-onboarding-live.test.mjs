@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { parseEnv } from '../apps/api/dist/config/env.js';
@@ -26,7 +27,7 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     );
     await admin.query(
       `UPDATE sv_control.membership
-       SET grants = grants || ARRAY['admin.organization','master_data.create','master_data.update','products.create','products.edit','customers.create','customers.edit','suppliers.create','suppliers.edit','tax.manage','pricing.manage','inventory.opening.post','accounting.journal.post','distribution.read']::text[]
+       SET grants = grants || ARRAY['admin.organization','master_data.create','master_data.update','products.create','products.update','customers.create','customers.update','suppliers.create','suppliers.update','tax.create','tax.update','pricing.create','pricing.update','inventory.opening.post','accounting.journal.post','distribution.read','distribution.territory.manage','distribution.route.manage']::text[]
        WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
@@ -197,6 +198,59 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Mumbai,Maharashtra,400001',
       idempotencyKey: `m11-addr-${f.tenant}`
     });
+    const addrSkip = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER_ADDRESS',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Mumbai,Maharashtra,400001',
+      duplicatePolicy: 'SKIP_EXISTING',
+      idempotencyKey: `m11-addr-skip-${f.tenant}`
+    });
+    assert.equal(addrSkip.skippedCount, 1);
+    const addrUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'CUSTOMER_ADDRESS',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'customer_code,address_type,label,line1,city,state,postal_code\nM11-C1,SHIPPING,Shop 2,12 Market Road,Pune,Maharashtra,411001',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      idempotencyKey: `m11-addr-upd-${f.tenant}`
+    });
+    assert.equal(addrUpd.updatedCount, 1);
+
+    // PRODUCT UPDATE_EXISTING must update normalized_name while preserving existing prices when omitted (DEF-BE-03)
+    const prodUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRODUCT',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'product_code,name,base_uom_code,selling_price,purchase_price\nM11-001,M11 Basmati Gold,PCS,,',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-prod-upd-${f.tenant}`
+    });
+    assert.equal(prodUpd.updatedCount, 1);
+    const prodRowCheck = (await admin.query(`SELECT name, normalized_name, selling_price::text sp FROM sv_data.product WHERE tenant_id=$1 AND lower(normalized_code)='m11-001'`, [f.tenant])).rows[0];
+    assert.equal(prodRowCheck.normalized_name, 'm11 basmati gold');
+    assert.ok(Number(prodRowCheck.sp) > 0, `Existing selling_price must not be zeroed on blank UPDATE_EXISTING, got ${prodRowCheck.sp}`);
+
+    // Multi-org OPENING_STOCK without defaultOrganizationId derives org/branch from warehouseId (DEF-BE-03)
+    const org2 = randomUUID(), br2 = randomUUID(), wh2 = randomUUID();
+    await admin.query(`INSERT INTO sv_data.organization (id,tenant_id,code,name,legal_name) VALUES ($1,$2,'ORG2','Second Org','Second Org')`, [org2, f.tenant]);
+    await admin.query(`INSERT INTO sv_data.branch (id,tenant_id,organization_id,code,name) VALUES ($1,$2,$3,'BR2','Second Branch')`, [br2, f.tenant, org2]);
+    await admin.query(`INSERT INTO sv_data.warehouse (id,tenant_id,organization_id,branch_id,code,name) VALUES ($1,$2,$3,$4,'WH2','Second Warehouse')`, [wh2, f.tenant, org2, br2]);
+    await admin.query(`INSERT INTO sv_data.financial_year (tenant_id,organization_id,code,starts_on,ends_on) VALUES ($1,$2,'FY2',current_date-30,current_date+30)`, [f.tenant, org2]);
+    await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'OPENING_STOCK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'product_code,quantity,unit_cost\nM11-001,5,15.00',
+      warehouseId: wh2,
+      effectiveDate: today,
+      idempotencyKey: `m11-os-org2-${f.tenant}`
+    });
+    const txOrg2 = (await admin.query(`SELECT organization_id, branch_id FROM sv_data.inventory_transaction WHERE tenant_id=$1 AND warehouse_id=$2 LIMIT 1`, [f.tenant, wh2])).rows[0];
+    assert.equal(txOrg2.organization_id, org2);
+    assert.equal(txOrg2.branch_id, br2);
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'SUPPLIER_PRODUCT',
       mode: 'COMMIT',
@@ -213,6 +267,31 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       defaultBranchId: f.branch,
       idempotencyKey: `m11-pb-${f.tenant}`
     });
+    const pbSkip = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRICE_BOOK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'price_book_code,price_book_name,currency,product_code,unit_price\nWHOLESALE_M11,Wholesale M11,INR,M11-001,19.00',
+      duplicatePolicy: 'SKIP_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-pb-skip-${f.tenant}`
+    });
+    assert.equal(pbSkip.skippedCount, 1);
+    const pbUpd = await req(f.owner, '/m11/smart-import/execute', {
+      entity: 'PRICE_BOOK',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'price_book_code,price_book_name,currency,product_code,unit_price\nWHOLESALE_M11,Wholesale M11,INR,M11-001,19.75',
+      duplicatePolicy: 'UPDATE_EXISTING',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-pb-upd-${f.tenant}`
+    });
+    assert.equal(pbUpd.updatedCount, 1);
+    const pbEntryCount = (await admin.query(`SELECT count(*)::int c, max(selling_price)::text sp FROM sv_data.price_book_entry pbe JOIN sv_data.price_book pb ON pb.tenant_id=pbe.tenant_id AND pb.id=pbe.price_book_id WHERE pbe.tenant_id=$1 AND pb.normalized_code='wholesale_m11'`, [f.tenant])).rows[0];
+    assert.equal(pbEntryCount.c, 1, 'PRICE_BOOK UPDATE_EXISTING must not create duplicate rows');
+    assert.equal(pbEntryCount.sp, '19.7500');
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'DISTRIBUTION_MASTER',
       mode: 'COMMIT',
@@ -235,9 +314,15 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       effectiveDate: today,
       idempotencyKey: `m11-os-${f.tenant}`
     });
-    const stockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1`, [f.tenant])).rows[0];
-    assert.equal(stockRow.q, '10.000000');
-    assert.equal(stockRow.v, '150.0000');
+    const wh1StockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2`, [f.tenant, f.warehouse])).rows[0];
+    assert.equal(wh1StockRow.q, '10.000000');
+    assert.equal(wh1StockRow.v, '150.0000');
+    const wh2StockRow = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1 AND warehouse_id = $2`, [f.tenant, wh2])).rows[0];
+    assert.equal(wh2StockRow.q, '5.000000');
+    assert.equal(wh2StockRow.v, '75.0000');
+    const tenantStockTotal = (await admin.query(`SELECT sum(on_hand_qty)::text q, sum(valuation_total)::text v FROM sv_data.inventory_balance WHERE tenant_id = $1`, [f.tenant])).rows[0];
+    assert.equal(tenantStockTotal.q, '15.000000');
+    assert.equal(tenantStockTotal.v, '225.0000');
 
     await req(f.owner, '/m11/smart-import/execute', {
       entity: 'OPENING_CUSTOMER_BALANCE',
@@ -331,9 +416,9 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
     const histAfterFail = await req(f.owner, '/m11/smart-import/history');
     assert.ok(histAfterFail.some((h) => h.status === 'FAILED'), 'Failed commit must survive rollback in import_job history');
 
-    // Verify UPDATE_EXISTING rejects user who only has customers.create (without customers.edit)
+    // Verify UPDATE_EXISTING rejects user who only has customers.create (without customers.update)
     await admin.query(
-      `UPDATE sv_control.membership SET grants = array_remove(grants, 'customers.edit') WHERE tenant_id = $1 AND user_id = $2`,
+      `UPDATE sv_control.membership SET grants = array_remove(grants, 'customers.update') WHERE tenant_id = $1 AND user_id = $2`,
       [f.tenant, f.owner.id]
     );
     const deniedUpdate = await call(f.owner, '/m11/smart-import/execute', {
@@ -347,6 +432,22 @@ test('M11 live: onboarding wizard, CSV/XLSX smart import, dependency resolution,
       idempotencyKey: `m11-denied-upd-${f.tenant}`
     });
     assert.equal(deniedUpdate.status, 403, 'customers.create must not authorize UPDATE_EXISTING');
+
+    // Read-only distribution user (distribution.read only) must be denied COMMIT on DISTRIBUTION_MASTER
+    await admin.query(
+      `UPDATE sv_control.membership SET grants = array_remove(grants, 'distribution.territory.manage') WHERE tenant_id = $1 AND user_id = $2`,
+      [f.tenant, f.owner.id]
+    );
+    const deniedDistImport = await call(f.owner, '/m11/smart-import/execute', {
+      entity: 'DISTRIBUTION_MASTER',
+      mode: 'COMMIT',
+      sourceFormat: 'CSV',
+      csvText: 'territory_code,territory_name,route_code,route_name\nTER-RO,Read Only Den,RT-RO,Denied Beat',
+      defaultOrganizationId: f.organization,
+      defaultBranchId: f.branch,
+      idempotencyKey: `m11-denied-dist-${f.tenant}`
+    });
+    assert.equal(deniedDistImport.status, 403, 'distribution.read must not authorize DISTRIBUTION_MASTER import');
 
     const concKey = `m11-conc-${f.tenant}`;
     const [cA, cB] = await Promise.all([

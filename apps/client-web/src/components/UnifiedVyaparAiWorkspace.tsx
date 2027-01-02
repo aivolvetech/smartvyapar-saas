@@ -18,6 +18,129 @@ type ConversationItem = {
   answer?: VyaparAiStructuredAnswer;
 };
 
+/**
+ * The expanded workspace is also used against older M11 deployments. Those
+ * deployments can return the original text response without the newer
+ * structured arrays. Keep the workspace mounted and render a text response
+ * instead of allowing an optional transport field to crash the React tree.
+ */
+export function normalizeVyaparAiAnswer(value: unknown): VyaparAiStructuredAnswer {
+  const input = value && typeof value === 'object' ? (value as Partial<VyaparAiStructuredAnswer>) : {};
+  const provenance = input.provenance;
+  const table = input.table && typeof input.table === 'object' ? input.table : null;
+  const chart = input.chart && typeof input.chart === 'object' ? input.chart : null;
+  const comparison = input.comparison && typeof input.comparison === 'object' ? input.comparison : null;
+  const actionPlan = input.actionPlan && typeof input.actionPlan === 'object' ? input.actionPlan : undefined;
+  const actionPreview =
+    input.actionPreview && typeof input.actionPreview === 'object' ? input.actionPreview : actionPlan?.preview;
+  const workflowPlan =
+    input.workflowPlan && typeof input.workflowPlan === 'object' ? input.workflowPlan : undefined;
+
+  return {
+    ...input,
+    responseType: (typeof input.responseType === 'string' ? input.responseType : 'TEXT') as VyaparAiStructuredAnswer['responseType'],
+    answer: typeof input.answer === 'string' ? input.answer : '',
+    summary: typeof input.summary === 'string' ? input.summary : '',
+    kpis: Array.isArray(input.kpis) ? input.kpis : [],
+    recordReferences: Array.isArray(input.recordReferences) ? input.recordReferences : [],
+    followUpSuggestions: Array.isArray(input.followUpSuggestions) ? input.followUpSuggestions : [],
+    navigationLinks: Array.isArray(input.navigationLinks) ? input.navigationLinks : [],
+    toolsExecuted: Array.isArray(input.toolsExecuted) ? input.toolsExecuted : [],
+    nextSteps: Array.isArray(input.nextSteps) ? input.nextSteps : [],
+    clarificationOptions: Array.isArray(input.clarificationOptions) ? input.clarificationOptions : [],
+    recommendations: Array.isArray(input.recommendations) ? input.recommendations : [],
+    knowledgeCitations: Array.isArray(input.knowledgeCitations) ? input.knowledgeCitations : [],
+    systemKnowledge: Array.isArray(input.systemKnowledge) ? input.systemKnowledge : [],
+    diagnosis:
+      input.diagnosis && typeof input.diagnosis === 'object'
+        ? {
+            issueSummary:
+              typeof input.diagnosis.issueSummary === 'string' ? input.diagnosis.issueSummary : '',
+            verifiedCauses: Array.isArray(input.diagnosis.verifiedCauses)
+              ? input.diagnosis.verifiedCauses
+              : [],
+            possibleCauses: Array.isArray(input.diagnosis.possibleCauses)
+              ? input.diagnosis.possibleCauses
+              : []
+          }
+        : null,
+    table: table
+      ? {
+          ...table,
+          title: typeof table.title === 'string' ? table.title : 'Results',
+          columns: Array.isArray(table.columns) ? table.columns : [],
+          rows: Array.isArray(table.rows) ? table.rows : []
+        }
+      : null,
+    chart: chart
+      ? {
+          ...chart,
+          title: typeof chart.title === 'string' ? chart.title : 'Chart',
+          points: Array.isArray(chart.points) ? chart.points : []
+        }
+      : null,
+    comparison: comparison
+      ? {
+          ...comparison,
+          title: typeof comparison.title === 'string' ? comparison.title : 'Comparison',
+          metrics: Array.isArray(comparison.metrics) ? comparison.metrics : []
+        }
+      : null,
+    actionPlan: actionPlan
+      ? {
+          ...actionPlan,
+          status: actionPlan.status ?? 'PENDING',
+          preview: actionPlan.preview
+            ? {
+                ...actionPlan.preview,
+                resolvedRecords: Array.isArray(actionPlan.preview.resolvedRecords)
+                  ? actionPlan.preview.resolvedRecords
+                  : [],
+                warnings: Array.isArray(actionPlan.preview.warnings) ? actionPlan.preview.warnings : [],
+                requiredApprovals: Array.isArray(actionPlan.preview.requiredApprovals)
+                  ? actionPlan.preview.requiredApprovals
+                  : []
+              }
+            : null
+        }
+      : undefined,
+    actionPreview: actionPreview
+      ? {
+          ...actionPreview,
+          resolvedRecords: Array.isArray(actionPreview.resolvedRecords)
+            ? actionPreview.resolvedRecords
+            : [],
+          warnings: Array.isArray(actionPreview.warnings) ? actionPreview.warnings : [],
+          requiredApprovals: Array.isArray(actionPreview.requiredApprovals)
+            ? actionPreview.requiredApprovals
+            : []
+        }
+      : undefined,
+    workflowPlan: workflowPlan
+      ? {
+          ...workflowPlan,
+          status: workflowPlan.status ?? 'PENDING',
+          steps: Array.isArray(workflowPlan.steps)
+            ? workflowPlan.steps.map((step) => ({
+                ...step,
+                dependsOnSteps: Array.isArray(step.dependsOnSteps) ? step.dependsOnSteps : []
+              }))
+            : []
+        }
+      : undefined,
+    provenance:
+      provenance && typeof provenance === 'object'
+        ? {
+            ...provenance,
+            scope: provenance.scope ?? {},
+            includedStatuses: Array.isArray(provenance.includedStatuses)
+              ? provenance.includedStatuses
+              : []
+          }
+        : null
+  } as VyaparAiStructuredAnswer;
+}
+
 function safeText(value: unknown) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '—';
 }
@@ -191,12 +314,83 @@ function AnswerCards({
           ))}
         </div>
       )}
-      {(answer.responseType === 'CLARIFICATION' || answer.clarificationOptions?.length) && (
+      {(answer.responseType === 'CLARIFICATION' || (answer.clarificationOptions?.length ?? 0) > 0) && (
         <div className="vyapar-ai-chips">
           {(answer.clarificationOptions ?? []).map((option) => (
             <button type="button" key={option} onClick={() => onPrompt(option)}>
               {option}
             </button>
+          ))}
+        </div>
+      )}
+      {answer.diagnosis && (
+        <div className="vyapar-ai-registry">
+          <strong>{answer.diagnosis.issueSummary}</strong>
+          {[...answer.diagnosis.verifiedCauses, ...answer.diagnosis.possibleCauses].map((cause) => (
+            <div key={cause.code}>
+              <strong>
+                [{cause.certainty}] {cause.title}
+              </strong>
+              <span>{cause.explanation}</span>
+              {cause.setupRoute && (
+                <button type="button" onClick={() => onNavigate(cause.setupRoute!)}>
+                  Open {cause.setupRoute}
+                </button>
+              )}
+              {cause.suggestedActionPrompt && (
+                <button type="button" onClick={() => onPrompt(cause.suggestedActionPrompt!)}>
+                  {cause.suggestedActionPrompt}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.recommendations?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>Recommended next actions</strong>
+          {(answer.recommendations ?? []).map((rec) => (
+            <div key={rec.key}>
+              <strong>
+                [{rec.severity}] {rec.title}
+              </strong>
+              <span>{rec.evidence}</span>
+              <button type="button" onClick={() => onNavigate(rec.route)}>
+                Open {rec.route}
+              </button>
+              {rec.suggestedPrompt && (
+                <button type="button" onClick={() => onPrompt(rec.suggestedPrompt!)}>
+                  {rec.suggestedPrompt}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.knowledgeCitations?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>Tenant Knowledge Base citations (reference only)</strong>
+          {(answer.knowledgeCitations ?? []).map((cite) => (
+            <div key={`${cite.documentId}:${cite.heading ?? cite.excerpt.slice(0, 20)}`}>
+              <strong>
+                {cite.documentTitle} (v{cite.version})
+              </strong>
+              <span>{cite.excerpt}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(answer.systemKnowledge?.length ?? 0) > 0 && (
+        <div className="vyapar-ai-registry">
+          <strong>System documentation</strong>
+          {(answer.systemKnowledge ?? []).map((entry) => (
+            <div key={entry.key}>
+              <strong>{entry.title}</strong>
+              <span>{entry.description}</span>
+              <button type="button" onClick={() => onNavigate(entry.navigationRoute)}>
+                Open {entry.navigationRoute}
+              </button>
+            </div>
           ))}
         </div>
       )}
@@ -433,10 +627,12 @@ export function UnifiedVyaparAiWorkspace({
     ])
       .then(([history, status, registry]) => {
         if (!active) return;
-        setConversations(history);
+        setConversations(Array.isArray(history) ? history : []);
         setProvider(status);
         setCapabilities(
-          registry.capabilities.filter((item) => item.authorizedForUser && item.enabledForTenant)
+          (Array.isArray(registry?.capabilities) ? registry.capabilities : []).filter(
+            (item) => item.authorizedForUser && item.enabledForTenant
+          )
         );
       })
       .catch(
@@ -467,18 +663,24 @@ export function UnifiedVyaparAiWorkspace({
         conversationId: activeConversationId
       });
       if (id !== requestId.current) return;
-      setActiveConversationId(answer.conversationId);
+      const safeAnswer = normalizeVyaparAiAnswer(answer);
+      setActiveConversationId(safeAnswer.conversationId);
       setMessages((items) => [
         ...items,
-        { id: answer.messageId, role: 'ASSISTANT', text: answer.answer || answer.summary, answer }
+        {
+          id: safeAnswer.messageId || `ai-${id}`,
+          role: 'ASSISTANT',
+          text: safeAnswer.answer || safeAnswer.summary || 'Vyapar AI returned no summary.',
+          answer: safeAnswer
+        }
       ]);
       if (!activeConversationId)
         setConversations((items) =>
-          items.some((item) => item.id === answer.conversationId)
+          items.some((item) => item.id === safeAnswer.conversationId)
             ? items
             : [
                 {
-                  id: answer.conversationId,
+                  id: safeAnswer.conversationId,
                   title: prompt.slice(0, 60),
                   language,
                   organization_id: organizationId || null,
@@ -511,7 +713,7 @@ export function UnifiedVyaparAiWorkspace({
           text: item.content,
           answer:
             item.role === 'ASSISTANT'
-              ? (item.structured_payload_json as VyaparAiStructuredAnswer)
+              ? normalizeVyaparAiAnswer(item.structured_payload_json)
               : undefined
         }))
       );
@@ -782,10 +984,10 @@ export function UnifiedVyaparAiWorkspace({
             </div>
           )}
           {tab === 'conversation' &&
-            messages.map((message) => (
+            messages.map((message, index) => (
               <article
                 className={`vyapar-ai-message ${message.role.toLowerCase()}`}
-                key={message.id}
+                key={`${message.id}-${index}`}
               >
                 <span className="vyapar-ai-message-role">
                   {message.role === 'USER' ? 'You' : 'Vyapar AI'}
