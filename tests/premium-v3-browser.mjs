@@ -121,9 +121,31 @@ try {
         cost_visible: false
       };
     else if (pathname.endsWith('/inventory/balances')) data = { items: [], total: 0 };
+    else if (pathname.endsWith('/customers')) {
+      const url = new URL(request.url());
+      data =
+        !before && url.searchParams.get('customerType') === 'RETAILER'
+          ? {
+              items: [
+                {
+                  id: 'retailer-1',
+                  customer_code: 'RET-001',
+                  name: 'Synthetic Retailer',
+                  customer_type: 'RETAILER',
+                  credit_period_days: 30,
+                  payment_terms: 'Net 30',
+                  credit_limit: '50000.0000',
+                  active: true
+                }
+              ],
+              total: 1,
+              hasMore: false
+            }
+          : { items: [], total: 0, hasMore: false };
+    } else if (pathname.includes('/sales/customers/') && pathname.endsWith('/exposure'))
+      data = { amount: '0.0000' };
     else if (
       pathname.endsWith('/products') ||
-      pathname.endsWith('/customers') ||
       pathname.endsWith('/suppliers') ||
       pathname.includes('/sales/documents') ||
       pathname.includes('/purchase/documents') ||
@@ -212,6 +234,23 @@ try {
         .locator('.sales-workspace:visible')
         .getByRole('button', { name: 'New draft', exact: true })
         .click();
+      if (!before) {
+        await page.locator('.sales-retailer-selection').waitFor();
+        await capture('sales-retailer-selection', [
+          [1440, 900],
+          [768, 1024],
+          [390, 844]
+        ]);
+        await page
+          .locator('.sales-retailer-selection')
+          .getByRole('button', { name: 'View / Select', exact: true })
+          .click();
+        await page.locator('.sales-retailer-profile').waitFor();
+        await page
+          .locator('.sales-retailer-profile')
+          .getByRole('button', { name: 'Create Sales Order', exact: true })
+          .click();
+      }
       await page.locator('.sales-entry').waitFor();
       await page.waitForLoadState('networkidle');
       await capture('sales-entry', [
@@ -358,12 +397,22 @@ try {
     const actualGets = readKeys(representativeRequests);
     const baselineGets = readKeys(baselineRequests);
     const intentionalPoTemplateEndpoint = '/v1/tenants/synthetic/purchase/templates?status=ACTIVE&limit=100';
-    assert.ok(
-      actualGets.includes(intentionalPoTemplateEndpoint),
-      `Expected intentional PO template GET endpoint ${intentionalPoTemplateEndpoint}`
-    );
+    const intentionalSalesRetailerEndpoints = [
+      '/v1/tenants/synthetic/master-data/customers?customerType=RETAILER&activeOnly=true&limit=20&offset=0',
+      '/v1/tenants/synthetic/sales/customers/retailer-1/exposure?warehouseId=warehouse-1'
+    ];
+    for (const endpoint of [intentionalPoTemplateEndpoint, ...intentionalSalesRetailerEndpoints]) {
+      assert.ok(
+        actualGets.includes(endpoint),
+        `Expected intentional endpoint ${endpoint}`
+      );
+    }
+    const intentionalConsolidatedGets = new Set([
+      intentionalPoTemplateEndpoint,
+      ...intentionalSalesRetailerEndpoints
+    ]);
     assert.deepEqual(
-      actualGets.filter((u) => u !== intentionalPoTemplateEndpoint),
+      actualGets.filter((u) => !intentionalConsolidatedGets.has(u)),
       baselineGets
     );
     report.checks.push({

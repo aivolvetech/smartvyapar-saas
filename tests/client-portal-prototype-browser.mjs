@@ -64,6 +64,8 @@ try {
   const sales = page.locator('.sales-workspace:visible');
   await sales.getByLabel('Sales warehouse', { exact:true }).selectOption(f.warehouse);
   await sales.getByRole('button', { name: 'New draft', exact:true }).click();
+  await sales.getByRole('region', { name: 'Select retailer', exact:true }).getByRole('button', { name: 'View / Select', exact:true }).click();
+  await sales.getByRole('complementary', { name: 'Retailer profile', exact:true }).getByRole('button', { name: 'Create Sales Order', exact:true }).click();
   await sales.getByLabel('Sales customer').selectOption(f.customer);
   await sales.locator('.sales-product-grid button').filter({ hasText:'QA product' }).click();
   await sales.getByLabel('Quantity 1', { exact:true }).fill('2');

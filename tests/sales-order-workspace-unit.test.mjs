@@ -7,6 +7,7 @@ const workspace = fs.readFileSync(new URL('../apps/client-web/src/sales/SalesWor
 const retailer = fs.readFileSync(new URL('../apps/client-web/src/sales/RetailerSelection.tsx', import.meta.url), 'utf8');
 
 test('sales order uses retailer-first selection without changing direct POS or edit flows', () => {
+  assert.match(workspace, /setRetailerPicker\(!pos && kind === 'ORDER'\);\s*setEntry\(true\);/);
   assert.match(workspace, /kind === 'ORDER' && !editing && retailerPicker/);
   assert.match(workspace, /initialCustomerId=\{selectedRetailer\?\.id\}/);
   assert.match(retailer, /customerType: 'RETAILER'/);

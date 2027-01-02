@@ -436,6 +436,8 @@ export function SalesWorkspace({
               setKind(k as SalesDocumentKind);
               setSelection('');
               setEntry(false);
+              setRetailerPicker(false);
+              setSelectedRetailer(null);
               setOffset(0);
             }}
           >
@@ -448,7 +450,7 @@ export function SalesWorkspace({
             setEditing(undefined);
             setSelectedRetailer(null);
             setRetailerPicker(!pos && kind === 'ORDER');
-            setEntry(pos || kind !== 'ORDER');
+            setEntry(true);
             setSelection('');
           }}
           disabled={!warehouse || !['ORDER', 'QUOTATION', 'INVOICE'].includes(kind)}
@@ -598,6 +600,8 @@ export function SalesWorkspace({
                 type="button"
                 onClick={() => {
                   setEditing(doc);
+                  setRetailerPicker(false);
+                  setSelectedRetailer(null);
                   setEntry(true);
                 }}
               >
