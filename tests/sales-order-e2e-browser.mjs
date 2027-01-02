@@ -321,23 +321,44 @@ try {
   };
 
   page.once('dialog', (d) => d.accept('Weekly Kirana E2E'));
-  await sales.getByRole('button', { name: 'Create template', exact: true }).click();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/sales/templates') && r.request().method() === 'POST'),
+    sales.getByRole('button', { name: 'Create template', exact: true }).click()
+  ]);
   await waitTemplateOption('Weekly Kirana E2E');
 
   page.once('dialog', (d) => d.accept('Weekly Kirana Renamed'));
-  await sales.getByRole('button', { name: 'Rename', exact: true }).click();
+  await Promise.all([
+    page.waitForResponse((r) => /\/sales\/templates\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH'),
+    sales.getByRole('button', { name: 'Rename', exact: true }).click()
+  ]);
   await waitTemplateOption('Weekly Kirana Renamed');
 
   page.once('dialog', (d) => d.accept('Weekly Kirana Clone'));
-  await sales.getByRole('button', { name: 'Clone', exact: true }).click();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/clone') && r.request().method() === 'POST'),
+    sales.getByRole('button', { name: 'Clone', exact: true }).click()
+  ]);
   await waitTemplateOption('Weekly Kirana Clone');
 
   page.once('dialog', (d) => d.accept());
-  await sales.getByRole('button', { name: 'Archive', exact: true }).click();
-  await sales.getByLabel('Template status').selectOption('ARCHIVED');
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/archive') && r.request().method() === 'POST'),
+    sales.getByRole('button', { name: 'Archive', exact: true }).click()
+  ]);
+  await sales.getByRole('button', { name: 'Archive', exact: true }).waitFor({ state: 'detached' });
+
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/sales/templates?status=ARCHIVED') && r.request().method() === 'GET'),
+    sales.getByLabel('Template status').selectOption('ARCHIVED')
+  ]);
   const archivedOptVal = await waitTemplateOption('Weekly Kirana Renamed');
   await selectTpl.selectOption(archivedOptVal);
-  await sales.getByRole('button', { name: 'Restore', exact: true }).click();
+  await sales.getByRole('button', { name: 'Restore', exact: true }).waitFor();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/restore') && r.request().method() === 'POST'),
+    sales.getByRole('button', { name: 'Restore', exact: true }).click()
+  ]);
   const restoredVal = await waitTemplateOption('Weekly Kirana Renamed');
 
   page.once('dialog', (d) => d.accept());
@@ -345,13 +366,28 @@ try {
   await sales.getByRole('button', { name: 'Archive', exact: true }).waitFor();
 
   page.once('dialog', (d) => d.accept());
-  await sales.getByRole('button', { name: 'Archive', exact: true }).click();
-  await sales.getByLabel('Template status').selectOption('ARCHIVED');
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/archive') && r.request().method() === 'POST'),
+    sales.getByRole('button', { name: 'Archive', exact: true }).click()
+  ]);
+  await sales.getByRole('button', { name: 'Archive', exact: true }).waitFor({ state: 'detached' });
+
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/sales/templates?status=ARCHIVED') && r.request().method() === 'GET'),
+    sales.getByLabel('Template status').selectOption('ARCHIVED')
+  ]);
   const delOptVal = await waitTemplateOption('Weekly Kirana Renamed');
   await selectTpl.selectOption(delOptVal);
+  await sales.getByRole('button', { name: 'Delete', exact: true }).waitFor();
   page.once('dialog', (d) => d.accept());
-  await sales.getByRole('button', { name: 'Delete', exact: true }).click();
-  await sales.getByLabel('Template status').selectOption('ACTIVE');
+  await Promise.all([
+    page.waitForResponse((r) => /\/sales\/templates\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === 'DELETE'),
+    sales.getByRole('button', { name: 'Delete', exact: true }).click()
+  ]);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/sales/templates?status=ACTIVE') && r.request().method() === 'GET'),
+    sales.getByLabel('Template status').selectOption('ACTIVE')
+  ]);
 
   // Re-ensure explicit scheme + qty 10 before capturing & saving draft
   await fileInput.setInputFiles(validXlsxPath);

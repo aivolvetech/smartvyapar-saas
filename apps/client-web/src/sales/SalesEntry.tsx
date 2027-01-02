@@ -241,6 +241,7 @@ export function SalesEntry({
   async function saveTemplate() {
     const name = window.prompt('Template name');
     if (!name?.trim() || !lines.length) return;
+    setBusy(true);
     try {
       const created = await api.createSalesTemplate(tenantId, { name: name.trim(), customerId: customer || null, organizationId: warehouse.organization_id, branchId: warehouse.branch_id, warehouseId: warehouse.id, visibility: 'PERSONAL', lines: lines.map((line) => ({ productId: line.productId, uomId: line.uomId, quantity: line.quantity })) });
       setTemplateStatus('ACTIVE');
@@ -249,11 +250,14 @@ export function SalesEntry({
       setTemplateId(created.id);
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Unable to create sales template');
+    } finally {
+      setBusy(false);
     }
   }
   async function manageTemplate(action: 'archive' | 'restore' | 'delete' | 'clone' | 'rename') {
     const current = templates.find((template) => template.id === templateId);
     if (!current) return;
+    setBusy(true);
     try {
       if (action === 'archive' && !window.confirm(`Archive ${current.name}?`)) return;
       if (action === 'delete' && !window.confirm(`Permanently delete archived template ${current.name}?`)) return;
@@ -271,13 +275,15 @@ export function SalesEntry({
         const detail = await api.getSalesTemplate(tenantId, current.id);
         await api.editSalesTemplate(tenantId, current.id, { version: detail.version, name: name.trim(), description: detail.description, customerId: detail.customer_id, organizationId: detail.organization_id, branchId: detail.branch_id, warehouseId: detail.warehouse_id, visibility: detail.visibility, lines: detail.lines.map((line) => ({ productId: line.product_id, uomId: line.uom_id, quantity: line.quantity, notes: line.notes })) });
       }
+      if (action === 'archive' || action === 'restore' || action === 'delete') setTemplateId('');
       const nextStatus = action === 'restore' ? 'ACTIVE' : templateStatus;
       setTemplateStatus(nextStatus);
       const result = await api.listSalesTemplates(tenantId, { status: nextStatus, customerId: customer || undefined, warehouseId: warehouse.id, limit: 100 });
       setTemplates(result.items);
-      if (action === 'archive' || action === 'restore' || action === 'delete') setTemplateId('');
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Unable to update sales template');
+    } finally {
+      setBusy(false);
     }
   }
   async function previewImport(file: File) {
@@ -409,10 +415,10 @@ export function SalesEntry({
         <button type="button" onClick={() => { if (window.confirm('Clear all unsaved products from this draft?')) { setLines([]); setPreview(''); setQuote(null); } }}>Clear all products</button>
       </div>}
       {kind === 'ORDER' && <div className="sales-order-toolbar" aria-label="Order tools">
-        <label>Template status<select value={templateStatus} onChange={(event) => { setTemplateStatus(event.target.value as 'ACTIVE' | 'ARCHIVED'); setTemplateId(''); }}><option value="ACTIVE">Active</option><option value="ARCHIVED">Archived</option></select></label>
-        <label>Select template<select value={templateId} onChange={(event) => { const id = event.target.value; if (templateStatus === 'ARCHIVED') setTemplateId(id); else void loadTemplate(id); }}><option value="">Choose saved template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name} ({template.line_count})</option>)}</select></label>
-        <button type="button" onClick={() => void saveTemplate()} disabled={!lines.length}>Create template</button>
-        {templateId && <><button type="button" onClick={() => void manageTemplate('rename')}>Rename</button><button type="button" onClick={() => void manageTemplate('clone')}>Clone</button>{templates.find((template) => template.id === templateId)?.status === 'ACTIVE' ? <button type="button" onClick={() => void manageTemplate('archive')}>Archive</button> : <><button type="button" onClick={() => void manageTemplate('restore')}>Restore</button><button type="button" onClick={() => void manageTemplate('delete')}>Delete</button></>}</>}
+        <label>Template status<select disabled={busy} value={templateStatus} onChange={(event) => { setTemplateStatus(event.target.value as 'ACTIVE' | 'ARCHIVED'); setTemplateId(''); }}><option value="ACTIVE">Active</option><option value="ARCHIVED">Archived</option></select></label>
+        <label>Select template<select disabled={busy} value={templateId} onChange={(event) => { const id = event.target.value; if (templateStatus === 'ARCHIVED') setTemplateId(id); else void loadTemplate(id); }}><option value="">Choose saved template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name} ({template.line_count})</option>)}</select></label>
+        <button type="button" onClick={() => void saveTemplate()} disabled={busy || !lines.length}>Create template</button>
+        {templateId && <><button type="button" disabled={busy} onClick={() => void manageTemplate('rename')}>Rename</button><button type="button" disabled={busy} onClick={() => void manageTemplate('clone')}>Clone</button>{templates.find((template) => template.id === templateId)?.status === 'ACTIVE' ? <button type="button" disabled={busy} onClick={() => void manageTemplate('archive')}>Archive</button> : <><button type="button" disabled={busy} onClick={() => void manageTemplate('restore')}>Restore</button><button type="button" disabled={busy} onClick={() => void manageTemplate('delete')}>Delete</button></>}</>}
         <label className="sales-file-button">Upload CSV/XLSX<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={importBusy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void previewImport(file); event.currentTarget.value = ''; }} /></label>
         <button type="button" onClick={() => void api.getSalesOrderImportTemplate(tenantId, 'CSV').then((file) => downloadImportFile(Uint8Array.from(atob(file.base64Content), (char) => char.charCodeAt(0)), file.filename, file.mimeType)).catch((e: Error) => onError(e.message))}>Download CSV template</button>
         <button type="button" onClick={() => void api.getSalesOrderImportTemplate(tenantId, 'XLSX').then((file) => downloadImportFile(Uint8Array.from(atob(file.base64Content), (char) => char.charCodeAt(0)), file.filename, file.mimeType)).catch((e: Error) => onError(e.message))}>Download Excel template</button>
