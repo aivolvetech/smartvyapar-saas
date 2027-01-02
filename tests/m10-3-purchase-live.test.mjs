@@ -607,6 +607,21 @@ test(
         [f.tenant, f.organization]
       );
       assert.equal(orgNullRes.rowCount, 1);
+      const gstTaxId = randomUUID();
+      await admin.query(
+        `INSERT INTO sv_data.tax_rate(id,tenant_id,tax_code,normalized_code,name,tax_type,rate_percent,cgst_percent,sgst_percent,igst_percent,effective_from,owner_user_id,created_by,updated_by)
+         VALUES($1,$2,'GST18','gst18','GST 18%','GST',18,9,9,18,current_date-1,$3,$3,$3)`,
+        [gstTaxId, f.tenant, f.owner.id]
+      );
+      await admin.query('UPDATE sv_data.product SET tax_rate_id=$3 WHERE tenant_id=$1 AND id=$2', [
+        f.tenant,
+        f.product,
+        gstTaxId
+      ]);
+      await admin.query(
+        "UPDATE sv_data.supplier SET gstin='27AAACR5055K1Z5' WHERE tenant_id=$1 AND id=$2",
+        [f.tenant, f.supplier]
+      );
       const companyPut = await network(
         '/company-profile',
         { legalName: 'QA Legal Co', displayName: 'QA Legal', gstin: '27AAPFU0939F1ZV' },
