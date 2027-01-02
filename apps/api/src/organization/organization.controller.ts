@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { canDelegate } from '@sv/authorization';
+import { validateIndianGstinAndPan } from '@sv/shared-types';
 import type {
   BranchDto,
   CompanyProfileDto,
@@ -37,7 +38,8 @@ const createOrgSchema = z
     code: z.string().regex(codeRegex),
     name: z.string().trim().min(1).max(160),
     legalName: z.string().trim().min(1).max(200),
-    taxId: z.string().trim().max(40).optional()
+    taxId: z.string().trim().max(40).optional(),
+    gstin: z.string().trim().max(32).nullable().optional()
   })
   .strict();
 
@@ -247,7 +249,7 @@ export class OrganizationController {
         targetOrganizationId: targetOrgId
       });
       const result = await client.query<OrganizationDto>(
-        `SELECT id, tenant_id, code, name, legal_name, tax_id, active, created_at
+        `SELECT id, tenant_id, code, name, legal_name, tax_id, gstin, phone, active, created_at
          FROM sv_data.organization
          WHERE tenant_id = $1
            AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR code ILIKE '%' || $2 || '%')
@@ -271,6 +273,10 @@ export class OrganizationController {
     const identity = await this.authService.verifyRequest(req);
     const tenantId = validateInput(uuidSchema, rawId);
     const data = validateInput(createOrgSchema, body);
+    const gp = validateIndianGstinAndPan(data.gstin, null);
+    if (!gp.valid) {
+      throw new BadRequestException(gp.error ?? 'Invalid Indian GSTIN');
+    }
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
@@ -283,10 +289,10 @@ export class OrganizationController {
       await assertAndConsumeQuota(client, tenantId, 'organizations', 1);
       const created = (
         await client.query<OrganizationDto>(
-          `INSERT INTO sv_data.organization (tenant_id, code, name, legal_name, tax_id)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, tenant_id, code, name, legal_name, tax_id, active, created_at`,
-          [tenantId, data.code, data.name, data.legalName, data.taxId ?? null]
+          `INSERT INTO sv_data.organization (tenant_id, code, name, legal_name, tax_id, gstin)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, tenant_id, code, name, legal_name, tax_id, gstin, phone, active, created_at`,
+          [tenantId, data.code, data.name, data.legalName, data.taxId ?? null, gp.normalizedGstin]
         )
       ).rows[0]!;
 
@@ -315,6 +321,11 @@ export class OrganizationController {
     const tenantId = validateInput(uuidSchema, rawId);
     const orgId = validateInput(uuidSchema, rawOrgId);
     const data = validateInput(updateOrgSchema, body);
+    const gp = validateIndianGstinAndPan(data.gstin, null);
+    if (data.gstin !== undefined && data.gstin !== null && !gp.valid) {
+      throw new BadRequestException(gp.error ?? 'Invalid Indian GSTIN');
+    }
+    const normalizedGstin = data.gstin === undefined ? undefined : (gp.normalizedGstin ?? null);
 
     return this.databaseService.withTenant(identity.id, tenantId, async (client) => {
       await verifyTenantContext(client, identity, tenantId, {
@@ -343,7 +354,7 @@ export class OrganizationController {
            SET name = COALESCE($3, name),
                legal_name = COALESCE($4, legal_name),
                tax_id = COALESCE($5, tax_id),
-               gstin = COALESCE($6, gstin),
+               gstin = CASE WHEN $10::boolean THEN $6 ELSE gstin END,
                phone = COALESCE($7, phone),
                address_json = COALESCE($8::jsonb, address_json),
                active = COALESCE($9, active)
@@ -355,10 +366,11 @@ export class OrganizationController {
             data.name ?? null,
             data.legalName ?? null,
             data.taxId ?? null,
-            data.gstin ?? null,
+            normalizedGstin ?? null,
             data.phone ?? null,
             data.addressJson ? JSON.stringify(data.addressJson) : null,
-            data.active ?? null
+            data.active ?? null,
+            data.gstin !== undefined
           ]
         )
       ).rows[0]!;

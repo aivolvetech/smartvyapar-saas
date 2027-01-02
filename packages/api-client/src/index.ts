@@ -515,7 +515,7 @@ export function createApiClient(config: ApiClientConfig) {
       request<OrganizationDto[]>(`/tenants/${encodeURIComponent(tenantId)}/organizations`),
     createOrganization: (
       tenantId: string,
-      payload: { code: string; name: string; legalName: string; taxId?: string }
+      payload: { code: string; name: string; legalName: string; taxId?: string; gstin?: string | null }
     ) =>
       request<OrganizationDto>(
         `/tenants/${encodeURIComponent(tenantId)}/organizations`,

@@ -1,0 +1,11 @@
+# 06 — Sales Order, POS & Distribution Acceptance
+
+| Case ID | Scenario | Expected Result | Actual Result | Evidence Type | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| SO-01 | Retailer-first selection (`Outlet type`, `Territory`, `Route`, `Sales representative`, `Clear filters`, `Exposure`) | Filters narrow retailers accurately; `Retailer profile` loads warehouse exposure | Verified in `sales-order-e2e-browser.mjs` (Chromium + PG18) & `sales-order-completion-live.test.mjs` (`ok 53`) | PG18 Chromium E2E | PASS |
+| SO-02 | Sales CSV/XLSX template downloads, mixed-row import preview (`Merge`/`Replace`/`Cancel`) & Bulk Catalogue + `Remove` | Downloads succeed; invalid rows alert; Merge/Replace update lines accurately | Verified in `sales-order-e2e-browser.mjs` (Chromium + PG18) | PG18 Chromium E2E | PASS |
+| SO-03 | Persistent Sales Template lifecycle (`Create`, `Rename`, `Clone`, `Archive`, `Archived` view, `Restore`, `Delete`) | All lifecycle actions persist in PG18 & honor RBAC/FLS | Verified in `sales-order-e2e-browser.mjs` & `sales-order-completion-live.test.mjs` (`ok 53`) | PG18 Chromium E2E | PASS |
+| SO-04 | Product-level scheme selection (`Automatic`, `No scheme`, explicit) & authoritative totals | `RET-TEN-PCT` gives `INR 531.0000` vs `NONE` `INR 590.0000`; concurrent cap returns `409` | Verified in `sales-order-e2e-browser.mjs` & `sales-order-completion-live.test.mjs` | PG18 Chromium E2E | PASS |
+| SO-05 | Non-scheme Draft Save & Resume (`PATCH 200`), Maker-Checker Approval (`owner` Submit → `approver` TOTP Approve → Confirm) | Self-approve denied `403`; independent approver confirms order (`CONFIRMED`); 6-viewport 0 overflow | Verified in `sales-order-e2e-browser.mjs` (`ci.yml` artifact `client-portal-browser-evidence`) | PG18 Chromium E2E | PASS |
+| SO-06 | Sales Delivery, Sales Invoice, Sales Return, Credit Note, POS & Distribution Visits/Targets | Stock issued once; return restores original cost; distribution browser workflows pass | Verified in `m10-4-sales-*`, `m10-6-distribution-browser.mjs`, `m10-6-1-advanced-browser.mjs` | PG18 Chromium + Live | PASS |
+| SO-07 | Live authenticated Sales & Distribution on `staging.aivolvetech.in` | Execute retailer-first SO + delivery + invoice in hosted sandbox QA tenant | Pending authorized staging QA credentials | Staging Auth Sandbox | BLOCKED |
